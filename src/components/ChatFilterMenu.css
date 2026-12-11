@@ -1,0 +1,132 @@
+.cfm-root {
+  position: relative;
+  display: inline-flex;
+}
+
+.cfm-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  width: 224px;
+  background-color: #181818;
+  border: 1px solid #2c2c2c;
+  border-radius: 10px;
+  padding: 5px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cfm-section-label {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #7a7a7a;
+  user-select: none;
+}
+
+.cfm-divider {
+  height: 1px;
+  background-color: #292929;
+  margin: 4px 6px;
+}
+
+.cfm-row {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: 6px;
+  color: #e2e2e2;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background-color 0.1s, color 0.1s;
+}
+
+.cfm-row--button {
+  background: transparent;
+  border: none;
+  font-family: inherit;
+  text-align: left;
+}
+
+.cfm-row:hover,
+.cfm-row.is-hovered {
+  background-color: #262626;
+  color: #ffffff;
+}
+
+.cfm-row__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cfm-row__value {
+  color: #8a8a8a;
+  font-size: 12px;
+}
+
+.cfm-chevron {
+  color: #7d7d7d;
+  flex-shrink: 0;
+}
+
+/* Nested Submenu (opens to the right) */
+.cfm-submenu {
+  position: absolute;
+  left: calc(100% + 6px);
+  top: -5px;
+  min-width: 176px;
+  background-color: #181818;
+  border: 1px solid #2c2c2c;
+  border-radius: 10px;
+  padding: 5px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cfm-submenu--wide {
+  min-width: 196px;
+}
+
+.cfm-subitem {
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  padding: 7px 10px;
+  color: #e2e2e2;
+  font-family: inherit;
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.1s, color 0.1s;
+}
+
+.cfm-subitem:hover {
+  background-color: #262626;
+  color: #ffffff;
+}
+
+.cfm-subitem__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.cfm-check {
+  color: #e5e5e5;
+  flex-shrink: 0;
+}

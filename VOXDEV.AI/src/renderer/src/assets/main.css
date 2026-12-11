@@ -1,0 +1,56 @@
+@import './base.css';
+
+body {
+  background: #0d0f14;
+  overflow: hidden;
+}
+
+.app-root {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* Frameless window ka custom titlebar (drag region + caption buttons) */
+.titlebar {
+  height: 34px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-end;
+  -webkit-app-region: drag;
+  user-select: none;
+  position: relative;
+  z-index: 20;
+}
+
+.tb-btn {
+  -webkit-app-region: no-drag;
+  width: 46px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.tb-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.tb-btn.tb-close:hover {
+  background: #e81123;
+  color: #ffffff;
+}
+
+/* Workspace page has its own ide-titlebar — hide the shared one there */
+.app-root:has(.ide-shell) > .titlebar {
+  display: none;
+}

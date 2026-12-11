@@ -1,0 +1,691 @@
+import React, { useState } from 'react'
+import './WorkspacePage.css'
+import voxdevLogo from '../assets/voxdev-mark.png'
+import { TopMenuBar } from '../components/TopMenuBar'
+import { ChatFilterMenu } from '../components/ChatFilterMenu'
+import { WorkspacePickerPopover } from '../components/WorkspacePickerPopover'
+import { CustomizeView } from '../components/CustomizeView'
+import { AutomationsView } from '../components/AutomationsView'
+import { RightFilesPanel } from '../components/RightFilesPanel'
+import { VersionBadge } from '../components/VersionBadge'
+
+type NavTab = 'new-chat' | 'automations' | 'customize'
+
+interface WorkspacePageProps {
+  onSendMessage?: (payload: {
+    prompt: string
+    project: string
+    branch: string
+    target: string
+    model: string
+  }) => void
+}
+
+export const WorkspacePage: React.FC<WorkspacePageProps> = ({ onSendMessage }) => {
+  const [activeNav, setActiveNav] = useState<NavTab>('new-chat')
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [rightPanelOpen, setRightPanelOpen] = useState(false)
+
+  const [prompt, setPrompt] = useState('')
+  const [selectedProject, setSelectedProject] = useState('inventory-management')
+  const [selectedBranch, setSelectedBranch] = useState('main')
+  const [selectedTarget, setSelectedTarget] = useState('This Computer')
+  const [selectedModel, setSelectedModel] = useState('Cursor Grok 4.6 Medium')
+  const [isVoiceActive, setIsVoiceActive] = useState(false)
+  const [statusBarVisible, setStatusBarVisible] = useState(true)
+
+  const [openDropdown, setOpenDropdown] = useState<
+    'project' | 'branch' | 'target' | 'model' | null
+  >(null)
+
+  const projects = ['inventory-management', 'VOXDEV-AI', 'backend-api']
+  const branches = ['main', 'develop', 'feat/ui-panel']
+  const targets = ['This Computer', 'Remote SSH', 'Cloud Sandbox']
+  const models = ['Cursor Grok 4.6 Medium', 'Claude 3.7 Sonnet', 'GPT-4.1', 'Gemini 2.5 Pro']
+
+  const handleSubmit = (): void => {
+    if (!prompt.trim()) return
+    onSendMessage?.({
+      prompt: prompt.trim(),
+      project: selectedProject,
+      branch: selectedBranch,
+      target: selectedTarget,
+      model: selectedModel
+    })
+    setPrompt('')
+  }
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      handleSubmit()
+    }
+  }
+
+  const toggleDropdown = (name: 'project' | 'branch' | 'target' | 'model'): void => {
+    setOpenDropdown((prev) => (prev === name ? null : name))
+  }
+
+  return (
+    <div className="ide-shell" onClick={() => openDropdown && setOpenDropdown(null)}>
+      {/* Top Electron Titlebar */}
+      <header className="ide-titlebar">
+        <div className="ide-titlebar__left">
+          <div className="ide-app-icon" title="Workspace">
+            <img src={voxdevLogo} alt="VOXDEV AI" />
+          </div>
+          <TopMenuBar
+            statusBarVisible={statusBarVisible}
+            onToggleStatusBar={() => setStatusBarVisible((v) => !v)}
+            onMenuAction={(id) => console.log('Menu action:', id)}
+          />
+        </div>
+
+        <div className="ide-titlebar__controls">
+          <button
+            type="button"
+            aria-label="Minimize"
+            onClick={() => window.electronAPI?.windowMinimize?.()}
+          >
+            <svg width="11" height="11" viewBox="0 0 12 12">
+              <line x1="1" y1="6" x2="11" y2="6" stroke="currentColor" strokeWidth="1.2" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            aria-label="Maximize"
+            onClick={() => window.electronAPI?.windowMaximize?.()}
+          >
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+              <rect x="1.5" y="1.5" width="9" height="9" stroke="currentColor" strokeWidth="1.2" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="ide-close-btn"
+            aria-label="Close"
+            onClick={() => window.electronAPI?.windowClose?.()}
+          >
+            <svg width="11" height="11" viewBox="0 0 12 12">
+              <path
+                d="M2 2L10 10M10 2L2 10"
+                stroke="currentColor"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      {/* Main Split Body */}
+      <div className="ide-body">
+        {/* Left Sidebar */}
+        {sidebarOpen && (
+          <aside className="ide-sidebar">
+            <div className="ide-sidebar__top">
+              {/* Sidebar Toolbar */}
+              <div className="ide-sidebar__toolbar">
+                <div className="ide-toolbar-group">
+                  <button
+                    type="button"
+                    className="ide-icon-btn"
+                    title="Toggle Sidebar"
+                    onClick={() => setSidebarOpen(false)}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                      <rect
+                        x="1.5"
+                        y="2.5"
+                        width="13"
+                        height="11"
+                        rx="1.5"
+                        stroke="currentColor"
+                        strokeWidth="1.2"
+                      />
+                      <line
+                        x1="5.5"
+                        y1="2.5"
+                        x2="5.5"
+                        y2="13.5"
+                        stroke="currentColor"
+                        strokeWidth="1.2"
+                      />
+                    </svg>
+                  </button>
+                  <button type="button" className="ide-icon-btn" title="Search">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                      <circle cx="7" cy="7" r="4.8" stroke="currentColor" strokeWidth="1.3" />
+                      <path
+                        d="M10.8 10.8L14 14"
+                        stroke="currentColor"
+                        strokeWidth="1.3"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  </button>
+                </div>
+
+                <div className="ide-toolbar-group ide-toolbar-group--muted">
+                  <button type="button" className="ide-icon-btn" title="Back">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                      <path
+                        d="M9.5 3.5L5 8L9.5 12.5M5.5 8H13"
+                        stroke="currentColor"
+                        strokeWidth="1.3"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+                  <button type="button" className="ide-icon-btn" title="Forward">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                      <path
+                        d="M6.5 3.5L11 8L6.5 12.5M10.5 8H3"
+                        stroke="currentColor"
+                        strokeWidth="1.3"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              {/* Navigation Items */}
+              <nav className="ide-nav">
+                <button
+                  type="button"
+                  className={`ide-nav__item ${activeNav === 'new-chat' ? 'is-active' : ''}`}
+                  onClick={() => setActiveNav('new-chat')}
+                >
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                    <path
+                      d="M2.5 3.5H13.5L9.2 8.4V12.5L6.8 11.2V8.4L2.5 3.5Z"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  <span>New Chat</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`ide-nav__item ${activeNav === 'automations' ? 'is-active' : ''}`}
+                  onClick={() => setActiveNav('automations')}
+                >
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                    <rect
+                      x="3"
+                      y="5"
+                      width="10"
+                      height="7.5"
+                      rx="2"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                    />
+                    <path
+                      d="M8 2.5V5M6 8.5H6.01M10 8.5H10.01M1.5 8.5H3M13 8.5H14.5"
+                      stroke="currentColor"
+                      strokeWidth="1.3"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <span>Automations</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`ide-nav__item ${activeNav === 'customize' ? 'is-active' : ''}`}
+                  onClick={() => setActiveNav('customize')}
+                >
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                    <rect
+                      x="2.2"
+                      y="2.2"
+                      width="4.6"
+                      height="4.6"
+                      rx="1"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                    />
+                    <rect
+                      x="9.2"
+                      y="2.2"
+                      width="4.6"
+                      height="4.6"
+                      rx="1"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                    />
+                    <rect
+                      x="2.2"
+                      y="9.2"
+                      width="4.6"
+                      height="4.6"
+                      rx="1"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                    />
+                    <rect
+                      x="9.2"
+                      y="9.2"
+                      width="4.6"
+                      height="4.6"
+                      rx="1"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                    />
+                  </svg>
+                  <span>Customize</span>
+                </button>
+              </nav>
+
+              {/* Chats Section Header */}
+              <div className="ide-chats-header">
+                <span>Chats</span>
+                <WorkspacePickerPopover
+                  onSelectProject={(repo) => setSelectedProject(repo)}
+                  onSelectWorkspace={(ws) => setSelectedTarget(ws)}
+                  onUseExisting={() => console.log('Open existing folder dialog')}
+                  onNewFolder={() => console.log('Create new folder')}
+                />
+              </div>
+            </div>
+
+            {/* Sidebar Bottom: Getting Started + Footer */}
+            <div className="ide-sidebar__bottom">
+              <div className="ide-getting-started">
+                <div className="ide-getting-started__top">
+                  <span>Getting Started</span>
+                  <div className="ide-progress-badge">
+                    <span>1/3</span>
+                    <svg width="14" height="14" viewBox="0 0 16 16">
+                      <circle cx="8" cy="8" r="5.5" fill="none" stroke="#2a2a2a" strokeWidth="2" />
+                      <circle
+                        cx="8"
+                        cy="8"
+                        r="5.5"
+                        fill="none"
+                        stroke="#22c55e"
+                        strokeWidth="2"
+                        strokeDasharray="11.5 35"
+                        strokeLinecap="round"
+                        transform="rotate(-90 8 8)"
+                      />
+                    </svg>
+                  </div>
+                </div>
+
+                <button type="button" className="ide-source-btn">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M8 0.5C3.85 0.5 0.5 3.85 0.5 8c0 3.31 2.15 6.12 5.13 7.11.38.07.52-.16.52-.36 0-.18-.01-.77-.01-1.4-2.09.45-2.53-.89-2.53-.89-.34-.87-.83-1.1-.83-1.1-.68-.46.05-.45.05-.45.75.05 1.15.77 1.15.77.67 1.14 1.75.81 2.18.62.07-.48.26-.81.47-1-1.67-.19-3.42-.83-3.42-3.71 0-.82.29-1.49.77-2.02-.08-.19-.33-.96.07-2 0 0 .63-.2 2.06.77.6-.17 1.24-.25 1.88-.25s1.28.08 1.88.25c1.43-.97 2.06-.77 2.06-.77.4 1.04.15 1.81.07 2 .48.53.77 1.2.77 2.02 0 2.89-1.76 3.52-3.43 3.71.27.23.51.69.51 1.39 0 1-.01 1.81-.01 2.06 0 .2.14.43.52.36C13.35 14.12 15.5 11.31 15.5 8c0-4.15-3.35-7.5-7.5-7.5z" />
+                  </svg>
+                  <span>Connect source control</span>
+                </button>
+              </div>
+
+              <div className="ide-sidebar__footer">
+                <div className="ide-user-stub">
+                  <div className="ide-avatar-circle" />
+                  <VersionBadge />
+                </div>
+                <ChatFilterMenu
+                  onFilterChange={(filters) => console.log('Active filters:', filters)}
+                  onMarkAllAsRead={() => console.log('Marked all chats as read')}
+                />
+              </div>
+            </div>
+          </aside>
+        )}
+
+        {/* Main Workspace Canvas */}
+        <main className="ide-main">
+          {/* Top Bar inside Main Canvas */}
+          <div className="ide-main__topbar">
+            <div className="ide-main__topbar-left">
+              {!sidebarOpen && (
+                <button
+                  type="button"
+                  className="ide-icon-btn"
+                  title="Open Sidebar"
+                  onClick={() => setSidebarOpen(true)}
+                >
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                    <rect
+                      x="1.5"
+                      y="2.5"
+                      width="13"
+                      height="11"
+                      rx="1.5"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                    />
+                    <line
+                      x1="5.5"
+                      y1="2.5"
+                      x2="5.5"
+                      y2="13.5"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                    />
+                  </svg>
+                </button>
+              )}
+            </div>
+
+            <div className="ide-main__topbar-right">
+              <button type="button" className="ide-icon-btn" title="More Options">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
+                  <circle cx="3.5" cy="8" r="1.1" />
+                  <circle cx="8" cy="8" r="1.1" />
+                  <circle cx="12.5" cy="8" r="1.1" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className={`ide-icon-btn ${rightPanelOpen ? 'is-active' : ''}`}
+                title="Toggle Right Panel"
+                onClick={() => setRightPanelOpen((prev) => !prev)}
+              >
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                  <rect
+                    x="1.5"
+                    y="2.5"
+                    width="13"
+                    height="11"
+                    rx="1.5"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                  />
+                  <line
+                    x1="10.5"
+                    y1="2.5"
+                    x2="10.5"
+                    y2="13.5"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                  />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          {activeNav === 'customize' && <CustomizeView />}
+          {activeNav === 'automations' && <AutomationsView />}
+          {activeNav === 'new-chat' && (
+            <div className="ide-center-stage">
+              <div className="ide-composer-wrap">
+                {/* Context Dropdown Row */}
+                <div className="ide-context-row" onClick={(e) => e.stopPropagation()}>
+                  {/* Project Dropdown */}
+                  <div className="ide-dropdown">
+                    <button
+                      type="button"
+                      className="ide-context-btn ide-context-btn--primary"
+                      onClick={() => toggleDropdown('project')}
+                    >
+                      <span>{selectedProject}</span>
+                      <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                        <path
+                          d="M3 4.5L6 7.5L9 4.5"
+                          stroke="currentColor"
+                          strokeWidth="1.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </button>
+                    {openDropdown === 'project' && (
+                      <div className="ide-dropdown__menu">
+                        {projects.map((p) => (
+                          <button
+                            key={p}
+                            type="button"
+                            className={p === selectedProject ? 'is-selected' : ''}
+                            onClick={() => {
+                              setSelectedProject(p)
+                              setOpenDropdown(null)
+                            }}
+                          >
+                            {p}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Branch Dropdown */}
+                  <div className="ide-dropdown">
+                    <button
+                      type="button"
+                      className="ide-context-btn"
+                      onClick={() => toggleDropdown('branch')}
+                    >
+                      <span>{selectedBranch}</span>
+                      <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                        <path
+                          d="M3 4.5L6 7.5L9 4.5"
+                          stroke="currentColor"
+                          strokeWidth="1.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </button>
+                    {openDropdown === 'branch' && (
+                      <div className="ide-dropdown__menu">
+                        {branches.map((b) => (
+                          <button
+                            key={b}
+                            type="button"
+                            className={b === selectedBranch ? 'is-selected' : ''}
+                            onClick={() => {
+                              setSelectedBranch(b)
+                              setOpenDropdown(null)
+                            }}
+                          >
+                            {b}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Target Environment Dropdown */}
+                  <div className="ide-dropdown">
+                    <button
+                      type="button"
+                      className="ide-context-btn"
+                      onClick={() => toggleDropdown('target')}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                        <rect
+                          x="2.5"
+                          y="3"
+                          width="11"
+                          height="7.5"
+                          rx="1"
+                          stroke="currentColor"
+                          strokeWidth="1.2"
+                        />
+                        <path
+                          d="M1 12.5H15"
+                          stroke="currentColor"
+                          strokeWidth="1.2"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      <span>{selectedTarget}</span>
+                      <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                        <path
+                          d="M3 4.5L6 7.5L9 4.5"
+                          stroke="currentColor"
+                          strokeWidth="1.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </button>
+                    {openDropdown === 'target' && (
+                      <div className="ide-dropdown__menu">
+                        {targets.map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            className={t === selectedTarget ? 'is-selected' : ''}
+                            onClick={() => {
+                              setSelectedTarget(t)
+                              setOpenDropdown(null)
+                            }}
+                          >
+                            {t}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Prompt Box */}
+                <div className="ide-prompt-box">
+                  <textarea
+                    className="ide-prompt-input"
+                    placeholder="Plan, Build, / for skills, @ for context"
+                    value={prompt}
+                    onChange={(e) => setPrompt(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                    rows={2}
+                  />
+
+                  <div className="ide-prompt-actions">
+                    <button type="button" className="ide-add-btn" title="Add Context">
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                        <path
+                          d="M8 3V13M3 8H13"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    </button>
+
+                    <div className="ide-prompt-actions__right" onClick={(e) => e.stopPropagation()}>
+                      {/* Model Selector */}
+                      <div className="ide-dropdown">
+                        <button
+                          type="button"
+                          className="ide-model-btn"
+                          onClick={() => toggleDropdown('model')}
+                        >
+                          <span>{selectedModel}</span>
+                          <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
+                            <rect
+                              x="4"
+                              y="7"
+                              width="8"
+                              height="6"
+                              rx="1.2"
+                              stroke="currentColor"
+                              strokeWidth="1.2"
+                            />
+                            <path
+                              d="M6 7V5.2C6 4.1 6.9 3.2 8 3.2C9.1 3.2 10 4.1 10 5.2V7"
+                              stroke="currentColor"
+                              strokeWidth="1.2"
+                            />
+                          </svg>
+                        </button>
+                        {openDropdown === 'model' && (
+                          <div className="ide-dropdown__menu ide-dropdown__menu--right">
+                            {models.map((m) => (
+                              <button
+                                key={m}
+                                type="button"
+                                className={m === selectedModel ? 'is-selected' : ''}
+                                onClick={() => {
+                                  setSelectedModel(m)
+                                  setOpenDropdown(null)
+                                }}
+                              >
+                                {m}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Mic Icon */}
+                      <button
+                        type="button"
+                        className="ide-mic-btn"
+                        title="Voice Dictation"
+                        onClick={() => setIsVoiceActive((prev) => !prev)}
+                      >
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                          <rect
+                            x="5.8"
+                            y="2"
+                            width="4.4"
+                            height="7.5"
+                            rx="2.2"
+                            fill="currentColor"
+                          />
+                          <path
+                            d="M3.5 7.5C3.5 10 5.5 11.8 8 11.8C10.5 11.8 12.5 10 12.5 7.5M8 11.8V14"
+                            stroke="currentColor"
+                            strokeWidth="1.3"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                      </button>
+
+                      {/* White Voice / Submit Action Pill */}
+                      <button
+                        type="button"
+                        className={`ide-voice-pill ${isVoiceActive ? 'is-listening' : ''}`}
+                        title={prompt.trim() ? 'Send Prompt' : 'Start Voice Mode'}
+                        onClick={() =>
+                          prompt.trim() ? handleSubmit() : setIsVoiceActive((v) => !v)
+                        }
+                      >
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                          <path
+                            d="M3 6.5V9.5M5.5 4.5V11.5M8 3V13M10.5 5V11M13 6.8V9.2"
+                            stroke="#111111"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Connect Your Repos Pill Button */}
+                <div className="ide-below-composer">
+                  <button type="button" className="ide-connect-repos-btn">
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
+                      <path d="M8 0.5C3.85 0.5 0.5 3.85 0.5 8c0 3.31 2.15 6.12 5.13 7.11.38.07.52-.16.52-.36 0-.18-.01-.77-.01-1.4-2.09.45-2.53-.89-2.53-.89-.34-.87-.83-1.1-.83-1.1-.68-.46.05-.45.05-.45.75.05 1.15.77 1.15.77.67 1.14 1.75.81 2.18.62.07-.48.26-.81.47-1-1.67-.19-3.42-.83-3.42-3.71 0-.82.29-1.49.77-2.02-.08-.19-.33-.96.07-2 0 0 .63-.2 2.06.77.6-.17 1.24-.25 1.88-.25s1.28.08 1.88.25c1.43-.97 2.06-.77 2.06-.77.4 1.04.15 1.81.07 2 .48.53.77 1.2.77 2.02 0 2.89-1.76 3.52-3.43 3.71.27.23.51.69.51 1.39 0 1-.01 1.81-.01 2.06 0 .2.14.43.52.36C13.35 14.12 15.5 11.31 15.5 8c0-4.15-3.35-7.5-7.5-7.5z" />
+                    </svg>
+                    <span>Connect Your Repos</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+
+        {rightPanelOpen && (
+          <RightFilesPanel
+            projectPath={`C:\\Projects\\${selectedProject}`}
+            onClose={() => setRightPanelOpen(false)}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
+export default WorkspacePage

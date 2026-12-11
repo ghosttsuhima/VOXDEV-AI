@@ -1,0 +1,102 @@
+.ide-menubar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  position: relative;
+  -webkit-app-region: no-drag;
+}
+
+.ide-menubar__item {
+  position: relative;
+}
+
+.ide-menubar__trigger {
+  background: transparent;
+  border: none;
+  color: #cccccc;
+  font-family: inherit;
+  font-size: 12.5px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition:
+    background-color 0.12s,
+    color 0.12s;
+}
+
+.ide-menubar__trigger:hover,
+.ide-menubar__trigger.is-open {
+  background-color: #242424;
+  color: #ffffff;
+}
+
+.ide-menubar__dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 218px;
+  background-color: #191919;
+  border: 1px solid #2e2e2e;
+  border-radius: 8px;
+  padding: 5px 0;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+}
+
+.ide-menubar__option {
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: #e2e2e2;
+  font-family: inherit;
+  font-size: 12.5px;
+  padding: 6px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background-color 0.1s,
+    color 0.1s;
+}
+
+.ide-menubar__option:hover {
+  background-color: #282828;
+  color: #ffffff;
+}
+
+.ide-menubar__option-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ide-menubar__check {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #e5e5e5;
+}
+
+.ide-menu-mnemonic {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ide-menubar__shortcut {
+  color: #8a8a8a;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+
+.ide-menubar__divider {
+  height: 1px;
+  background-color: #2a2a2a;
+  margin: 5px 10px;
+}
