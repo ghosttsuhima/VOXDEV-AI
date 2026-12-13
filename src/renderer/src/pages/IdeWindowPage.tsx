@@ -3,6 +3,7 @@ import './IdeWindowPage.css'
 import { IdeMenuBar, type IdeUiToggles } from '../components/IdeMenuBar'
 import { MonacoCodeEditor } from '../components/MonacoCodeEditor'
 import { IdeTerminal } from '../components/IdeTerminal'
+import { WorkbenchEmbed } from '../components/WorkbenchEmbed'
 import { languageFromPath } from '../../../shared/language'
 import type { DirEntry } from '../types/electron'
 import voxdevLogo from '../assets/voxdev-mark.png'
@@ -142,12 +143,17 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [childrenByPath, setChildrenByPath] = useState<Record<string, DirEntry[]>>({})
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [explorerError, setExplorerError] = useState<string | null>(null)
+  const canUseWorkbenchEngine = Boolean(folderPath && window.electronAPI?.workbenchStart)
+  const [editorEngine, setEditorEngine] = useState<'workbench' | 'monaco'>(
+    canUseWorkbenchEngine ? 'workbench' : 'monaco'
+  )
   const [toggles, setToggles] = useState<IdeUiToggles>({
     autoSave: false,
     wordWrap: false,
     primarySidebar: true,
     secondarySidebar: true,
-    bottomPanel: true,
+    // Workbench engine brings its own terminal; keep VOXDEV panel off by default in that mode.
+    bottomPanel: !canUseWorkbenchEngine,
     statusBar: true
   })
 
@@ -879,12 +885,44 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         )}
 
         <section className="iwp-center">
-          <div
-            className="iwp-editor-stage"
-            style={{ flexDirection: editorSplit === 'down' ? 'column' : 'row' }}
-          >
-            {editorPane('Editor')}
-            {editorSplit !== 'single' && editorPane('Split editor')}
+          <div className="iwp-editor-column">
+            <div className="iwp-engine-bar">
+              <span>{editorEngine === 'workbench' ? 'VOXDEV Editor' : 'VOXDEV Lightweight Editor'}</span>
+              {canUseWorkbenchEngine && (
+                <button
+                  type="button"
+                  title={
+                    editorEngine === 'workbench'
+                      ? 'Use lightweight Monaco editor'
+                      : 'Use full VOXDEV editor engine'
+                  }
+                  onClick={() => {
+                    if (editorEngine === 'workbench') {
+                      setEditorEngine('monaco')
+                      setToggles((current) => ({ ...current, bottomPanel: true }))
+                    } else {
+                      setEditorEngine('workbench')
+                      setToggles((current) => ({ ...current, bottomPanel: false }))
+                    }
+                  }}
+                >
+                  {editorEngine === 'workbench' ? 'Lightweight editor' : 'Full editor engine'}
+                </button>
+              )}
+            </div>
+            {editorEngine === 'workbench' && folderPath ? (
+              <div className="iwp-editor-stage iwp-editor-stage--workbench">
+                <WorkbenchEmbed folderPath={folderPath} visible />
+              </div>
+            ) : (
+              <div
+                className="iwp-editor-stage"
+                style={{ flexDirection: editorSplit === 'down' ? 'column' : 'row' }}
+              >
+                {editorPane('Editor')}
+                {editorSplit !== 'single' && editorPane('Split editor')}
+              </div>
+            )}
           </div>
 
           {toggles.bottomPanel && (

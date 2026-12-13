@@ -10,13 +10,13 @@ import {
   stopCodeServer,
   type EnsureProgress
 } from './codeServerHost'
-import { ideBootstrapHtml } from './ideBootstrap'
+import { VOXDEV_DEBRAND_CSS } from './voxdevBranding'
 
 function createWindow(search = ''): BrowserWindow {
   const mainWindow = new BrowserWindow({
-    width: 1024,
-    height: 640,
-    minWidth: 480,
+    width: 1280,
+    height: 800,
+    minWidth: 720,
     minHeight: 480,
     show: false,
     frame: false,
@@ -28,7 +28,9 @@ function createWindow(search = ''): BrowserWindow {
       preload: join(__dirname, '../preload/preload.js'),
       sandbox: false,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // Needed so IdeWindowPage can host the debranded workbench engine in-page.
+      webviewTag: true
     }
   })
 
@@ -37,6 +39,9 @@ function createWindow(search = ''): BrowserWindow {
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
+    if (details.url.startsWith('http://127.0.0.1') || details.url.startsWith('http://localhost')) {
+      return { action: 'allow' }
+    }
     shell.openExternal(details.url)
     return { action: 'deny' }
   })
@@ -59,99 +64,12 @@ function createWindow(search = ''): BrowserWindow {
   return mainWindow
 }
 
-function sendBootstrapProgress(win: BrowserWindow, progress: EnsureProgress | { phase: 'starting' }): void {
-  win.webContents
-    .executeJavaScript(
-      `window.voxIdeBootstrap && window.voxIdeBootstrap.onProgress(${JSON.stringify(progress)})`
-    )
-    .catch(() => {
-      /* page may not be ready */
-    })
-}
-
-function sendBootstrapError(win: BrowserWindow, message: string): void {
-  win.webContents
-    .executeJavaScript(
-      `window.voxIdeBootstrap && window.voxIdeBootstrap.onError(${JSON.stringify(message)})`
-    )
-    .catch(() => {
-      /* ignore */
-    })
-}
-
-async function bootCodeServerInWindow(
-  win: BrowserWindow,
-  payload: { folderName: string; folderPath: string }
-): Promise<void> {
-  const folderPath = payload.folderPath || process.cwd()
-  try {
-    sendBootstrapProgress(win, { phase: 'checking' })
-    const { url } = await startCodeServerForFolder(folderPath, win.id, (progress) => {
-      sendBootstrapProgress(win, progress)
-    })
-    sendBootstrapProgress(win, { phase: 'starting' })
-    sendBootstrapProgress(win, { phase: 'ready', percent: 100 })
-    await win.loadURL(url)
-    win.setTitle(`${payload.folderName || 'Folder'} — VOXDEV AI (VS Code)`)
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    sendBootstrapError(win, message)
-  }
-}
-
-function createIdeWorkbenchWindow(payload: {
-  folderName: string
-  folderPath: string
-}): BrowserWindow {
-  const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 720,
-    minHeight: 480,
-    show: false,
-    // Native frame so the full VS Code workbench has standard window controls.
-    frame: true,
-    autoHideMenuBar: true,
-    backgroundColor: '#1e1e1e',
-    title: `${payload.folderName || 'Folder'} — VOXDEV AI`,
-    ...(process.platform === 'linux' ? { icon } : {}),
-    webPreferences: {
-      preload: join(__dirname, '../preload/preload.js'),
-      sandbox: false,
-      contextIsolation: true,
-      nodeIntegration: false
-    }
-  })
-
-  attachCodeServerLifecycle(win)
-
-  win.on('ready-to-show', () => {
-    win.show()
-  })
-
-  win.webContents.setWindowOpenHandler((details) => {
-    // Keep VS Code extension / docs links inside or open external http(s).
-    if (details.url.startsWith('http://127.0.0.1') || details.url.startsWith('http://localhost')) {
-      return { action: 'allow' }
-    }
-    shell.openExternal(details.url)
-    return { action: 'deny' }
-  })
-
-  const html = ideBootstrapHtml(payload.folderName || 'Folder', payload.folderPath || '')
-  void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).then(() => {
-    void bootCodeServerInWindow(win, payload)
-  })
-
-  return win
-}
-
-function createClassicIdeWindow(payload: {
-  folderName: string
-  folderPath: string
-}): BrowserWindow {
+function createIdeWindow(payload: { folderName: string; folderPath: string }): BrowserWindow {
   const search = `view=ide&folder=${encodeURIComponent(payload.folderName)}&path=${encodeURIComponent(payload.folderPath)}`
-  return createWindow(search)
+  const win = createWindow(search)
+  attachCodeServerLifecycle(win)
+  win.setTitle(`${payload.folderName || 'Folder'} — VOXDEV AI`)
+  return win
 }
 
 app.whenReady().then(() => {
@@ -206,31 +124,49 @@ app.whenReady().then(() => {
     controlWindow(event)?.close()
   })
 
+  // Primary IDE path: VOXDEV IdeWindowPage chrome + embedded workbench engine.
   ipcMain.handle(
     'window:open-ide',
     (_event, payload: { folderName: string; folderPath: string }) => {
-      createIdeWorkbenchWindow(payload)
-      return { success: true, mode: 'code-server' as const }
+      createIdeWindow(payload)
+      return { success: true, mode: 'voxdev-shell' as const }
     }
   )
 
   ipcMain.handle(
     'window:open-classic-ide',
     (_event, payload: { folderName: string; folderPath: string }) => {
-      createClassicIdeWindow(payload)
+      createIdeWindow(payload)
       return { success: true, mode: 'classic' as const }
     }
   )
 
   ipcMain.handle(
-    'window:retry-code-server',
-    async (event, payload: { folderName: string; folderPath: string }) => {
+    'workbench:start',
+    async (
+      event,
+      payload: { folderPath: string }
+    ): Promise<{ url: string; port: number } | { error: string }> => {
       const win = BrowserWindow.fromWebContents(event.sender)
-      if (!win) return { success: false }
-      await bootCodeServerInWindow(win, payload)
-      return { success: true }
+      if (!win) return { error: 'No window' }
+      try {
+        const result = await startCodeServerForFolder(
+          payload.folderPath || process.cwd(),
+          win.id,
+          (_progress: EnsureProgress) => {
+            /* renderer shows its own status */
+          }
+        )
+        // Prefer folder deep-link so the engine opens the workspace without welcome.
+        const folder = encodeURIComponent(payload.folderPath || process.cwd())
+        return { url: `${result.url}?folder=${folder}`, port: result.port }
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : String(error) }
+      }
     }
   )
+
+  ipcMain.handle('workbench:debrand-css', () => VOXDEV_DEBRAND_CSS)
 
   createWindow()
 

@@ -5,6 +5,7 @@ import { join } from 'path'
 import { createServer } from 'net'
 import https from 'https'
 import http from 'http'
+import { applyProductBranding, seedWorkbenchUserSettings } from './voxdevBranding'
 
 export const CODE_SERVER_VERSION = '4.150.0'
 
@@ -57,6 +58,8 @@ interface CodeServerLaunch {
   command: string
   /** Args prefix before code-server flags (Windows: package root path). */
   prefixArgs: string[]
+  /** Install root (contains lib/vscode/product.json). */
+  packageRoot: string
 }
 
 function findPackageRoot(root: string): string | null {
@@ -99,14 +102,14 @@ function launchFromRoot(packageRoot: string): CodeServerLaunch | null {
   // Never return *.cmd/*.bat on modern Node/Electron — spawn EINVAL (CVE-2024-27980).
   if (process.platform === 'win32') {
     if (!existsSync(winNode)) return null
-    return { command: winNode, prefixArgs: [packageRoot] }
+    return { command: winNode, prefixArgs: [packageRoot], packageRoot }
   }
   if (existsSync(unixNode)) {
-    return { command: unixNode, prefixArgs: [packageRoot] }
+    return { command: unixNode, prefixArgs: [packageRoot], packageRoot }
   }
   const shBin = join(packageRoot, 'bin', 'code-server')
   if (existsSync(shBin)) {
-    return { command: shBin, prefixArgs: [] }
+    return { command: shBin, prefixArgs: [], packageRoot }
   }
   return null
 }
@@ -346,9 +349,12 @@ export async function startCodeServerForFolder(
   }
 
   const launch = await ensureCodeServerBinary(onProgress)
+  applyProductBranding(launch.packageRoot)
   const port = await freePort()
-  mkdirSync(userDataDir(), { recursive: true })
+  const dataDir = userDataDir()
+  mkdirSync(dataDir, { recursive: true })
   mkdirSync(extensionsDir(), { recursive: true })
+  seedWorkbenchUserSettings(dataDir)
 
   const args = [
     ...launch.prefixArgs,
@@ -357,12 +363,13 @@ export async function startCodeServerForFolder(
     '--bind-addr',
     `127.0.0.1:${port}`,
     '--user-data-dir',
-    userDataDir(),
+    dataDir,
     '--extensions-dir',
     extensionsDir(),
     '--disable-telemetry',
     '--disable-update-check',
     '--disable-workspace-trust',
+    '--disable-getting-started-override',
     '--ignore-last-opened',
     '--app-name',
     'VOXDEV AI',

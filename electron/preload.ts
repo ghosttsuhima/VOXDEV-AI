@@ -28,14 +28,17 @@ const authAPI = {
   windowClose: (): void => ipcRenderer.send('window:close'),
   openIdeWindow: (payload: { folderName: string; folderPath: string }): Promise<{
     success: boolean
-    mode?: 'code-server' | 'classic'
+    mode?: 'voxdev-shell' | 'classic' | 'code-server'
   }> => ipcRenderer.invoke('window:open-ide', payload),
   openClassicIde: (payload: { folderName: string; folderPath: string }): Promise<{
     success: boolean
     mode?: 'classic'
   }> => ipcRenderer.invoke('window:open-classic-ide', payload),
-  retryCodeServer: (payload: { folderName: string; folderPath: string }): Promise<{ success: boolean }> =>
-    ipcRenderer.invoke('window:retry-code-server', payload),
+  workbenchStart: (payload: {
+    folderPath: string
+  }): Promise<{ url: string; port: number } | { error: string }> =>
+    ipcRenderer.invoke('workbench:start', payload),
+  workbenchDebrandCss: (): Promise<string> => ipcRenderer.invoke('workbench:debrand-css'),
 
   listDir: (dirPath: string): Promise<DirEntry[]> => ipcRenderer.invoke('fs:list-dir', dirPath),
   readFile: (filePath: string): Promise<string> => ipcRenderer.invoke('fs:read-file', filePath),

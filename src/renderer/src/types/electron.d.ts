@@ -29,13 +29,16 @@ export interface ElectronAPI {
   windowClose?: () => void
   openIdeWindow?: (payload: { folderName: string; folderPath: string }) => Promise<{
     success: boolean
-    mode?: 'code-server' | 'classic'
+    mode?: 'voxdev-shell' | 'classic' | 'code-server'
   }>
   openClassicIde?: (payload: { folderName: string; folderPath: string }) => Promise<{
     success: boolean
     mode?: 'classic'
   }>
-  retryCodeServer?: (payload: { folderName: string; folderPath: string }) => Promise<{ success: boolean }>
+  workbenchStart?: (
+    payload: { folderPath: string }
+  ) => Promise<{ url: string; port: number } | { error: string }>
+  workbenchDebrandCss?: () => Promise<string>
 
   listDir?: (dirPath: string) => Promise<DirEntry[]>
   readFile?: (filePath: string) => Promise<string>
