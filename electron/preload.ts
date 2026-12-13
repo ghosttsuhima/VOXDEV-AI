@@ -26,8 +26,16 @@ const authAPI = {
   windowMinimize: (): void => ipcRenderer.send('window:minimize'),
   windowMaximize: (): void => ipcRenderer.send('window:toggle-maximize'),
   windowClose: (): void => ipcRenderer.send('window:close'),
-  openIdeWindow: (payload: { folderName: string; folderPath: string }): Promise<{ success: boolean }> =>
-    ipcRenderer.invoke('window:open-ide', payload),
+  openIdeWindow: (payload: { folderName: string; folderPath: string }): Promise<{
+    success: boolean
+    mode?: 'code-server' | 'classic'
+  }> => ipcRenderer.invoke('window:open-ide', payload),
+  openClassicIde: (payload: { folderName: string; folderPath: string }): Promise<{
+    success: boolean
+    mode?: 'classic'
+  }> => ipcRenderer.invoke('window:open-classic-ide', payload),
+  retryCodeServer: (payload: { folderName: string; folderPath: string }): Promise<{ success: boolean }> =>
+    ipcRenderer.invoke('window:retry-code-server', payload),
 
   listDir: (dirPath: string): Promise<DirEntry[]> => ipcRenderer.invoke('fs:list-dir', dirPath),
   readFile: (filePath: string): Promise<string> => ipcRenderer.invoke('fs:read-file', filePath),

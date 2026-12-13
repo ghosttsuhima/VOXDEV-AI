@@ -27,7 +27,15 @@ export interface ElectronAPI {
   windowMinimize?: () => void
   windowMaximize?: () => void
   windowClose?: () => void
-  openIdeWindow?: (payload: { folderName: string; folderPath: string }) => Promise<{ success: boolean }>
+  openIdeWindow?: (payload: { folderName: string; folderPath: string }) => Promise<{
+    success: boolean
+    mode?: 'code-server' | 'classic'
+  }>
+  openClassicIde?: (payload: { folderName: string; folderPath: string }) => Promise<{
+    success: boolean
+    mode?: 'classic'
+  }>
+  retryCodeServer?: (payload: { folderName: string; folderPath: string }) => Promise<{ success: boolean }>
 
   listDir?: (dirPath: string) => Promise<DirEntry[]>
   readFile?: (filePath: string) => Promise<string>
