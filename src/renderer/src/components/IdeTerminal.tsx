@@ -17,6 +17,11 @@ interface IdeTerminalProps {
   onExit?: () => void
 }
 
+/** Normalize clipboard newlines for a Windows PTY (CR). */
+function normalizePaste(text: string): string {
+  return text.replace(/\r\n/g, '\n').replace(/\n/g, '\r')
+}
+
 export const IdeTerminal: React.FC<IdeTerminalProps> = ({
   sessionKey,
   cwd,
@@ -38,6 +43,12 @@ export const IdeTerminal: React.FC<IdeTerminalProps> = ({
   onRunConsumedRef.current = onRunCommandConsumed
   onReadyRef.current = onReady
   onExitRef.current = onExit
+
+  const writePty = (data: string): void => {
+    const id = ptyIdRef.current
+    if (!id) return
+    window.electronAPI?.terminalWrite?.({ id, data })
+  }
 
   const refit = (): void => {
     const fit = fitRef.current
@@ -93,6 +104,9 @@ export const IdeTerminal: React.FC<IdeTerminalProps> = ({
       cursorBlink: true,
       fontFamily: 'Consolas, "Courier New", monospace',
       fontSize: 12,
+      // Match VS Code terminal: right-click selects word; scrollback for clear UX.
+      rightClickSelectsWord: true,
+      scrollback: 5000,
       theme: {
         background: '#121212',
         foreground: '#d4d4d4',
@@ -108,6 +122,109 @@ export const IdeTerminal: React.FC<IdeTerminalProps> = ({
 
     termRef.current = term
     fitRef.current = fit
+
+    /**
+     * VS Code–like terminal shortcuts:
+     * - Ctrl+C: copy when selection, else SIGINT (\x03)
+     * - Ctrl+V / Ctrl+Shift+V: paste
+     * - Ctrl+L: clear (form feed)
+     * - Ctrl+Break / Ctrl+Pause: interrupt
+     * Return false = xterm skips encoding (we handled it / let browser copy).
+     * Return true = xterm handles normally (e.g. Ctrl+C → \x03).
+     */
+    term.attachCustomKeyEventHandler((ev) => {
+      if (ev.type !== 'keydown') return true
+      const ctrl = ev.ctrlKey || ev.metaKey
+      const code = ev.code
+
+      // Ctrl+C / Cmd+C — copy selection, otherwise interrupt
+      if (ctrl && !ev.altKey && !ev.shiftKey && code === 'KeyC') {
+        if (term.hasSelection()) {
+          const selected = term.getSelection()
+          if (selected) {
+            void navigator.clipboard?.writeText(selected).catch(() => {
+              try {
+                document.execCommand('copy')
+              } catch {
+                /* ignore */
+              }
+            })
+          }
+          return false
+        }
+        // Explicitly send ETX so interrupt works even if the key was partially eaten.
+        writePty('\u0003')
+        try {
+          const w = window as Window & { __voxdevTermKey?: string }
+          w.__voxdevTermKey = 'ctrl-c-interrupt'
+        } catch {
+          /* ignore */
+        }
+        return false
+      }
+
+      // Ctrl+Shift+C — always interrupt (VS Code alternate)
+      if (ctrl && ev.shiftKey && !ev.altKey && code === 'KeyC') {
+        writePty('\u0003')
+        return false
+      }
+
+      // Ctrl+V / Ctrl+Shift+V — paste
+      if (ctrl && !ev.altKey && code === 'KeyV') {
+        ev.preventDefault()
+        void (async () => {
+          try {
+            const text = await navigator.clipboard.readText()
+            if (text) writePty(normalizePaste(text))
+          } catch {
+            /* clipboard permission / empty */
+          }
+        })()
+        try {
+          const w = window as Window & { __voxdevTermKey?: string }
+          w.__voxdevTermKey = 'ctrl-v-paste'
+        } catch {
+          /* ignore */
+        }
+        return false
+      }
+
+      // Ctrl+L — clear screen (form feed), like bash/PowerShell hosts in VS Code
+      if (ctrl && !ev.altKey && !ev.shiftKey && code === 'KeyL') {
+        writePty('\u000c')
+        try {
+          const w = window as Window & { __voxdevTermKey?: string }
+          w.__voxdevTermKey = 'ctrl-l-clear'
+        } catch {
+          /* ignore */
+        }
+        return false
+      }
+
+      // Ctrl+A — go to start of line (readline); let xterm encode (return true).
+      // Ctrl+Break / Pause — interrupt
+      if (ctrl && (code === 'Pause' || code === 'Cancel')) {
+        writePty('\u0003')
+        return false
+      }
+
+      return true
+    })
+
+    // Keep focus on the terminal when the user clicks the panel.
+    const onMouseDown = (): void => {
+      term.focus()
+    }
+    containerRef.current.addEventListener('mousedown', onMouseDown)
+
+    // Middle-click / some hosts paste on mouseup — support Electron paste event too.
+    const onPaste = (e: ClipboardEvent): void => {
+      const text = e.clipboardData?.getData('text')
+      if (!text) return
+      e.preventDefault()
+      writePty(normalizePaste(text))
+    }
+    containerRef.current.addEventListener('paste', onPaste)
 
     let disposed = false
     let unsubData: (() => void) | undefined
@@ -184,6 +301,8 @@ export const IdeTerminal: React.FC<IdeTerminalProps> = ({
     return () => {
       disposed = true
       observer.disconnect()
+      containerRef.current?.removeEventListener('mousedown', onMouseDown)
+      containerRef.current?.removeEventListener('paste', onPaste)
       unsubData?.()
       unsubExit?.()
       const id = ptyIdRef.current
@@ -224,7 +343,14 @@ export const IdeTerminal: React.FC<IdeTerminalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runCommand, runId])
 
-  return <div className="iwp-xterm-host" ref={containerRef} data-session={sessionKey} />
+  return (
+    <div
+      className="iwp-xterm-host"
+      ref={containerRef}
+      data-session={sessionKey}
+      data-terminal-shortcuts="vscode-like"
+    />
+  )
 }
 
 export default IdeTerminal

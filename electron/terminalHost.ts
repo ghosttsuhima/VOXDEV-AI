@@ -45,7 +45,9 @@ function wrapNodePty(
     cols,
     rows,
     cwd,
-    env: process.env as Record<string, string>
+    env: process.env as Record<string, string>,
+    // ConPTY delivers Ctrl+C (ETX) as a real console interrupt on Windows.
+    ...(process.platform === 'win32' ? { useConpty: true } : {})
   })
   term.onData(onData)
   term.onExit(({ exitCode }) => onExit(exitCode ?? 0))

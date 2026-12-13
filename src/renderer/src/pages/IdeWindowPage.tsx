@@ -956,6 +956,33 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       const key = event.key.toLowerCase()
       const mod = event.ctrlKey || event.metaKey
       const isBacktick = key === '`' || event.code === 'Backquote'
+      const target = event.target as HTMLElement | null
+      const inTerminal = !!target?.closest?.(
+        '.iwp-xterm-host, .xterm, .xterm-helper-textarea, .iwp-xterm-pane'
+      )
+
+      // When the integrated terminal is focused, leave shell keys alone
+      // (Ctrl+C interrupt, Ctrl+V paste, Ctrl+L clear, Ctrl+A, Ctrl+Break, …).
+      // Still allow a few IDE chrome shortcuts.
+      if (inTerminal) {
+        const terminalReserved =
+          mod &&
+          !event.altKey &&
+          (event.code === 'KeyC' ||
+            event.code === 'KeyV' ||
+            event.code === 'KeyL' ||
+            event.code === 'KeyA' ||
+            event.code === 'KeyR' ||
+            event.code === 'KeyD' ||
+            event.code === 'KeyE' ||
+            event.code === 'KeyU' ||
+            event.code === 'KeyZ' ||
+            event.code === 'KeyW' ||
+            event.code === 'Pause' ||
+            event.code === 'Cancel' ||
+            event.key === 'Cancel')
+        if (terminalReserved) return
+      }
 
       if (mod && !event.shiftKey && !event.altKey && key === 'n') {
         event.preventDefault()

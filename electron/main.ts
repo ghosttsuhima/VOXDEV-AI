@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, Menu } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../resources/icon.png?asset'
@@ -76,6 +76,9 @@ function createIdeWindow(payload: { folderName: string; folderPath: string }): B
 
 app.whenReady().then(() => {
   electronApp.setAppUserModelId('com.voxdev.ai')
+  // Drop Electron's default Edit menu (Copy/Paste accelerators steal Ctrl+C/V
+  // from the integrated terminal — VOXDEV uses IdeMenuBar instead).
+  Menu.setApplicationMenu(null)
   // Must run before any window loads so code-server iframes are not CSP-blocked.
   installFrameAllowPolicy()
   // Scrub Copilot/chat welcome inside the workbench iframe and open a real file.
