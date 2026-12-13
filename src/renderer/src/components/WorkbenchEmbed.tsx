@@ -61,17 +61,76 @@ function openFileScript(filePath: string): string {
 
 const CHROME_BOOT_JS = `
 (() => {
-  if (window.__voxdevChromeBoot) return;
-  window.__voxdevChromeBoot = true;
-  const hide = () => {
-    document.querySelectorAll(
-      '.part.activitybar, .part.sidebar, .part.titlebar, .part.statusbar, .part.auxiliarybar, .part.panel, .editor-group-watermark, .chat-welcome-view, .interactive-session'
-    ).forEach((el) => { try { el.style.setProperty('display', 'none', 'important'); } catch (_) {} });
+  if (window.__voxdevNativeFill) return;
+  window.__voxdevNativeFill = true;
+  const HIDE = '.part.activitybar, .part.sidebar, .part.titlebar, .part.statusbar, .part.auxiliarybar, .part.panel, .editor-group-watermark, .chat-welcome-view, .interactive-session, .monaco-sash';
+  const CHROME_VIEW = ':scope > .part.titlebar, :scope > .part.statusbar, :scope > .part.activitybar, :scope > .part.sidebar, :scope > .part.panel, :scope > .part.auxiliarybar, :scope > .part.banner';
+  const pin = (el) => {
+    if (!(el instanceof HTMLElement)) return;
+    el.style.setProperty('position', 'absolute', 'important');
+    el.style.setProperty('left', '0px', 'important');
+    el.style.setProperty('top', '0px', 'important');
+    el.style.setProperty('right', '0px', 'important');
+    el.style.setProperty('bottom', '0px', 'important');
+    el.style.setProperty('width', '100%', 'important');
+    el.style.setProperty('height', '100%', 'important');
+    el.style.setProperty('margin', '0', 'important');
+    el.style.setProperty('min-width', '0', 'important');
+    el.style.setProperty('max-width', 'none', 'important');
+    el.style.setProperty('transform', 'none', 'important');
+    el.style.setProperty('border', '0', 'important');
+    el.style.setProperty('box-shadow', 'none', 'important');
   };
-  hide();
-  setTimeout(hide, 500);
-  setTimeout(hide, 1500);
-  setTimeout(hide, 4000);
+  const collapse = (el) => {
+    if (!(el instanceof HTMLElement)) return;
+    el.style.setProperty('display', 'none', 'important');
+    el.style.setProperty('width', '0px', 'important');
+    el.style.setProperty('height', '0px', 'important');
+    el.style.setProperty('min-width', '0px', 'important');
+    el.style.setProperty('max-width', '0px', 'important');
+    el.style.setProperty('left', '0px', 'important');
+    el.style.setProperty('top', '0px', 'important');
+    el.style.setProperty('visibility', 'hidden', 'important');
+    el.style.setProperty('pointer-events', 'none', 'important');
+  };
+  const fill = () => {
+    document.querySelectorAll(HIDE).forEach(collapse);
+    document.querySelectorAll('.split-view-view').forEach((view) => {
+      if (!(view instanceof HTMLElement)) return;
+      if (view.querySelector(CHROME_VIEW)) collapse(view);
+    });
+    const editor = document.querySelector('.part.editor');
+    if (!editor) return;
+    let el = editor;
+    while (el && el !== document.body) {
+      if (el.classList && (
+        el.classList.contains('split-view-view') ||
+        el.classList.contains('split-view-container') ||
+        el.classList.contains('monaco-split-view2') ||
+        el.classList.contains('monaco-grid-branch-node') ||
+        el.classList.contains('monaco-scrollable-element') ||
+        el.classList.contains('part')
+      )) pin(el);
+      el = el.parentElement;
+    }
+    document.querySelectorAll(
+      '.part.editor > .content, .editor-group-container, .editor-container, .editor-instance, .monaco-editor, .overflow-guard'
+    ).forEach(pin);
+  };
+  fill();
+  let n = 0;
+  const timer = setInterval(() => {
+    fill();
+    n += 1;
+    if (n > 80) clearInterval(timer);
+  }, 200);
+  window.addEventListener('resize', fill);
+  try {
+    const root = document.querySelector('.monaco-workbench') || document.body;
+    const mo = new MutationObserver(() => fill());
+    mo.observe(root, { attributes: true, attributeFilter: ['style', 'class'], subtree: true, childList: true });
+    setTimeout(() => mo.disconnect(), 20000);
+  } catch (_) {}
 })();
 `
 

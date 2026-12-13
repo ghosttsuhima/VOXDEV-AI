@@ -191,6 +191,16 @@ const frameEval = await frameCdp.send('Runtime.evaluate', {
     const tabs = Array.from(document.querySelectorAll('.tab .label-name, .tabs-container .tab .label-name, .tab'))
       .map(n => (n.textContent || '').trim()).filter(Boolean).slice(0, 8);
     const folderOk = !/Unable to resolve workspace|ENOPRO|No Folder Opened/i.test(text);
+    const editor = document.querySelector('.part.editor');
+    const editorBox = editor ? editor.getBoundingClientRect() : null;
+    const vw = window.innerWidth || 0;
+    const vh = window.innerHeight || 0;
+    const fillsCenter =
+      !!editorBox &&
+      editorBox.width >= vw * 0.85 &&
+      editorBox.height >= vh * 0.7 &&
+      editorBox.left <= 8 &&
+      editorBox.top <= 48;
     return {
       title: document.title || '',
       textLen: text.length,
@@ -203,7 +213,17 @@ const frameEval = await frameCdp.send('Runtime.evaluate', {
       watermarkVisible,
       viewLines: viewLines.slice(0, 240),
       tabs,
-      folderOk
+      folderOk,
+      editorBox: editorBox
+        ? {
+            w: Math.round(editorBox.width),
+            h: Math.round(editorBox.height),
+            l: Math.round(editorBox.left),
+            t: Math.round(editorBox.top)
+          }
+        : null,
+      viewport: { vw, vh },
+      fillsCenter
     };
   })()`,
   returnByValue: true
@@ -247,6 +267,7 @@ const ok =
   !frameProbe.sidebarVisible &&
   !frameProbe.auxVisible &&
   frameProbe.folderOk &&
+  frameProbe.fillsCenter &&
   ((frameProbe.tabs && frameProbe.tabs.length > 0) || frameProbe.viewLines.length > 0)
 
 if (!ok) {
@@ -256,6 +277,9 @@ if (!ok) {
     sidebarVisible: frameProbe?.sidebarVisible,
     auxVisible: frameProbe?.auxVisible,
     folderOk: frameProbe?.folderOk,
+    fillsCenter: frameProbe?.fillsCenter,
+    editorBox: frameProbe?.editorBox,
+    viewport: frameProbe?.viewport,
     viewLines: frameProbe?.viewLines?.slice?.(0, 100),
     tabs: frameProbe?.tabs,
     snippet: frameProbe?.snippet
@@ -263,5 +287,5 @@ if (!ok) {
   process.exit(1)
 }
 
-console.log('prove-live-ide:ok VOXDEV-only left chrome; engine center is code')
+console.log('prove-live-ide:ok editor fills center', frameProbe.editorBox)
 process.exit(0)

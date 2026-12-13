@@ -140,6 +140,18 @@ function resetWorkbenchUiState(userDataDir: string): void {
  * sidebar, title, chat). VOXDEV's left Explorer is the only project panel.
  */
 export const VOXDEV_DEBRAND_CSS = `
+html, body, .monaco-workbench, .monaco-workbench-container {
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  background: #1e1e1e !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Strip every non-editor chrome part */
 .monaco-workbench .part.activitybar,
 .monaco-workbench .part.sidebar,
 .monaco-workbench .part.titlebar,
@@ -166,6 +178,7 @@ div[id="workbench.parts.auxiliarybar"],
 .chat-welcome-view,
 .chat-view-container,
 .pane-body.chat-view,
+.monaco-workbench .monaco-sash,
 [aria-label*="Deploy code-server" i],
 [aria-label*="Visual Studio Code" i],
 [aria-label*="Get Started with VS" i],
@@ -192,31 +205,182 @@ a[href*="aka.ms/vscode"] {
   pointer-events: none !important;
 }
 
-.monaco-workbench .part.editor {
+/*
+ * Ghost grid slots still reserve space after parts are display:none.
+ * Collapse those split-view-views; expand every ancestor of the editor.
+ */
+.monaco-workbench .split-view-view:has(> .part.titlebar),
+.monaco-workbench .split-view-view:has(> .part.statusbar),
+.monaco-workbench .split-view-view:has(> .part.activitybar),
+.monaco-workbench .split-view-view:has(> .part.sidebar),
+.monaco-workbench .split-view-view:has(> .part.panel),
+.monaco-workbench .split-view-view:has(> .part.auxiliarybar),
+.monaco-workbench .split-view-view:has(> .part.banner) {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
   left: 0 !important;
-  right: 0 !important;
   top: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.monaco-workbench .split-view-view:has(.part.editor),
+.monaco-workbench .split-view-view:has(> .part.editor),
+.monaco-workbench .split-view-view:has(> .monaco-grid-branch-node),
+.monaco-workbench .split-view-container,
+.monaco-workbench .monaco-split-view2,
+.monaco-workbench .monaco-grid-branch-node,
+.monaco-workbench .part.editor,
+div[id="workbench.parts.editor"],
+.monaco-workbench .part.editor > .content,
+.monaco-workbench .editor-group-container,
+.monaco-workbench .editor-container,
+.monaco-workbench .editor-instance,
+.monaco-workbench .monaco-editor,
+.monaco-workbench .overflow-guard {
+  position: absolute !important;
+  left: 0 !important;
+  top: 0 !important;
+  right: 0 !important;
   bottom: 0 !important;
   width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  min-width: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Native VOXDEV chrome — match IdeWindowPage center (#121212 / #1e1e1e) */
+.monaco-workbench,
+.monaco-workbench .part.editor,
+.monaco-workbench .editor-group-container,
+.monaco-workbench .monaco-editor,
+.monaco-workbench .monaco-editor-background,
+.monaco-workbench .margin-view-overlays {
+  background-color: #1e1e1e !important;
+}
+
+.monaco-workbench .editor-group-container > .title,
+.monaco-workbench .tabs-and-actions-container,
+.monaco-workbench .tabs-container,
+.monaco-workbench .editor-group-container > .title .tabs-and-actions-container {
+  background: #121212 !important;
+  border: 0 !important;
+  border-bottom: 1px solid #222222 !important;
+  box-shadow: none !important;
+}
+
+.monaco-workbench .tab,
+.monaco-workbench .tab .tab-label {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: #9a9a9a !important;
+}
+
+.monaco-workbench .tab.active,
+.monaco-workbench .tab.active .tab-label {
+  background: #1e1e1e !important;
+  color: #e8e8e8 !important;
+}
+
+.monaco-workbench .editor-actions,
+.monaco-workbench .title-actions,
+.monaco-workbench .editor-group-container > .title .editor-actions {
+  background: #121212 !important;
+}
+
+.monaco-workbench .part {
+  border-color: transparent !important;
+}
+
+.monaco-workbench .breadcrumbs-below-tabs,
+.monaco-workbench .monaco-breadcrumbs-container {
+  background: #1a1a1a !important;
+  border: 0 !important;
+  max-height: 22px;
 }
 `
 
-/** Close engine side chrome on boot (sidebar may still paint before CSS). */
+/** Hide chrome, collapse ghost grid slots, keep editor filling the viewport. */
 export const VOXDEV_WORKBENCH_BOOT_JS = `
 (() => {
-  if (window.__voxdevChromeBoot) return;
-  window.__voxdevChromeBoot = true;
-  const hide = () => {
-    document.querySelectorAll(
-      '.part.activitybar, .part.sidebar, .part.titlebar, .part.statusbar, .part.auxiliarybar, .part.panel, .editor-group-watermark, .chat-welcome-view, .interactive-session'
-    ).forEach((el) => {
-      try { el.style.setProperty('display', 'none', 'important'); } catch (_) {}
-    });
+  if (window.__voxdevNativeFill) return;
+  window.__voxdevNativeFill = true;
+  const HIDE = '.part.activitybar, .part.sidebar, .part.titlebar, .part.statusbar, .part.auxiliarybar, .part.panel, .editor-group-watermark, .chat-welcome-view, .interactive-session, .monaco-sash';
+  const CHROME_VIEW = ':scope > .part.titlebar, :scope > .part.statusbar, :scope > .part.activitybar, :scope > .part.sidebar, :scope > .part.panel, :scope > .part.auxiliarybar, :scope > .part.banner';
+  const pin = (el) => {
+    if (!(el instanceof HTMLElement)) return;
+    el.style.setProperty('position', 'absolute', 'important');
+    el.style.setProperty('left', '0px', 'important');
+    el.style.setProperty('top', '0px', 'important');
+    el.style.setProperty('right', '0px', 'important');
+    el.style.setProperty('bottom', '0px', 'important');
+    el.style.setProperty('width', '100%', 'important');
+    el.style.setProperty('height', '100%', 'important');
+    el.style.setProperty('margin', '0', 'important');
+    el.style.setProperty('min-width', '0', 'important');
+    el.style.setProperty('max-width', 'none', 'important');
+    el.style.setProperty('transform', 'none', 'important');
+    el.style.setProperty('border', '0', 'important');
+    el.style.setProperty('box-shadow', 'none', 'important');
   };
-  hide();
-  setTimeout(hide, 500);
-  setTimeout(hide, 1500);
-  setTimeout(hide, 4000);
+  const collapse = (el) => {
+    if (!(el instanceof HTMLElement)) return;
+    el.style.setProperty('display', 'none', 'important');
+    el.style.setProperty('width', '0px', 'important');
+    el.style.setProperty('height', '0px', 'important');
+    el.style.setProperty('min-width', '0px', 'important');
+    el.style.setProperty('max-width', '0px', 'important');
+    el.style.setProperty('left', '0px', 'important');
+    el.style.setProperty('top', '0px', 'important');
+    el.style.setProperty('visibility', 'hidden', 'important');
+    el.style.setProperty('pointer-events', 'none', 'important');
+  };
+  const fill = () => {
+    document.querySelectorAll(HIDE).forEach(collapse);
+    document.querySelectorAll('.split-view-view').forEach((view) => {
+      if (!(view instanceof HTMLElement)) return;
+      if (view.querySelector(CHROME_VIEW)) collapse(view);
+    });
+    const editor = document.querySelector('.part.editor');
+    if (!editor) return;
+    let el = editor;
+    while (el && el !== document.body) {
+      if (el.classList && (
+        el.classList.contains('split-view-view') ||
+        el.classList.contains('split-view-container') ||
+        el.classList.contains('monaco-split-view2') ||
+        el.classList.contains('monaco-grid-branch-node') ||
+        el.classList.contains('monaco-scrollable-element') ||
+        el.classList.contains('part')
+      )) pin(el);
+      el = el.parentElement;
+    }
+    document.querySelectorAll(
+      '.part.editor > .content, .editor-group-container, .editor-container, .editor-instance, .monaco-editor, .overflow-guard'
+    ).forEach(pin);
+  };
+  fill();
+  let n = 0;
+  const timer = setInterval(() => {
+    fill();
+    n += 1;
+    if (n > 80) clearInterval(timer);
+  }, 200);
+  window.addEventListener('resize', fill);
+  try {
+    const root = document.querySelector('.monaco-workbench') || document.body;
+    const mo = new MutationObserver(() => fill());
+    mo.observe(root, { attributes: true, attributeFilter: ['style', 'class'], subtree: true, childList: true });
+    setTimeout(() => mo.disconnect(), 20000);
+  } catch (_) {}
 })();
 `
 
