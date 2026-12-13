@@ -1,4 +1,4 @@
-export type RunLang = 'javascript' | 'typescript' | 'python' | 'java' | 'unsupported'
+export type RunLang = 'javascript' | 'typescript' | 'python' | 'java' | 'xml' | 'unsupported'
 
 export interface RunPlan {
   lang: RunLang
@@ -8,6 +8,8 @@ export interface RunPlan {
   label: string
   /** Absolute path of the file that will run (may be a scratch file). */
   filePath: string
+  /** execute = run program; validate = check data format; guide = install help only */
+  mode: 'execute' | 'validate' | 'guide'
 }
 
 function quotePs(path: string): string {
@@ -39,7 +41,7 @@ export function detectLangFromContent(content: string): RunLang | null {
   if (!text) return null
   if (
     /^\s*public\s+class\s+\w+/m.test(text) ||
-    /^\s*class\s+\w+/m.test(text) && /System\.out\.println/.test(text)
+    (/^\s*class\s+\w+/m.test(text) && /System\.out\.println/.test(text))
   ) {
     return 'java'
   }
@@ -53,7 +55,6 @@ export function detectLangFromContent(content: string): RunLang | null {
   ) {
     return 'javascript'
   }
-  // Trailing semicolons with quotes often mean JS, but print(...) is Python-first above.
   if (/;\s*$/.test(text) && /["']/.test(text)) {
     return 'javascript'
   }
@@ -66,6 +67,7 @@ export function langFromPath(filePath: string): RunLang {
   if (['.ts', '.tsx'].includes(ext)) return 'typescript'
   if (ext === '.py') return 'python'
   if (ext === '.java') return 'java'
+  if (['.xml', '.pom', '.xsl', '.xsd'].includes(ext)) return 'xml'
   return 'unsupported'
 }
 
@@ -73,26 +75,53 @@ export function langFromPath(filePath: string): RunLang {
 export function unsupportedRunMessage(filePathOrName: string): string {
   const ext = extOf(filePathOrName) || '(no extension)'
   const name = filePathOrName.replace(/^.*[/\\]/, '') || filePathOrName
-  if (['.xml', '.pom', '.html', '.htm', '.css', '.json', '.yml', '.yaml', '.md', '.markdown', '.txt', '.svg'].includes(ext)) {
-    return `${name} (${ext}) is not an executable program. Open a .js / .ts / .py / .java file, or use New File with one of those extensions.`
+  if (['.html', '.htm', '.css', '.json', '.yml', '.yaml', '.md', '.markdown', '.txt', '.svg'].includes(ext)) {
+    return `${name} (${ext}) is not an executable program. Open a .js / .ts / .py / .java file — or use Run on .xml to validate markup.`
   }
-  return `No runner for ${name} (${ext}). Supported: Node (.js), TypeScript (.ts), Python (.py), Java (.java).`
+  return `No runner for ${name} (${ext}). Supported: Node (.js), TypeScript (.ts), Python (.py), Java (.java). XML (.xml/.pom) validates only.`
+}
+
+/** PowerShell: detect JDK and optionally print winget install guidance. */
+function javaJdkPreamble(): string {
+  return [
+    `$javac = Get-Command javac -ErrorAction SilentlyContinue`,
+    `$java = Get-Command java -ErrorAction SilentlyContinue`,
+    `if (-not $javac -or -not $java) {`,
+    `  Write-Host ''`,
+    `  Write-Host 'JDK not found (need javac + java on PATH).' -ForegroundColor Yellow`,
+    `  Write-Host 'VOXDEV can guide install:' -ForegroundColor Cyan`,
+    `  Write-Host '  1) winget install Microsoft.OpenJDK.21 --accept-package-agreements' -ForegroundColor White`,
+    `  Write-Host '  2) Or download Temurin/OpenJDK, then reopen VOXDEV so PATH updates.' -ForegroundColor White`,
+    `  Write-Host '  3) Verify: javac -version' -ForegroundColor White`,
+    `  if (Get-Command winget -ErrorAction SilentlyContinue) {`,
+    `    Write-Host ''`,
+    `    Write-Host 'winget is available. Run the install command above in this terminal, then Run again.' -ForegroundColor Green`,
+    `  } else {`,
+    `    Write-Host 'winget not found — install JDK manually from https://adoptium.net/' -ForegroundColor Yellow`,
+    `  }`,
+    `  exit 1`,
+    `}`,
+    `Write-Host (\"JDK: \" + (& javac -version 2>&1 | Out-String).Trim()) -ForegroundColor DarkGray`
+  ].join('; ')
 }
 
 export function buildRunCommand(filePath: string, lang: RunLang): RunPlan | null {
   const q = quotePs(filePath)
+  const name = filePath.replace(/^.*[/\\]/, '') || filePath
+
   if (lang === 'javascript') {
     return {
       lang,
+      mode: 'execute',
       command: `Write-Host '→ Node.js' -ForegroundColor Cyan; node ${q}`,
       label: 'Node.js',
       filePath
     }
   }
   if (lang === 'typescript') {
-    // Prefer Node's type stripper; fall back to a clear install hint.
     return {
       lang,
+      mode: 'execute',
       command: [
         `Write-Host '→ TypeScript (Node)' -ForegroundColor Cyan`,
         `node --experimental-strip-types ${q}`,
@@ -105,6 +134,7 @@ export function buildRunCommand(filePath: string, lang: RunLang): RunPlan | null
   if (lang === 'python') {
     return {
       lang,
+      mode: 'execute',
       command: [
         `Write-Host '→ Python' -ForegroundColor Cyan;`,
         `if (Get-Command py -ErrorAction SilentlyContinue) { py -3 ${q} }`,
@@ -121,16 +151,30 @@ export function buildRunCommand(filePath: string, lang: RunLang): RunPlan | null
     const cls = fileStem(filePath)
     return {
       lang,
+      mode: 'execute',
       command: [
         `Write-Host '→ Java (javac + java)' -ForegroundColor Cyan`,
-        `$javac = Get-Command javac -ErrorAction SilentlyContinue`,
-        `$java = Get-Command java -ErrorAction SilentlyContinue`,
-        `if (-not $javac -or -not $java) { Write-Host 'JDK not found. Install a JDK and ensure javac/java are on PATH.' -ForegroundColor Yellow; exit 1 }`,
+        javaJdkPreamble(),
         `javac ${q}`,
         `if ($LASTEXITCODE -ne 0) { Write-Host 'javac failed.' -ForegroundColor Yellow; exit $LASTEXITCODE }`,
         `java -cp ${dir} ${cls}`
       ].join('; '),
       label: 'Java',
+      filePath
+    }
+  }
+  if (lang === 'xml') {
+    // Validate well-formedness — never pretend XML is an executable program.
+    // Join with '; ' so PowerShell runs each statement (space-join breaks Write-Host chains).
+    return {
+      lang,
+      mode: 'validate',
+      command: [
+        `Write-Host '→ XML validate (not executing)' -ForegroundColor Cyan`,
+        `Write-Host \"${name} is markup/data - VOXDEV checks well-formed XML instead of running it.\" -ForegroundColor DarkGray`,
+        `try { $raw = Get-Content -LiteralPath ${q} -Raw -ErrorAction Stop; if ([string]::IsNullOrWhiteSpace($raw)) { throw 'File is empty' }; $xml = New-Object System.Xml.XmlDocument; $xml.XmlResolver = $null; $xml.LoadXml($raw); $root = $xml.DocumentElement.Name; Write-Host (\"Well-formed XML (root <\" + $root + \">)\") -ForegroundColor Green } catch { Write-Host 'Invalid / not well-formed XML' -ForegroundColor Red; Write-Host $_.Exception.Message -ForegroundColor Yellow; exit 1 }`
+      ].join('; '),
+      label: 'XML validate',
       filePath
     }
   }
@@ -141,12 +185,13 @@ export function scratchNameFor(lang: RunLang): string {
   if (lang === 'python') return 'hello.py'
   if (lang === 'typescript') return 'hello.ts'
   if (lang === 'java') return 'Hello.java'
+  if (lang === 'xml') return 'sample.xml'
   return 'hello.js'
 }
 
 /** Normalize markdown / prose that embeds a single statement into runnable source. */
 export function extractRunnableSnippet(content: string): string {
-  const fenced = content.match(/```(?:python|py|javascript|js|ts|typescript|java)?\s*([\s\S]*?)```/i)
+  const fenced = content.match(/```(?:python|py|javascript|js|ts|typescript|java|xml)?\s*([\s\S]*?)```/i)
   if (fenced?.[1]) return fenced[1].trim() + '\n'
   return content.trim() + '\n'
 }

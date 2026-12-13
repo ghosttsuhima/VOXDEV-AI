@@ -6,6 +6,7 @@ import { createServer } from 'net'
 import https from 'https'
 import http from 'http'
 import { applyProductBranding, seedWorkbenchUserSettings } from './voxdevBranding'
+import { ensureLanguageExtensions } from './languageExtensions'
 
 export const CODE_SERVER_VERSION = '4.150.0'
 
@@ -355,6 +356,16 @@ export async function startCodeServerForFolder(
   mkdirSync(dataDir, { recursive: true })
   mkdirSync(extensionsDir(), { recursive: true })
   seedWorkbenchUserSettings(dataDir)
+
+  // Install popular Open VSX language extensions in the background
+  // (JS/TS, Python, Java, C/C++, C#, Go, Rust, PHP, Ruby, HTML/CSS, XML, YAML, Markdown, SQL, …).
+  // Does not block the first paint; engine picks them up on next workbench load.
+  void ensureLanguageExtensions(launch, dataDir).catch((error) => {
+    console.warn(
+      '[workbench] language extensions install failed:',
+      error instanceof Error ? error.message : String(error)
+    )
+  })
 
   // Always open the folder (not a file) so the web client binds a real workspace.
   // VOXDEV Explorer opens individual files into the editor via webview executeJavaScript.

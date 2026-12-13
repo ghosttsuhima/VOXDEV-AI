@@ -62,6 +62,15 @@ export const VOXDEV_WORKBENCH_SETTINGS: Record<string, unknown> = {
   'telemetry.telemetryLevel': 'off',
   'update.mode': 'none',
   'extensions.ignoreRecommendations': true,
+  'extensions.autoCheckUpdates': false,
+  'extensions.autoUpdate': false,
+  // Quiet language-extension install/prompt noise in the embedded engine.
+  'python.terminal.activateEnvironment': false,
+  'python.createEnvironment.trigger': 'off',
+  'java.configuration.runtimes': [],
+  'java.server.launchMode': 'LightWeight',
+  'java.autobuild.enabled': false,
+  'redhat.telemetry.enabled': false,
   'security.workspace.trust.enabled': false,
   'security.workspace.trust.startupPrompt': 'never',
   'security.workspace.trust.banner': 'never'
@@ -92,6 +101,13 @@ export function applyProductBranding(packageRoot: string): void {
   delete product.twitterUrl
   delete product.requestFeatureUrl
   delete product.reportMarketplaceIssueUrl
+
+  // Route the Extensions view + CLI installs through Open VSX (not Marketplace).
+  product.extensionsGallery = {
+    serviceUrl: 'https://open-vsx.org/vscode/gallery',
+    itemUrl: 'https://open-vsx.org/vscode/item',
+    resourceUrlTemplate: 'https://open-vsx.org/vscode/unpkg/{publisher}/{name}/{version}/{path}'
+  }
 
   writeFileSync(productPath, JSON.stringify(product, null, 2), 'utf8')
 }

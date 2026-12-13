@@ -732,7 +732,14 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       return
     }
 
-    showToast(`Running ${runFile.name} (${plan.label})…`)
+    // XML validates; never pretend non-programs are executing.
+    if (plan.mode === 'validate') {
+      showToast(`Validating ${runFile.name} (XML well-formedness — not executing)…`)
+    } else if (plan.mode === 'guide') {
+      showToast(`${plan.label}: checking toolchain for ${runFile.name}…`)
+    } else {
+      showToast(`Running ${runFile.name} (${plan.label})…`)
+    }
     queueTerminalCommand(plan.command)
   }, [files, activeId, writeScratchAndOpen, queueTerminalCommand, saveFile])
 
