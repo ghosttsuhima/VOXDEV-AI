@@ -288,18 +288,31 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    width: 240px;
+    width: 260px;
   }
-  
-  .iwp-shortcuts > div {
+
+  .iwp-shortcut-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    width: 100%;
     font-size: 12px;
     color: #8a8a8a;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 6px 8px;
+    cursor: pointer;
+  }
+
+  .iwp-shortcut-row:hover {
+    color: #e0e0e0;
+    background-color: #1c1c1c;
+    border-color: #2e2e2e;
   }
   
-  .iwp-shortcuts kbd {
+  .iwp-shortcuts kbd,
+  .iwp-palette__item kbd {
     background-color: #1f1f1f;
     border: 1px solid #2e2e2e;
     border-radius: 4px;
@@ -716,4 +729,67 @@
     padding: 6px 12px;
     border-radius: 6px;
     z-index: 2000;
+  }
+
+  .iwp-palette-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    background: rgba(0, 0, 0, 0.35);
+    display: flex;
+    justify-content: center;
+    padding-top: 72px;
+  }
+
+  .iwp-palette {
+    width: min(520px, calc(100vw - 32px));
+    max-height: min(420px, calc(100vh - 120px));
+    background: #1e1e1e;
+    border: 1px solid #3a3a3a;
+    border-radius: 8px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .iwp-palette__title {
+    padding: 10px 14px;
+    font-size: 12px;
+    color: #9a9a9a;
+    border-bottom: 1px solid #2a2a2a;
+  }
+
+  .iwp-palette__list {
+    overflow: auto;
+    padding: 6px;
+  }
+
+  .iwp-palette__item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: transparent;
+    border: none;
+    color: #e8e8e8;
+    font-size: 13px;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .iwp-palette__item:hover,
+  .iwp-palette__item:focus-visible {
+    background: #2a2a2a;
+    outline: none;
+  }
+
+  .iwp-palette__hint {
+    padding: 8px 14px;
+    font-size: 11px;
+    color: #777;
+    border-top: 1px solid #2a2a2a;
   }

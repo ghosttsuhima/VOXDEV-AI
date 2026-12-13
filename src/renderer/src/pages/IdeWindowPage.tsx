@@ -241,20 +241,40 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     }
   }
 
-  const createFile = (): void => {
-    const next = files.filter((file) => file.name.startsWith('Untitled')).length + 1
-    const file: OpenFile = {
-      id: `untitled-${Date.now()}`,
-      name: `Untitled-${next}`,
-      content: '',
-      dirty: true,
-      language: 'plaintext'
-    }
-    setFiles((current) => [...current, file])
-    openFileInEditor(file)
+  const createFile = useCallback((): void => {
+    const fileId = `untitled-${Date.now()}`
+    setFiles((current) => {
+      const next = current.filter((file) => file.name.startsWith('Untitled')).length + 1
+      const file: OpenFile = {
+        id: fileId,
+        name: `Untitled-${next}`,
+        content: '',
+        dirty: true,
+        language: 'plaintext'
+      }
+      return [...current, file]
+    })
+    setOpenIds((ids) => (ids.includes(fileId) ? ids : [...ids, fileId]))
+    setActiveId(fileId)
     setSideView('explorer')
     setToggles((current) => ({ ...current, primarySidebar: true }))
-  }
+    setPaletteOpen(false)
+  }, [])
+
+  const toggleTerminal = useCallback((): void => {
+    setToggles((current) => {
+      const closing = current.bottomPanel && panelTab === 'terminal'
+      return { ...current, bottomPanel: !closing }
+    })
+    setPanelTab('terminal')
+    setPaletteOpen(false)
+  }, [panelTab])
+
+  const openCommandPalette = useCallback((): void => {
+    setPaletteOpen(true)
+    setModelMenu(false)
+    setSettingsOpen(false)
+  }, [])
 
   const closeFile = (id: string): void => {
     const next = openIds.filter((openId) => openId !== id)
@@ -355,6 +375,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       createFile()
       return
     }
+    if (actionId === 'view:toggle-terminal') {
+      toggleTerminal()
+      return
+    }
     if (actionId === 'file:new-window' || actionId === 'file:new-agents-window') {
       const payload = { folderName: displayName, folderPath }
       if (window.electronAPI?.openIdeWindow) void window.electronAPI.openIdeWindow(payload)
@@ -431,12 +455,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       setToggles((current) => ({ ...current, secondarySidebar: !current.secondarySidebar }))
       return
     }
-    if (actionId === 'app:panel' || actionId === 'view:terminal') {
-      setPanelTab('terminal')
-      setToggles((current) => ({
-        ...current,
-        bottomPanel: actionId === 'view:terminal' ? true : !current.bottomPanel
-      }))
+    if (actionId === 'app:panel') {
+      setToggles((current) => ({ ...current, bottomPanel: !current.bottomPanel }))
+      return
+    }
+    if (actionId === 'view:terminal') {
+      toggleTerminal()
       return
     }
     if (actionId === 'view:problems') {
@@ -487,7 +511,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       return
     }
     if (actionId === 'view:command-palette' || actionId === 'help:command-palette') {
-      setPaletteOpen(true)
+      openCommandPalette()
       return
     }
     if (actionId.startsWith('file:recent:')) {
@@ -516,29 +540,43 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       const key = event.key.toLowerCase()
-      if ((event.ctrlKey || event.metaKey) && event.altKey && key === 'b') {
+      const mod = event.ctrlKey || event.metaKey
+      const isBacktick = key === '`' || event.code === 'Backquote'
+
+      if (mod && !event.shiftKey && !event.altKey && key === 'n') {
+        event.preventDefault()
+        event.stopPropagation()
+        createFile()
+        return
+      }
+      if (mod && event.shiftKey && !event.altKey && key === 'p') {
+        event.preventDefault()
+        event.stopPropagation()
+        openCommandPalette()
+        return
+      }
+      if (mod && !event.shiftKey && !event.altKey && isBacktick) {
+        event.preventDefault()
+        event.stopPropagation()
+        toggleTerminal()
+        return
+      }
+      if (mod && event.altKey && key === 'b') {
         event.preventDefault()
         setToggles((current) => ({ ...current, secondarySidebar: !current.secondarySidebar }))
-      } else if ((event.ctrlKey || event.metaKey) && key === 'b' && !event.shiftKey && !event.altKey) {
+      } else if (mod && key === 'b' && !event.shiftKey && !event.altKey) {
         event.preventDefault()
         setToggles((current) => ({ ...current, primarySidebar: !current.primarySidebar }))
-      } else if ((event.ctrlKey || event.metaKey) && key === 'j' && !event.altKey) {
+      } else if (mod && key === 'j' && !event.altKey) {
         event.preventDefault()
         setToggles((current) => ({ ...current, bottomPanel: !current.bottomPanel }))
-      } else if ((event.ctrlKey || event.metaKey) && key === '`' && !event.shiftKey) {
-        event.preventDefault()
-        setPanelTab('terminal')
-        setToggles((current) => ({ ...current, bottomPanel: true }))
       } else if (event.altKey && key === 'z') {
         event.preventDefault()
         setToggles((current) => ({ ...current, wordWrap: !current.wordWrap }))
-      } else if ((event.ctrlKey || event.metaKey) && key === 's') {
+      } else if (mod && key === 's' && !event.shiftKey && !event.altKey) {
         event.preventDefault()
         void saveFile(activeFile)
-      } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && key === 'p') {
-        event.preventDefault()
-        setPaletteOpen(true)
-      } else if ((event.ctrlKey || event.metaKey) && key === ',') {
+      } else if (mod && key === ',' && !event.shiftKey) {
         event.preventDefault()
         setSettingsOpen((open) => !open)
       } else if (event.key === 'Escape') {
@@ -547,9 +585,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         setSettingsOpen(false)
       }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activeFile])
+    // Capture so Monaco / focused inputs do not swallow IDE shortcuts
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [activeFile, createFile, openCommandPalette, toggleTerminal])
 
   const editorPane = (label: string): React.ReactNode => (
     <div className="iwp-code-editor" aria-label={label}>
@@ -584,18 +623,18 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         <div className="iwp-welcome">
           <div>{folderOpen ? displayName : 'No folder open'}</div>
           <div className="iwp-shortcuts">
-            <div>
+            <button type="button" className="iwp-shortcut-row" onClick={createFile}>
               <span>New Text File</span>
               <kbd>Ctrl+N</kbd>
-            </div>
-            <div>
+            </button>
+            <button type="button" className="iwp-shortcut-row" onClick={openCommandPalette}>
               <span>Show All Commands</span>
               <kbd>Ctrl+Shift+P</kbd>
-            </div>
-            <div>
+            </button>
+            <button type="button" className="iwp-shortcut-row" onClick={toggleTerminal}>
               <span>Toggle Terminal</span>
               <kbd>Ctrl+`</kbd>
-            </div>
+            </button>
           </div>
           {!folderOpen && (
             <button
@@ -1013,29 +1052,82 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       )}
 
       {paletteOpen && (
-        <div className="iwp-toast" style={{ top: 48, bottom: 'auto', left: '50%', right: 'auto' }}>
-          <button type="button" onClick={() => setPaletteOpen(false)}>
-            Command Palette
-          </button>
-          <div>
-            <button
-              type="button"
-              onClick={() => {
-                createFile()
-                setPaletteOpen(false)
-              }}
-            >
-              New Text File
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                addTerminal()
-                setPaletteOpen(false)
-              }}
-            >
-              New Terminal
-            </button>
+        <div
+          className="iwp-palette-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setPaletteOpen(false)
+          }}
+        >
+          <div className="iwp-palette" role="dialog" aria-label="Command Palette">
+            <div className="iwp-palette__title">Show All Commands</div>
+            <div className="iwp-palette__list">
+              <button
+                type="button"
+                className="iwp-palette__item"
+                onClick={() => {
+                  createFile()
+                }}
+              >
+                <span>New Text File</span>
+                <kbd>Ctrl+N</kbd>
+              </button>
+              <button
+                type="button"
+                className="iwp-palette__item"
+                onClick={() => {
+                  toggleTerminal()
+                }}
+              >
+                <span>Toggle Terminal</span>
+                <kbd>Ctrl+`</kbd>
+              </button>
+              <button
+                type="button"
+                className="iwp-palette__item"
+                onClick={() => {
+                  addTerminal()
+                  setPaletteOpen(false)
+                }}
+              >
+                <span>New Terminal</span>
+              </button>
+              <button
+                type="button"
+                className="iwp-palette__item"
+                onClick={() => {
+                  setSideView('explorer')
+                  setToggles((current) => ({ ...current, primarySidebar: true }))
+                  setPaletteOpen(false)
+                }}
+              >
+                <span>Focus Explorer</span>
+                <kbd>Ctrl+Shift+E</kbd>
+              </button>
+              <button
+                type="button"
+                className="iwp-palette__item"
+                onClick={() => {
+                  void saveFile(activeFile)
+                  setPaletteOpen(false)
+                }}
+              >
+                <span>Save File</span>
+                <kbd>Ctrl+S</kbd>
+              </button>
+              <button
+                type="button"
+                className="iwp-palette__item"
+                onClick={() => {
+                  setToggles((current) => ({ ...current, wordWrap: !current.wordWrap }))
+                  setPaletteOpen(false)
+                }}
+              >
+                <span>Toggle Word Wrap</span>
+                <kbd>Alt+Z</kbd>
+              </button>
+            </div>
+            <div className="iwp-palette__hint">Esc to close</div>
           </div>
         </div>
       )}
