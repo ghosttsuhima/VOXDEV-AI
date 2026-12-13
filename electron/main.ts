@@ -181,6 +181,18 @@ app.whenReady().then(() => {
 
   ipcMain.handle('workbench:debrand-css', () => VOXDEV_DEBRAND_CSS)
 
+  // Dev/proof: native window bitmap (includes compositing — not just host DOM).
+  ipcMain.handle('window:capture-page', async (event): Promise<{ pngBase64: string } | { error: string }> => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win) return { error: 'No window' }
+    try {
+      const image = await win.capturePage()
+      return { pngBase64: image.toPNG().toString('base64') }
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+
   createWindow()
 
   app.on('activate', function () {

@@ -413,6 +413,15 @@
   }
 
   .iwp-workbench-frame,
+  /* Guest webview is a native layer that paints ABOVE HTML siblings.
+     Keep it invisible until content-ready so HostMonacoFallback is what the user sees. */
+  .iwp-workbench-embed[data-content-ready='0'] .iwp-workbench-webview-host,
+  .iwp-workbench-embed[data-content-ready='0'] .iwp-workbench-webview-host webview {
+    visibility: hidden !important;
+    pointer-events: none !important;
+    opacity: 0 !important;
+  }
+
   .iwp-workbench-webview-host,
   .iwp-workbench-webview-host webview {
     position: absolute;
@@ -570,11 +579,11 @@
     overflow: hidden;
   }
 
-  /* Instant buffer while Full engine opens — covers blank black center. */
+  /* Instant buffer while Full engine opens — must sit above embed chrome (webview stays hidden until ready). */
   .iwp-monaco-fallback {
     position: absolute;
     inset: 0;
-    z-index: 1;
+    z-index: 10;
     background: #1e1e1e;
   }
 

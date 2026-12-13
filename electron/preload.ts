@@ -40,6 +40,8 @@ const authAPI = {
   }): Promise<{ url: string; port: number } | { error: string }> =>
     ipcRenderer.invoke('workbench:start', payload),
   workbenchDebrandCss: (): Promise<string> => ipcRenderer.invoke('workbench:debrand-css'),
+  capturePage: (): Promise<{ pngBase64: string } | { error: string }> =>
+    ipcRenderer.invoke('window:capture-page'),
 
   listDir: (dirPath: string): Promise<DirEntry[]> => ipcRenderer.invoke('fs:list-dir', dirPath),
   readFile: (filePath: string): Promise<string> => ipcRenderer.invoke('fs:read-file', filePath),

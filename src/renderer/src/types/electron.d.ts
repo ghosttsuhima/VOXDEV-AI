@@ -40,6 +40,7 @@ export interface ElectronAPI {
     openFilePath?: string | null
   }) => Promise<{ url: string; port: number } | { error: string }>
   workbenchDebrandCss?: () => Promise<string>
+  capturePage?: () => Promise<{ pngBase64: string } | { error: string }>
 
   listDir?: (dirPath: string) => Promise<DirEntry[]>
   readFile?: (filePath: string) => Promise<string>

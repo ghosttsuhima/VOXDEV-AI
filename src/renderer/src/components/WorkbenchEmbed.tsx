@@ -275,15 +275,38 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
     onContentReadyRef.current?.(contentReady)
   }, [contentReady])
 
-  const leafName = (openFilePath || '').replace(/^.*[/\\]/, '') || 'file'
+  // Electron <webview> paints above HTML; hide the guest until guest content is ready
+  // so HostMonacoFallback is what the user actually sees (not a blank black pane).
+  useEffect(() => {
+    const host = hostRef.current
+    const webview = webviewRef.current as unknown as HTMLElement | null
+    const show = contentReady
+    for (const el of [host, webview]) {
+      if (!el) continue
+      try {
+        if (show) {
+          el.style.removeProperty('visibility')
+          el.style.removeProperty('opacity')
+          el.style.removeProperty('pointer-events')
+        } else {
+          el.style.setProperty('visibility', 'hidden', 'important')
+          el.style.setProperty('opacity', '0', 'important')
+          el.style.setProperty('pointer-events', 'none', 'important')
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [contentReady, url])
 
   const enqueueOpen = (webview: WebviewElement, filePath: string, key: string): void => {
     if (openingRef.current && lastOpenedRef.current === key) return
     const name = filePath.replace(/^.*[/\\]/, '') || 'file'
     const full = JSON.stringify(filePath.replace(/\\/g, '/'))
     const base = JSON.stringify(name)
+    // Host Monaco already shows this file — never leave a stuck "Opening…" banner.
     setContentReady(false)
-    setStatus(`Opening ${name}…`)
+    setStatus('')
     openingRef.current = true
     openQueueRef.current = openQueueRef.current
       .catch(() => undefined)
@@ -328,14 +351,16 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
             return probe
           }
         }
+        // Guest open timed out — keep host buffer visible; do not resurrect Opening toast.
         lastOpenedRef.current = null
         setContentReady(false)
-        setStatus(`Opening ${name}…`)
+        setStatus('')
         return null
       })
       .catch(() => {
         lastOpenedRef.current = null
         setContentReady(false)
+        setStatus('')
       })
       .finally(() => {
         openingRef.current = false
@@ -414,6 +439,15 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
     webview.style.width = '100%'
     webview.style.height = '100%'
     webview.style.display = 'flex'
+    // Hide native guest until contentReady — otherwise it covers HostMonacoFallback with black.
+    if (!contentReady) {
+      webview.style.setProperty('visibility', 'hidden', 'important')
+      webview.style.setProperty('opacity', '0', 'important')
+      webview.style.setProperty('pointer-events', 'none', 'important')
+      host.style.setProperty('visibility', 'hidden', 'important')
+      host.style.setProperty('opacity', '0', 'important')
+      host.style.setProperty('pointer-events', 'none', 'important')
+    }
     webview.src = url
     webviewRef.current = webview
     host.appendChild(webview as unknown as Node)
@@ -562,9 +596,8 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
   if (!visible) return null
 
   // Full-screen block only while the engine URL is missing or failed.
-  // While a file is opening, use a thin banner so the pane is never a blank black cover.
+  // No "Opening file…" banner — HostMonacoFallback already shows the buffer.
   const blockCenter = !!error || (!url && !!status)
-  const showBanner = !contentReady && !!openFilePath && !!url && !error
 
   return (
     <div className="iwp-workbench-embed" data-content-ready={contentReady ? '1' : '0'}>
@@ -586,11 +619,6 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
           ) : (
             status || 'Starting VOXDEV editor engine…'
           )}
-        </div>
-      )}
-      {showBanner && !/^Loading/i.test(status || '') && (
-        <div className="iwp-workbench-open-banner" role="status">
-          {`Opening ${leafName}…`}
         </div>
       )}
       <div ref={hostRef} className="iwp-workbench-webview-host" style={{ position: 'absolute', inset: 0 }} />
