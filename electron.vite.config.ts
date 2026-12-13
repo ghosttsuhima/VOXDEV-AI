@@ -7,6 +7,9 @@ export default defineConfig({
     build: {
       lib: {
         entry: resolve('electron/main.ts')
+      },
+      rollupOptions: {
+        external: ['node-pty']
       }
     }
   },

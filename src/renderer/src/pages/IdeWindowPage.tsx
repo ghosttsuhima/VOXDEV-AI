@@ -1,6 +1,10 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import './IdeWindowPage.css'
 import { IdeMenuBar, type IdeUiToggles } from '../components/IdeMenuBar'
+import { MonacoCodeEditor } from '../components/MonacoCodeEditor'
+import { IdeTerminal } from '../components/IdeTerminal'
+import { languageFromPath } from '../../../shared/language'
+import type { DirEntry } from '../types/electron'
 import voxdevLogo from '../assets/voxdev-mark.png'
 
 interface IdeWindowPageProps {
@@ -11,13 +15,15 @@ interface IdeWindowPageProps {
 interface OpenFile {
   id: string
   name: string
+  path?: string
   content: string
+  dirty: boolean
+  language: string
 }
 
-interface TermSession {
-  id: string
+interface TermTab {
+  key: string
   title: string
-  lines: string[]
 }
 
 type SideView = 'explorer' | 'search' | 'scm' | 'run' | 'extensions'
@@ -57,9 +63,62 @@ function LayoutIcon({
 
 const MODELS = ['Auto', 'Composer 2.5', 'Sonnet 4.5']
 
+function ExplorerNode({
+  entry,
+  depth,
+  activePath,
+  expanded,
+  childrenByPath,
+  onToggle,
+  onOpenFile
+}: {
+  entry: DirEntry
+  depth: number
+  activePath?: string
+  expanded: Set<string>
+  childrenByPath: Record<string, DirEntry[]>
+  onToggle: (path: string) => void
+  onOpenFile: (entry: DirEntry) => void
+}): React.ReactElement {
+  const isOpen = expanded.has(entry.path)
+  const kids = childrenByPath[entry.path] ?? []
+
+  return (
+    <>
+      <button
+        type="button"
+        className={`iwp-tree-row ${!entry.isDirectory && entry.path === activePath ? 'is-selected' : ''}`}
+        style={{ paddingLeft: 8 + depth * 12 }}
+        onClick={() => {
+          if (entry.isDirectory) onToggle(entry.path)
+          else onOpenFile(entry)
+        }}
+        title={entry.path}
+      >
+        {entry.isDirectory ? (isOpen ? '▾ ' : '▸ ') : ''}
+        {entry.name}
+      </button>
+      {entry.isDirectory &&
+        isOpen &&
+        kids.map((child) => (
+          <ExplorerNode
+            key={child.path}
+            entry={child}
+            depth={depth + 1}
+            activePath={activePath}
+            expanded={expanded}
+            childrenByPath={childrenByPath}
+            onToggle={onToggle}
+            onOpenFile={onOpenFile}
+          />
+        ))}
+    </>
+  )
+}
+
 export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folderPath }) => {
   const displayName = folderName || 'Folder'
-  const [folderOpen, setFolderOpen] = useState(true)
+  const [folderOpen, setFolderOpen] = useState(Boolean(folderPath))
   const [files, setFiles] = useState<OpenFile[]>([])
   const [openIds, setOpenIds] = useState<string[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -72,16 +131,17 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [modelMenu, setModelMenu] = useState(false)
   const [agentDraft, setAgentDraft] = useState('')
   const [messages, setMessages] = useState<{ role: 'user' | 'note'; text: string }[]>([])
-  const [terminals, setTerminals] = useState<TermSession[]>([
-    { id: 'term-1', title: 'powershell', lines: [`PS ${folderPath || displayName}>`] }
-  ])
-  const [activeTerm, setActiveTerm] = useState('term-1')
-  const [termDraft, setTermDraft] = useState('')
+  const [termTabs, setTermTabs] = useState<TermTab[]>([{ key: 'term-1', title: 'powershell' }])
+  const [activeTermKey, setActiveTermKey] = useState('term-1')
   const [cursor, setCursor] = useState({ line: 1, col: 1 })
   const [zoom, setZoom] = useState(100)
   const [toast, setToast] = useState<string | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [rootEntries, setRootEntries] = useState<DirEntry[]>([])
+  const [childrenByPath, setChildrenByPath] = useState<Record<string, DirEntry[]>>({})
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [explorerError, setExplorerError] = useState<string | null>(null)
   const [toggles, setToggles] = useState<IdeUiToggles>({
     autoSave: false,
     wordWrap: false,
@@ -100,16 +160,98 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     setToast(message)
   }
 
-  const openFile = (file: OpenFile): void => {
+  const refreshRoot = useCallback(async (): Promise<void> => {
+    if (!folderPath || !window.electronAPI?.listDir) {
+      setRootEntries([])
+      setExplorerError(
+        window.electronAPI?.listDir
+          ? 'No folder path provided.'
+          : 'File explorer needs the Electron app.'
+      )
+      return
+    }
+    try {
+      const exists = window.electronAPI.pathExists
+        ? await window.electronAPI.pathExists(folderPath)
+        : true
+      if (!exists) {
+        setRootEntries([])
+        setExplorerError(`Folder not found: ${folderPath}`)
+        return
+      }
+      const entries = await window.electronAPI.listDir(folderPath)
+      setRootEntries(entries)
+      setExplorerError(null)
+    } catch (error) {
+      setRootEntries([])
+      setExplorerError(error instanceof Error ? error.message : 'Failed to list folder')
+    }
+  }, [folderPath])
+
+  useEffect(() => {
+    if (folderOpen) void refreshRoot()
+  }, [folderOpen, refreshRoot])
+
+  const toggleDir = async (dirPath: string): Promise<void> => {
+    setExpanded((current) => {
+      const next = new Set(current)
+      if (next.has(dirPath)) next.delete(dirPath)
+      else next.add(dirPath)
+      return next
+    })
+    if (!childrenByPath[dirPath] && window.electronAPI?.listDir) {
+      try {
+        const entries = await window.electronAPI.listDir(dirPath)
+        setChildrenByPath((current) => ({ ...current, [dirPath]: entries }))
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Failed to expand folder')
+      }
+    }
+  }
+
+  const openFileInEditor = (file: OpenFile): void => {
     setOpenIds((ids) => (ids.includes(file.id) ? ids : [...ids, file.id]))
     setActiveId(file.id)
   }
 
+  const openDiskFile = async (entry: DirEntry): Promise<void> => {
+    const existing = files.find((file) => file.path === entry.path)
+    if (existing) {
+      openFileInEditor(existing)
+      return
+    }
+    if (!window.electronAPI?.readFile) {
+      showToast('Reading files requires the Electron app.')
+      return
+    }
+    try {
+      const content = await window.electronAPI.readFile(entry.path)
+      const file: OpenFile = {
+        id: entry.path,
+        name: entry.name,
+        path: entry.path,
+        content,
+        dirty: false,
+        language: languageFromPath(entry.path)
+      }
+      setFiles((current) => [...current.filter((item) => item.id !== file.id), file])
+      openFileInEditor(file)
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Failed to open file')
+    }
+  }
+
   const createFile = (): void => {
     const next = files.filter((file) => file.name.startsWith('Untitled')).length + 1
-    const file: OpenFile = { id: `file-${Date.now()}`, name: `Untitled-${next}`, content: '' }
+    const file: OpenFile = {
+      id: `untitled-${Date.now()}`,
+      name: `Untitled-${next}`,
+      content: '',
+      dirty: true,
+      language: 'plaintext'
+    }
     setFiles((current) => [...current, file])
-    openFile(file)
+    openFileInEditor(file)
     setSideView('explorer')
     setToggles((current) => ({ ...current, primarySidebar: true }))
   }
@@ -122,34 +264,79 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
 
   const updateActive = (content: string): void => {
     if (!activeId) return
-    setFiles((current) => current.map((file) => (file.id === activeId ? { ...file, content } : file)))
+    setFiles((current) =>
+      current.map((file) =>
+        file.id === activeId ? { ...file, content, dirty: true } : file
+      )
+    )
+  }
+
+  const saveFile = async (file: OpenFile | null = activeFile): Promise<void> => {
+    if (!file) {
+      showToast('Nothing to save')
+      return
+    }
+    const api = window.electronAPI
+    if (!api?.writeFile && !api?.saveAs) {
+      showToast('Saving requires the Electron app.')
+      return
+    }
+    try {
+      if (file.path && api.writeFile) {
+        await api.writeFile({ path: file.path, content: file.content })
+        setFiles((current) =>
+          current.map((item) => (item.id === file.id ? { ...item, dirty: false } : item))
+        )
+        showToast(`Saved ${file.name}`)
+        return
+      }
+      const saved = await api.saveAs?.({
+        defaultPath: folderPath ? `${folderPath}\\${file.name}` : file.name,
+        content: file.content,
+        workspaceRoot: folderPath || undefined
+      })
+      if (!saved) {
+        showToast('Save cancelled')
+        return
+      }
+      setFiles((current) =>
+        current.map((item) =>
+          item.id === file.id
+            ? {
+                ...item,
+                id: saved.path,
+                name: saved.name,
+                path: saved.path,
+                dirty: false,
+                language: languageFromPath(saved.path)
+              }
+            : item
+        )
+      )
+      setOpenIds((ids) => ids.map((id) => (id === file.id ? saved.path : id)))
+      setActiveId(saved.path)
+      showToast(`Saved ${saved.name}`)
+      void refreshRoot()
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Save failed')
+    }
   }
 
   const addTerminal = (): void => {
-    const id = `term-${Date.now()}`
-    setTerminals((current) => [
-      ...current,
-      { id, title: `powershell ${current.length + 1}`, lines: [`PS ${folderPath || displayName}>`] }
-    ])
-    setActiveTerm(id)
+    const key = `term-${Date.now()}`
+    setTermTabs((current) => [...current, { key, title: `powershell ${current.length + 1}` }])
+    setActiveTermKey(key)
     setPanelTab('terminal')
     setToggles((current) => ({ ...current, bottomPanel: true }))
   }
 
-  const runTerminalLine = (): void => {
-    const command = termDraft.trim()
-    if (!command) return
-    setTerminals((current) =>
-      current.map((term) =>
-        term.id === activeTerm
-          ? {
-              ...term,
-              lines: [...term.lines, `> ${command}`, 'Preview only. No command was run.']
-            }
-          : term
-      )
-    )
-    setTermDraft('')
+  const closeTerminal = (key: string): void => {
+    setTermTabs((current) => {
+      if (current.length <= 1) return current
+      const next = current.filter((tab) => tab.key !== key)
+      setActiveTermKey((active) => (active === key ? next[next.length - 1].key : active))
+      return next
+    })
   }
 
   const sendAgent = (): void => {
@@ -180,6 +367,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     }
     if (actionId === 'file:close-folder') {
       setFolderOpen(false)
+      setRootEntries([])
+      setChildrenByPath({})
+      setExpanded(new Set())
       setFiles([])
       setOpenIds([])
       setActiveId(null)
@@ -189,8 +379,16 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       window.electronAPI?.windowClose?.()
       return
     }
-    if (actionId === 'file:save' || actionId === 'file:save-all') {
-      showToast(activeFile ? `Saved ${activeFile.name}` : 'Nothing to save')
+    if (actionId === 'file:save' || actionId === 'file:save-as') {
+      void saveFile(activeFile)
+      return
+    }
+    if (actionId === 'file:save-all') {
+      void (async () => {
+        for (const file of files.filter((item) => item.dirty)) {
+          await saveFile(file)
+        }
+      })()
       return
     }
     if (actionId === 'file:auto-save') {
@@ -306,6 +504,16 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   }, [toast])
 
   useEffect(() => {
+    if (!toggles.autoSave || !activeFile?.dirty || !activeFile.path) return
+    const timer = window.setTimeout(() => {
+      void saveFile(activeFile)
+    }, 900)
+    return () => window.clearTimeout(timer)
+    // intentionally depend on content dirty state
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toggles.autoSave, activeFile?.id, activeFile?.content, activeFile?.dirty, activeFile?.path])
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       const key = event.key.toLowerCase()
       if ((event.ctrlKey || event.metaKey) && event.altKey && key === 'b') {
@@ -317,12 +525,16 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       } else if ((event.ctrlKey || event.metaKey) && key === 'j' && !event.altKey) {
         event.preventDefault()
         setToggles((current) => ({ ...current, bottomPanel: !current.bottomPanel }))
+      } else if ((event.ctrlKey || event.metaKey) && key === '`' && !event.shiftKey) {
+        event.preventDefault()
+        setPanelTab('terminal')
+        setToggles((current) => ({ ...current, bottomPanel: true }))
       } else if (event.altKey && key === 'z') {
         event.preventDefault()
         setToggles((current) => ({ ...current, wordWrap: !current.wordWrap }))
       } else if ((event.ctrlKey || event.metaKey) && key === 's') {
         event.preventDefault()
-        showToast(activeFile ? `Saved ${activeFile.name}` : 'Nothing to save')
+        void saveFile(activeFile)
       } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && key === 'p') {
         event.preventDefault()
         setPaletteOpen(true)
@@ -339,15 +551,16 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [activeFile])
 
-  const editor = (label: string): React.ReactNode => (
-    <div className="iwp-code-editor">
+  const editorPane = (label: string): React.ReactNode => (
+    <div className="iwp-code-editor" aria-label={label}>
       <div className="iwp-editor-tabbar">
         {openIds.map((id) => {
           const file = files.find((item) => item.id === id)
           if (!file) return null
           return (
-            <div key={id} className="iwp-editor-tab">
+            <div key={id} className={`iwp-editor-tab ${id === activeId ? 'is-active' : ''}`}>
               <button type="button" onClick={() => setActiveId(id)}>
+                {file.dirty ? '● ' : ''}
                 {file.name}
               </button>
               <button type="button" aria-label={`Close ${file.name}`} onClick={() => closeFile(id)}>
@@ -358,17 +571,14 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         })}
       </div>
       {activeFile ? (
-        <textarea
-          className={`iwp-textarea ${toggles.wordWrap ? 'is-wrap' : ''}`}
-          style={{ fontSize: `${13 * (zoom / 100)}px` }}
-          aria-label={label}
+        <MonacoCodeEditor
+          path={activeFile.path ?? activeFile.id}
           value={activeFile.content}
-          onChange={(event) => updateActive(event.target.value)}
-          onClick={(event) => {
-            const value = event.currentTarget.value.slice(0, event.currentTarget.selectionStart)
-            const lines = value.split('\n')
-            setCursor({ line: lines.length, col: lines[lines.length - 1].length + 1 })
-          }}
+          language={activeFile.language}
+          wordWrap={toggles.wordWrap}
+          fontSize={13 * (zoom / 100)}
+          onChange={updateActive}
+          onCursorChange={(line, col) => setCursor({ line, col })}
         />
       ) : (
         <div className="iwp-welcome">
@@ -382,9 +592,20 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               <span>Show All Commands</span>
               <kbd>Ctrl+Shift+P</kbd>
             </div>
+            <div>
+              <span>Toggle Terminal</span>
+              <kbd>Ctrl+`</kbd>
+            </div>
           </div>
           {!folderOpen && (
-            <button type="button" className="iwp-upgrade-btn" onClick={() => setFolderOpen(true)}>
+            <button
+              type="button"
+              className="iwp-upgrade-btn"
+              onClick={() => {
+                setFolderOpen(true)
+                void refreshRoot()
+              }}
+            >
               Reopen {displayName}
             </button>
           )}
@@ -540,21 +761,47 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   {folderOpen ? displayName : 'No folder'}
                 </div>
                 <div className="iwp-explorer__tree">
+                  {folderOpen && explorerError && <div className="iwp-section-row">{explorerError}</div>}
                   {folderOpen &&
-                    (files.length === 0 ? (
-                      <div className="iwp-section-row">No files yet. Use File → New Text File.</div>
+                    !explorerError &&
+                    (rootEntries.length === 0 ? (
+                      <div className="iwp-section-row">Folder is empty. Use File → New Text File.</div>
                     ) : (
-                      files.map((file) => (
-                        <button
-                          key={file.id}
-                          type="button"
-                          className={`iwp-tree-row ${file.id === activeId ? 'is-selected' : ''}`}
-                          onClick={() => openFile(file)}
-                        >
-                          {file.name}
-                        </button>
+                      rootEntries.map((entry) => (
+                        <ExplorerNode
+                          key={entry.path}
+                          entry={entry}
+                          depth={0}
+                          activePath={activeFile?.path}
+                          expanded={expanded}
+                          childrenByPath={childrenByPath}
+                          onToggle={(path) => {
+                            void toggleDir(path)
+                          }}
+                          onOpenFile={(item) => {
+                            void openDiskFile(item)
+                          }}
+                        />
                       ))
                     ))}
+                  {folderOpen && files.some((file) => !file.path) && (
+                    <div className="iwp-explorer__sections">
+                      <div className="iwp-section-row">Untitled</div>
+                      {files
+                        .filter((file) => !file.path)
+                        .map((file) => (
+                          <button
+                            key={file.id}
+                            type="button"
+                            className={`iwp-tree-row ${file.id === activeId ? 'is-selected' : ''}`}
+                            onClick={() => openFileInEditor(file)}
+                          >
+                            {file.dirty ? '● ' : ''}
+                            {file.name}
+                          </button>
+                        ))}
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -563,7 +810,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                 <input
                   className="iwp-term-form"
                   value={search}
-                  placeholder="Search files"
+                  placeholder="Search open files"
                   onChange={(event) => setSearch(event.target.value)}
                   style={{
                     width: '100%',
@@ -575,7 +822,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   }}
                 />
                 {visibleFiles.map((file) => (
-                  <button key={file.id} type="button" className="iwp-tree-row" onClick={() => openFile(file)}>
+                  <button
+                    key={file.id}
+                    type="button"
+                    className="iwp-tree-row"
+                    onClick={() => openFileInEditor(file)}
+                  >
                     {file.name}
                   </button>
                 ))}
@@ -592,8 +844,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
             className="iwp-editor-stage"
             style={{ flexDirection: editorSplit === 'down' ? 'column' : 'row' }}
           >
-            {editor('Editor')}
-            {editorSplit !== 'single' && editor('Split editor')}
+            {editorPane('Editor')}
+            {editorSplit !== 'single' && editorPane('Split editor')}
           </div>
 
           {toggles.bottomPanel && (
@@ -626,44 +878,46 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               </div>
               <div className="iwp-terminal-body">
                 <div className="iwp-terminal-output">
-                  {panelTab === 'terminal' && (
-                    <>
-                      {(terminals.find((term) => term.id === activeTerm)?.lines ?? []).map((line, index) => (
-                        <div key={`${line}-${index}`} className="iwp-term-line">
-                          {line}
-                        </div>
-                      ))}
-                      <form
-                        className="iwp-term-form"
-                        onSubmit={(event) => {
-                          event.preventDefault()
-                          runTerminalLine()
-                        }}
+                  {panelTab === 'terminal' &&
+                    termTabs.map((tab) => (
+                      <div
+                        key={tab.key}
+                        className={`iwp-xterm-pane ${tab.key === activeTermKey ? 'is-active' : ''}`}
+                        hidden={tab.key !== activeTermKey}
                       >
-                        <span>&gt;</span>
-                        <input
-                          value={termDraft}
-                          aria-label="Terminal input"
-                          onChange={(event) => setTermDraft(event.target.value)}
+                        <IdeTerminal
+                          sessionKey={tab.key}
+                          cwd={folderPath || 'C:\\Projects\\VOXDEV-AI'}
+                          active={panelTab === 'terminal' && tab.key === activeTermKey && toggles.bottomPanel}
                         />
-                      </form>
-                    </>
-                  )}
+                      </div>
+                    ))}
                   {panelTab === 'problems' && <div className="iwp-term-muted">No problems detected.</div>}
                   {panelTab === 'output' && <div className="iwp-term-muted">Output is empty.</div>}
                   {panelTab === 'debug' && <div className="iwp-term-muted">Debug console is idle.</div>}
                 </div>
                 {panelTab === 'terminal' && (
                   <div className="iwp-terminal-list">
-                    {terminals.map((term) => (
-                      <button
-                        key={term.id}
-                        type="button"
-                        className={term.id === activeTerm ? 'is-active' : ''}
-                        onClick={() => setActiveTerm(term.id)}
-                      >
-                        {term.title}
-                      </button>
+                    {termTabs.map((tab) => (
+                      <div key={tab.key} className="iwp-terminal-list__row">
+                        <button
+                          type="button"
+                          className={tab.key === activeTermKey ? 'is-active' : ''}
+                          onClick={() => setActiveTermKey(tab.key)}
+                        >
+                          {tab.title}
+                        </button>
+                        {termTabs.length > 1 && (
+                          <button
+                            type="button"
+                            className="iwp-term-close"
+                            aria-label={`Close ${tab.title}`}
+                            onClick={() => closeTerminal(tab.key)}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
                     ))}
                   </div>
                 )}
@@ -751,6 +1005,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
             <span>
               Ln {cursor.line}, Col {cursor.col}
             </span>
+            <span>{activeFile?.language ?? 'plaintext'}</span>
             <span>{toggles.wordWrap ? 'Wrap' : 'No wrap'}</span>
             <span>{zoom}%</span>
           </div>
@@ -763,8 +1018,23 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
             Command Palette
           </button>
           <div>
-            <button type="button" onClick={() => { createFile(); setPaletteOpen(false) }}>
+            <button
+              type="button"
+              onClick={() => {
+                createFile()
+                setPaletteOpen(false)
+              }}
+            >
               New Text File
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                addTerminal()
+                setPaletteOpen(false)
+              }}
+            >
+              New Terminal
             </button>
           </div>
         </div>

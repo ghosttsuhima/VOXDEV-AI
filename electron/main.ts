@@ -2,6 +2,8 @@ import { app, shell, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../resources/icon.png?asset'
+import { registerFsIpc } from './fsIpc'
+import { registerTerminalIpc } from './terminalHost'
 
 function createWindow(search = ''): BrowserWindow {
   // Create the browser window.
@@ -69,6 +71,9 @@ app.whenReady().then(() => {
 
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
+
+  registerFsIpc()
+  registerTerminalIpc()
 
   ipcMain.handle('app:get-version', () => {
     return app.getVersion()

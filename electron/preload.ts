@@ -2,6 +2,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
+export interface DirEntry {
+  name: string
+  path: string
+  isDirectory: boolean
+}
+
 // Window controls for the frameless titlebar
 const api = {
   minimizeWindow: (): void => ipcRenderer.send('window:minimize'),
@@ -21,7 +27,47 @@ const authAPI = {
   windowMaximize: (): void => ipcRenderer.send('window:toggle-maximize'),
   windowClose: (): void => ipcRenderer.send('window:close'),
   openIdeWindow: (payload: { folderName: string; folderPath: string }): Promise<{ success: boolean }> =>
-    ipcRenderer.invoke('window:open-ide', payload)
+    ipcRenderer.invoke('window:open-ide', payload),
+
+  listDir: (dirPath: string): Promise<DirEntry[]> => ipcRenderer.invoke('fs:list-dir', dirPath),
+  readFile: (filePath: string): Promise<string> => ipcRenderer.invoke('fs:read-file', filePath),
+  writeFile: (payload: { path: string; content: string }): Promise<{ success: boolean }> =>
+    ipcRenderer.invoke('fs:write-file', payload),
+  pathExists: (targetPath: string): Promise<boolean> => ipcRenderer.invoke('fs:path-exists', targetPath),
+  saveAs: (payload: {
+    defaultPath?: string
+    content: string
+    workspaceRoot?: string
+  }): Promise<{ path: string; name: string } | null> => ipcRenderer.invoke('fs:save-as', payload),
+
+  terminalCreate: (payload: {
+    cwd?: string
+    cols?: number
+    rows?: number
+  }): Promise<{ id: string; backend: 'node-pty' | 'pipe' }> =>
+    ipcRenderer.invoke('terminal:create', payload),
+  terminalWrite: (payload: { id: string; data: string }): void =>
+    ipcRenderer.send('terminal:write', payload),
+  terminalResize: (payload: { id: string; cols: number; rows: number }): void =>
+    ipcRenderer.send('terminal:resize', payload),
+  terminalKill: (payload: { id: string }): void => ipcRenderer.send('terminal:kill', payload),
+  onTerminalData: (handler: (payload: { id: string; data: string }) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: { id: string; data: string }): void => {
+      handler(payload)
+    }
+    ipcRenderer.on('terminal:data', listener)
+    return () => ipcRenderer.removeListener('terminal:data', listener)
+  },
+  onTerminalExit: (handler: (payload: { id: string; exitCode: number }) => void): (() => void) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      payload: { id: string; exitCode: number }
+    ): void => {
+      handler(payload)
+    }
+    ipcRenderer.on('terminal:exit', listener)
+    return () => ipcRenderer.removeListener('terminal:exit', listener)
+  }
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to
