@@ -453,6 +453,22 @@
     white-space: pre-wrap;
     font-size: 12px;
   }
+
+  /* Non-blocking open hint — never cover the editor with a black sheet. */
+  .iwp-workbench-open-banner {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 3;
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: rgba(20, 20, 20, 0.82);
+    color: #c8c8c8;
+    font-size: 12px;
+    pointer-events: none;
+    white-space: nowrap;
+  }
   
   .iwp-welcome {
     flex: 1;
@@ -552,6 +568,14 @@
     height: 100%;
     position: relative;
     overflow: hidden;
+  }
+
+  /* Instant buffer while Full engine opens — covers blank black center. */
+  .iwp-monaco-fallback {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: #1e1e1e;
   }
 
   .iwp-monaco-host .monaco-editor,

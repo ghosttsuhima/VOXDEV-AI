@@ -20,6 +20,8 @@ interface CodeServerInstance {
 
 let shared: CodeServerInstance | null = null
 let ensurePromise: Promise<CodeServerLaunch> | null = null
+/** Serialize starts so React StrictMode / dual mounts cannot spawn two servers. */
+let startLock: Promise<{ url: string; port: number }> | null = null
 
 function cacheRoot(): string {
   return join(app.getPath('userData'), 'code-server-runtime')
@@ -337,11 +339,20 @@ function extensionsDir(): string {
 export async function startCodeServerForFolder(
   folderPath: string,
   ownerWindowId: number,
-  onProgress?: (progress: EnsureProgress) => void
+  onProgress?: (progress: EnsureProgress) => void,
+  openFilePath?: string | null
 ): Promise<{ url: string; port: number }> {
+  // Join an in-flight start so StrictMode double-mount cannot spawn two servers.
+  if (startLock) {
+    await startLock
+    if (shared && !shared.process.killed && shared.folderPath === folderPath) {
+      shared.windows.add(ownerWindowId)
+      return { url: shared.url, port: shared.port }
+    }
+  }
+
   if (shared && !shared.process.killed) {
     shared.windows.add(ownerWindowId)
-    // Same process can open another folder via query; restart if folder differs.
     if (shared.folderPath !== folderPath) {
       await stopCodeServer()
     } else {
@@ -349,104 +360,117 @@ export async function startCodeServerForFolder(
     }
   }
 
-  const launch = await ensureCodeServerBinary(onProgress)
-  applyProductBranding(launch.packageRoot)
-  const port = await freePort()
-  const dataDir = userDataDir()
-  mkdirSync(dataDir, { recursive: true })
-  mkdirSync(extensionsDir(), { recursive: true })
-  seedWorkbenchUserSettings(dataDir)
-
-  // Install popular Open VSX language extensions in the background
-  // (JS/TS, Python, Java, C/C++, C#, Go, Rust, PHP, Ruby, HTML/CSS, XML, YAML, Markdown, SQL, …).
-  // Does not block the first paint; engine picks them up on next workbench load.
-  void ensureLanguageExtensions(launch, dataDir).catch((error) => {
-    console.warn(
-      '[workbench] language extensions install failed:',
-      error instanceof Error ? error.message : String(error)
-    )
-  })
-
-  // Always open the folder (not a file) so the web client binds a real workspace.
-  // VOXDEV Explorer opens individual files into the editor via webview executeJavaScript.
-  const args = [
-    ...launch.prefixArgs,
-    '--auth',
-    'none',
-    '--bind-addr',
-    `127.0.0.1:${port}`,
-    '--user-data-dir',
-    dataDir,
-    '--extensions-dir',
-    extensionsDir(),
-    '--disable-telemetry',
-    '--disable-update-check',
-    '--disable-workspace-trust',
-    '--disable-getting-started-override',
-    '--app-name',
-    'VOXDEV AI',
-    folderPath
-  ]
-
-  let child: ChildProcessWithoutNullStreams
-  try {
-    child = spawnCodeServerProcess(launch, args)
-  } catch (error) {
-    throw new Error(
-      `Failed to spawn code-server (${launch.command}).\n${error instanceof Error ? error.message : String(error)}`
-    )
-  }
-
-  let bootLog = ''
-  const spawnErrors: string[] = []
-  child.on('error', (error) => {
-    spawnErrors.push(error.message)
-    bootLog += `\r\n[spawn error] ${error.message}\r\n`
-  })
-  child.stdout?.on('data', (chunk: Buffer) => {
-    bootLog += chunk.toString('utf8')
-  })
-  child.stderr?.on('data', (chunk: Buffer) => {
-    bootLog += chunk.toString('utf8')
-  })
-
-  const url = `http://127.0.0.1:${port}/`
-  try {
-    await waitForHttp(url)
-  } catch (error) {
-    try {
-      child.kill()
-    } catch {
-      /* ignore */
+  const run = (async (): Promise<{ url: string; port: number }> => {
+    // Re-check after awaiting the lock queue.
+    if (shared && !shared.process.killed && shared.folderPath === folderPath) {
+      shared.windows.add(ownerWindowId)
+      return { url: shared.url, port: shared.port }
     }
-    const detail =
-      spawnErrors.join('; ') || (error instanceof Error ? error.message : String(error))
-    throw new Error(
-      `code-server failed to start (${launch.command}).\n${detail}\n${bootLog.slice(-2000)}`
-    )
-  }
 
-  // VS Code web expects a remote path like /C:/Projects/foo (leading slash + forward slashes).
-  // Plain C:/... becomes a file: URI and fails ENOPRO; backslashes also fail.
-  const posix = folderPath.replace(/\\/g, '/')
-  const remotePath = /^[A-Za-z]:/.test(posix) ? `/${posix}` : posix
-  const openUrl = `${url}?folder=${encodeURIComponent(remotePath)}`
+    const launch = await ensureCodeServerBinary(onProgress)
+    applyProductBranding(launch.packageRoot)
+    const port = await freePort()
+    const dataDir = userDataDir()
+    mkdirSync(dataDir, { recursive: true })
+    mkdirSync(extensionsDir(), { recursive: true })
+    seedWorkbenchUserSettings(dataDir)
 
-  shared = {
-    port,
-    url: openUrl,
-    folderPath,
-    process: child,
-    windows: new Set([ownerWindowId])
-  }
+    // Install popular Open VSX language extensions in the background.
+    void ensureLanguageExtensions(launch, dataDir).catch((error) => {
+      console.warn(
+        '[workbench] language extensions install failed:',
+        error instanceof Error ? error.message : String(error)
+      )
+    })
 
-  child.on('exit', () => {
-    if (shared?.process === child) shared = null
+    // Folder first so the web client binds a real workspace. Optional file opens
+    // immediately in the editor (avoids blank empty-group first paint).
+    const args = [
+      ...launch.prefixArgs,
+      '--auth',
+      'none',
+      '--bind-addr',
+      `127.0.0.1:${port}`,
+      '--user-data-dir',
+      dataDir,
+      '--extensions-dir',
+      extensionsDir(),
+      '--disable-telemetry',
+      '--disable-update-check',
+      '--disable-workspace-trust',
+      '--disable-getting-started-override',
+      '--app-name',
+      'VOXDEV AI',
+      folderPath
+    ]
+    if (openFilePath && existsSync(openFilePath)) {
+      args.push(openFilePath)
+    }
+
+    let child: ChildProcessWithoutNullStreams
+    try {
+      child = spawnCodeServerProcess(launch, args)
+    } catch (error) {
+      throw new Error(
+        `Failed to spawn code-server (${launch.command}).\n${error instanceof Error ? error.message : String(error)}`
+      )
+    }
+
+    let bootLog = ''
+    const spawnErrors: string[] = []
+    child.on('error', (error) => {
+      spawnErrors.push(error.message)
+      bootLog += `\r\n[spawn error] ${error.message}\r\n`
+    })
+    child.stdout?.on('data', (chunk: Buffer) => {
+      bootLog += chunk.toString('utf8')
+    })
+    child.stderr?.on('data', (chunk: Buffer) => {
+      bootLog += chunk.toString('utf8')
+    })
+
+    const url = `http://127.0.0.1:${port}/`
+    try {
+      await waitForHttp(url)
+    } catch (error) {
+      try {
+        child.kill()
+      } catch {
+        /* ignore */
+      }
+      const detail =
+        spawnErrors.join('; ') || (error instanceof Error ? error.message : String(error))
+      throw new Error(
+        `code-server failed to start (${launch.command}).\n${detail}\n${bootLog.slice(-2000)}`
+      )
+    }
+
+    // VS Code web expects a remote path like /C:/Projects/foo (leading slash + forward slashes).
+    const posix = folderPath.replace(/\\/g, '/')
+    const remotePath = /^[A-Za-z]:/.test(posix) ? `/${posix}` : posix
+    const openUrl = `${url}?folder=${encodeURIComponent(remotePath)}`
+
+    shared = {
+      port,
+      url: openUrl,
+      folderPath,
+      process: child,
+      windows: new Set([ownerWindowId])
+    }
+
+    child.on('exit', () => {
+      if (shared?.process === child) shared = null
+    })
+
+    console.log(`[workbench] listening on ${openUrl} workspace=${folderPath}`)
+
+    return { url: openUrl, port }
+  })()
+
+  startLock = run.finally(() => {
+    startLock = null
   })
-
-  console.log(`[workbench] listening on ${openUrl} workspace=${folderPath}`)
-
-  return { url: openUrl, port }
+  return run
 }
 
 export async function stopCodeServer(): Promise<void> {

@@ -67,9 +67,16 @@ export const VOXDEV_WORKBENCH_SETTINGS: Record<string, unknown> = {
   // Quiet language-extension install/prompt noise in the embedded engine.
   'python.terminal.activateEnvironment': false,
   'python.createEnvironment.trigger': 'off',
+  // Keep Java from blocking first editor paint (JDK download / project import).
   'java.configuration.runtimes': [],
   'java.server.launchMode': 'LightWeight',
   'java.autobuild.enabled': false,
+  'java.project.importOnFirstTimeStartup': 'disabled',
+  'java.showBuildStatusOnStart.enabled': 'never',
+  'java.configuration.maven.userSettings': null,
+  'java.import.maven.enabled': false,
+  'java.import.gradle.enabled': false,
+  'java.jdt.ls.java.home': '',
   'redhat.telemetry.enabled': false,
   'security.workspace.trust.enabled': false,
   'security.workspace.trust.startupPrompt': 'never',
@@ -201,8 +208,7 @@ div[id="workbench.parts.auxiliarybar"],
 .gettingStartedContainer,
 .gettingStartedCategoriesContainer,
 .monaco-workbench .part.editor > .content .welcomePage,
-.editor-group-watermark,
-.monaco-workbench .editor-group-container.empty .editor-group-watermark,
+/* Watermark: leave visible until a file paints — WorkbenchEmbed/boot JS hides it after lines exist. */
 .interactive-session,
 .chat-viewpane,
 .chat-welcome-view,
@@ -361,7 +367,7 @@ export const VOXDEV_WORKBENCH_BOOT_JS = `
 (() => {
   if (!window.__voxdevNativeFill3) {
   window.__voxdevNativeFill3 = true;
-  const HIDE = '.part.activitybar, .part.sidebar, .part.titlebar, .part.statusbar, .part.auxiliarybar, .part.panel, .editor-group-watermark, .chat-welcome-view, .interactive-session, .monaco-sash, .minimap';
+  const HIDE = '.part.activitybar, .part.sidebar, .part.titlebar, .part.statusbar, .part.auxiliarybar, .part.panel, .chat-welcome-view, .interactive-session, .monaco-sash, .minimap';
   const CHROME_VIEW = ':scope > .part.titlebar, :scope > .part.statusbar, :scope > .part.activitybar, :scope > .part.sidebar, :scope > .part.panel, :scope > .part.auxiliarybar, :scope > .part.banner';
   const pin = (el) => {
     if (!(el instanceof HTMLElement)) return;
@@ -386,53 +392,17 @@ export const VOXDEV_WORKBENCH_BOOT_JS = `
     el.style.setProperty('height', '0px', 'important');
     el.style.setProperty('min-width', '0px', 'important');
     el.style.setProperty('max-width', '0px', 'important');
-    el.style.setProperty('left', '0px', 'important');
-    el.style.setProperty('top', '0px', 'important');
     el.style.setProperty('visibility', 'hidden', 'important');
     el.style.setProperty('pointer-events', 'none', 'important');
-  };
-  const relayoutMonaco = () => {
-    const group = document.querySelector('.editor-group-container');
-    const container = document.querySelector('.editor-container');
-    const monaco = document.querySelector('.monaco-editor');
-    if (!(group instanceof HTMLElement) || !(container instanceof HTMLElement) || !(monaco instanceof HTMLElement)) return;
-    const title = group.querySelector(':scope > .title');
-    const titleH = title instanceof HTMLElement ? title.getBoundingClientRect().height : 35;
-    const gw = Math.max(0, Math.round(group.getBoundingClientRect().width));
-    const gh = Math.max(0, Math.round(group.getBoundingClientRect().height - titleH));
-    if (gw < 80 || gh < 80) return;
-    container.style.setProperty('width', gw + 'px', 'important');
-    container.style.setProperty('height', gh + 'px', 'important');
-    const instance = container.querySelector('.editor-instance');
-    if (instance instanceof HTMLElement) {
-      instance.style.setProperty('width', gw + 'px', 'important');
-      instance.style.setProperty('height', gh + 'px', 'important');
-    }
-    monaco.style.setProperty('width', gw + 'px', 'important');
-    monaco.style.setProperty('height', gh + 'px', 'important');
-    const guard = monaco.querySelector('.overflow-guard');
-    if (guard instanceof HTMLElement) {
-      guard.style.setProperty('width', gw + 'px', 'important');
-      guard.style.setProperty('height', gh + 'px', 'important');
-    }
-    const margin = monaco.querySelector('.margin');
-    const mw = margin instanceof HTMLElement ? Math.round(margin.getBoundingClientRect().width) || 64 : 64;
-    if (margin instanceof HTMLElement) margin.style.setProperty('height', gh + 'px', 'important');
-    const scrollable = monaco.querySelector('.editor-scrollable');
-    if (scrollable instanceof HTMLElement) {
-      scrollable.style.setProperty('width', Math.max(0, gw - mw) + 'px', 'important');
-      scrollable.style.setProperty('height', gh + 'px', 'important');
-    }
-    monaco.querySelectorAll('.scrollbar.vertical, .decorationsOverviewRuler').forEach((bar) => {
-      if (!(bar instanceof HTMLElement)) return;
-      bar.style.setProperty('left', 'auto', 'important');
-      bar.style.setProperty('right', '0px', 'important');
-      bar.style.setProperty('height', gh + 'px', 'important');
-    });
   };
   const fill = () => {
     if (window.__voxdevFillPaused) return;
     document.querySelectorAll(HIDE).forEach(collapse);
+    const hasLines = !!document.querySelector('.monaco-editor .view-line');
+    document.querySelectorAll('.editor-group-watermark').forEach((node) => {
+      if (!(node instanceof HTMLElement)) return;
+      if (hasLines) collapse(node);
+    });
     document.querySelectorAll('.split-view-view').forEach((view) => {
       if (!(view instanceof HTMLElement)) return;
       if (view.querySelector(CHROME_VIEW)) collapse(view);
@@ -447,7 +417,7 @@ export const VOXDEV_WORKBENCH_BOOT_JS = `
       if (el.classList && el.classList.contains('split-view-view')) pin(el);
       el = el.parentElement;
     }
-    relayoutMonaco();
+    try { window.dispatchEvent(new Event('resize')); } catch (_) {}
   };
   window.__voxdevFill = fill;
   fill();

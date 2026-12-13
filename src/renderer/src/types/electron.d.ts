@@ -35,9 +35,10 @@ export interface ElectronAPI {
     success: boolean
     mode?: 'classic'
   }>
-  workbenchStart?: (
-    payload: { folderPath: string }
-  ) => Promise<{ url: string; port: number } | { error: string }>
+  workbenchStart?: (payload: {
+    folderPath: string
+    openFilePath?: string | null
+  }) => Promise<{ url: string; port: number } | { error: string }>
   workbenchDebrandCss?: () => Promise<string>
 
   listDir?: (dirPath: string) => Promise<DirEntry[]>

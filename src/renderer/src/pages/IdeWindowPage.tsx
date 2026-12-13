@@ -3,6 +3,7 @@ import './IdeWindowPage.css'
 import { IdeMenuBar, type IdeUiToggles } from '../components/IdeMenuBar'
 import { IdeTerminal } from '../components/IdeTerminal'
 import { WorkbenchEmbed } from '../components/WorkbenchEmbed'
+import { HostMonacoFallback } from '../components/HostMonacoFallback'
 import { languageFromPath, starterContentFor } from '../../../shared/language'
 import {
   buildRunCommand,
@@ -187,6 +188,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [workbenchError, setWorkbenchError] = useState<string | null>(null)
   const [workbenchKey, setWorkbenchKey] = useState(0)
   const [engineOpenSeq, setEngineOpenSeq] = useState(0)
+  const [engineContentReady, setEngineContentReady] = useState(false)
   const [explorerFocusPath, setExplorerFocusPath] = useState<string | null>(null)
   const [createMode, setCreateMode] = useState<'file' | 'folder' | null>(null)
   const [createDraft, setCreateDraft] = useState('')
@@ -390,6 +392,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     setOpenIds((ids) => (ids.includes(stub.id) ? ids : [...ids, stub.id]))
     setActiveId(stub.id)
     setEngineOpenSeq((seq) => seq + 1)
+    // Show host Monaco until the Full engine paints this file.
+    setEngineContentReady(false)
 
     if (!window.electronAPI?.readFile) return
     try {
@@ -482,22 +486,31 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   }, [createMode, createDraft, workspacePath, createTargetDir, refreshExplorer, openDiskFile])
 
   // Prefetch a buffer so Run (F5) has an active file; editing happens in the full engine.
+  // Mark autoOpened only after the first file is selected so WorkbenchEmbed can boot with openFilePath.
   useEffect(() => {
     if (!workspaceReady || !explorerLoaded || autoOpened) return
     if (openIds.length > 0) {
       setAutoOpened(true)
       return
     }
+    // Prefer light files first — opening .java on cold boot can stall the editor
+    // while Red Hat Java / JDK download runs (blank black center).
     const preferred =
+      rootEntries.find((e) => !e.isDirectory && /^index\.(js|ts|tsx|jsx)$/i.test(e.name)) ||
       rootEntries.find((e) => !e.isDirectory && /^readme(\.|$)/i.test(e.name)) ||
-      rootEntries.find((e) => !e.isDirectory && /\.(md|txt|js|ts|tsx|jsx|json)$/i.test(e.name)) ||
-      rootEntries.find((e) => !e.isDirectory)
+      rootEntries.find((e) => !e.isDirectory && /\.(md|txt|js|ts|tsx|jsx|json)$/i.test(e.name) && !/^prove_/i.test(e.name)) ||
+      rootEntries.find((e) => !e.isDirectory && /^main\.java$/i.test(e.name)) ||
+      rootEntries.find(
+        (e) =>
+          !e.isDirectory &&
+          !/^prove_/i.test(e.name) &&
+          /\.(py|cs|go|rs|java)$/i.test(e.name)
+      ) ||
+      rootEntries.find((e) => !e.isDirectory && !/^prove_/i.test(e.name))
     if (preferred) {
-      setAutoOpened(true)
-      void openDiskFile(preferred)
+      void openDiskFile(preferred).finally(() => setAutoOpened(true))
       return
     }
-    setAutoOpened(true)
     const fileId = `untitled-${Date.now()}`
     const file: OpenFile = {
       id: fileId,
@@ -509,6 +522,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     setFiles([file])
     setOpenIds([fileId])
     setActiveId(fileId)
+    setAutoOpened(true)
   }, [workspaceReady, explorerLoaded, autoOpened, openIds.length, rootEntries, openDiskFile])
 
   const createFile = useCallback((): void => {
@@ -1369,6 +1383,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
             >
               {!workspaceReady || !workspacePath ? (
                 <div className="iwp-workbench-status">Starting workspace…</div>
+              ) : !autoOpened ? (
+                <div className="iwp-workbench-status">Preparing editor…</div>
               ) : workbenchError ? (
                 <div className="iwp-workbench-status is-error">
                   <div className="iwp-workbench-status__error">{workbenchError}</div>
@@ -1384,19 +1400,37 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   </button>
                 </div>
               ) : (
-                <WorkbenchEmbed
-                  key={workbenchKey}
-                  folderPath={workspacePath}
-                  visible
-                  openFilePath={activeFile?.path ?? null}
-                  openSeq={engineOpenSeq}
-                  onReady={() => setWorkbenchError(null)}
-                  onFailed={(message) => {
-                    const text = message || 'Full editor engine failed to load'
-                    setWorkbenchError(text)
-                    setToast(text)
-                  }}
-                />
+                <>
+                  <WorkbenchEmbed
+                    key={workbenchKey}
+                    folderPath={workspacePath}
+                    visible
+                    openFilePath={activeFile?.path ?? null}
+                    openSeq={engineOpenSeq}
+                    onReady={() => setWorkbenchError(null)}
+                    onContentReady={(ready) => setEngineContentReady(ready)}
+                    onFailed={(message) => {
+                      const text = message || 'Full editor engine failed to load'
+                      setWorkbenchError(text)
+                      setToast(text)
+                    }}
+                  />
+                  {/* Instant host editor so the center is never blank black while the engine opens. */}
+                  <HostMonacoFallback
+                    visible={!engineContentReady && !!activeFile}
+                    value={activeFile?.content ?? ''}
+                    language={activeFile?.language || 'plaintext'}
+                    path={activeFile?.path}
+                    onChange={(next) => {
+                      if (!activeFile) return
+                      setFiles((current) =>
+                        current.map((item) =>
+                          item.id === activeFile.id ? { ...item, content: next, dirty: true } : item
+                        )
+                      )
+                    }}
+                  />
+                </>
               )}
             </div>
           </div>

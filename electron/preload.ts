@@ -36,6 +36,7 @@ const authAPI = {
   }> => ipcRenderer.invoke('window:open-classic-ide', payload),
   workbenchStart: (payload: {
     folderPath: string
+    openFilePath?: string | null
   }): Promise<{ url: string; port: number } | { error: string }> =>
     ipcRenderer.invoke('workbench:start', payload),
   workbenchDebrandCss: (): Promise<string> => ipcRenderer.invoke('workbench:debrand-css'),

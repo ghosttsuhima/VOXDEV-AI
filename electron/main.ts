@@ -154,7 +154,7 @@ app.whenReady().then(() => {
     'workbench:start',
     async (
       event,
-      payload: { folderPath: string }
+      payload: { folderPath: string; openFilePath?: string | null }
     ): Promise<{ url: string; port: number } | { error: string }> => {
       const win = BrowserWindow.fromWebContents(event.sender)
       if (!win) return { error: 'No window' }
@@ -164,9 +164,14 @@ app.whenReady().then(() => {
         if (!existsSync(target)) {
           mkdirSync(target, { recursive: true })
         }
-        const result = await startCodeServerForFolder(target, win.id, (_progress: EnsureProgress) => {
-          /* renderer shows its own status */
-        })
+        const result = await startCodeServerForFolder(
+          target,
+          win.id,
+          (_progress: EnsureProgress) => {
+            /* renderer shows its own status */
+          },
+          payload.openFilePath
+        )
         return { url: result.url, port: result.port }
       } catch (error) {
         return { error: error instanceof Error ? error.message : String(error) }
