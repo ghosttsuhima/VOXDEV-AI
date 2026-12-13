@@ -86,18 +86,27 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   }
 
   const onEditInIDE = (): void => {
-    const payload = {
-      folderName: selectedProject,
-      folderPath: `C:\\Projects\\${selectedProject}`
-    }
-    if (window.electronAPI?.openIdeWindow) {
-      void window.electronAPI.openIdeWindow(payload)
-    } else {
-      window.open(
-        `?view=ide&folder=${encodeURIComponent(payload.folderName)}&path=${encodeURIComponent(payload.folderPath)}`,
-        '_blank'
-      )
-    }
+    void (async () => {
+      const requested = {
+        folderName: selectedProject,
+        folderPath: `C:\\Projects\\${selectedProject}`
+      }
+      const resolved = window.electronAPI?.ensureWorkspace
+        ? await window.electronAPI.ensureWorkspace(requested)
+        : requested
+      const payload = {
+        folderName: resolved.folderName,
+        folderPath: resolved.folderPath
+      }
+      if (window.electronAPI?.openIdeWindow) {
+        void window.electronAPI.openIdeWindow(payload)
+      } else {
+        window.open(
+          `?view=ide&folder=${encodeURIComponent(payload.folderName)}&path=${encodeURIComponent(payload.folderPath)}`,
+          '_blank'
+        )
+      }
+    })()
   }
 
   useEffect(() => {

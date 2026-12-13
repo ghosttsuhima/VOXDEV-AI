@@ -94,32 +94,19 @@ export function seedWorkbenchUserSettings(userDataDir: string): void {
   writeFileSync(settingsPath, JSON.stringify(merged, null, 2), 'utf8')
 }
 
-/** CSS injected into the workbench webview to scrub stock chrome + marketing UI. */
+/**
+ * Soft CSS scrub only — do NOT force height:0 on workbench parts (that blanked the editor).
+ * Activity bar / sidebar visibility is handled by seeded settings instead.
+ */
 export const VOXDEV_DEBRAND_CSS = `
-/* VOXDEV owns outer chrome — hide engine activity bar / sidebar / title / status / aux */
-.monaco-workbench .part.activitybar,
-.monaco-workbench .part.sidebar,
-.monaco-workbench .part.auxiliarybar,
-.monaco-workbench .part.titlebar,
-.monaco-workbench .part.statusbar,
-.monaco-workbench .part.banner {
-  display: none !important;
-  width: 0 !important;
-  min-width: 0 !important;
-  height: 0 !important;
-}
-/* Keep editor grid; optional panel stays available via engine commands if needed */
 .gettingStartedContainer,
 .gettingStartedCategoriesContainer,
 .monaco-workbench .part.editor > .content .welcomePage,
-.monaco-workbench .part.editor > .content .gettingStartedContainer,
-.monaco-workbench .codicon-vscode-product,
-.monaco-workbench .codicon-code-oss-product,
+.monaco-workbench .part.banner,
 [aria-label*="Deploy code-server" i],
 [aria-label*="Visual Studio Code" i],
 [aria-label*="Get Started with VS" i],
 [title*="Deploy code-server" i],
-[title*="Visual Studio Code" i],
 a[href*="coder.com"],
 a[href*="code.visualstudio.com"],
 a[href*="aka.ms/vscode"] {

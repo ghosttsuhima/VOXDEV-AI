@@ -150,15 +150,15 @@ app.whenReady().then(() => {
       const win = BrowserWindow.fromWebContents(event.sender)
       if (!win) return { error: 'No window' }
       try {
-        const result = await startCodeServerForFolder(
-          payload.folderPath || process.cwd(),
-          win.id,
-          (_progress: EnsureProgress) => {
-            /* renderer shows its own status */
-          }
-        )
-        // Prefer folder deep-link so the engine opens the workspace without welcome.
-        const folder = encodeURIComponent(payload.folderPath || process.cwd())
+        const { existsSync, mkdirSync } = await import('fs')
+        const target = payload.folderPath || process.cwd()
+        if (!existsSync(target)) {
+          mkdirSync(target, { recursive: true })
+        }
+        const result = await startCodeServerForFolder(target, win.id, (_progress: EnsureProgress) => {
+          /* renderer shows its own status */
+        })
+        const folder = encodeURIComponent(target)
         return { url: `${result.url}?folder=${folder}`, port: result.port }
       } catch (error) {
         return { error: error instanceof Error ? error.message : String(error) }

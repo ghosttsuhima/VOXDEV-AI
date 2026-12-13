@@ -64,6 +64,98 @@ export function registerFsIpc(): void {
     }
   })
 
+  /**
+   * Ensure a workspace folder exists for the IDE.
+   * Creates the requested path when missing (under C:\Projects / home Projects),
+   * otherwise falls back to an existing sibling (VOXDEV-AI) or creates a default.
+   */
+  ipcMain.handle(
+    'fs:ensure-workspace',
+    async (
+      _event,
+      payload: { folderName?: string; folderPath?: string }
+    ): Promise<{ folderName: string; folderPath: string; created: boolean; fallback: boolean }> => {
+      const projectsRoot = resolve(process.env.USERPROFILE || 'C:\\', 'Projects')
+      // Prefer C:\Projects on this machine layout when present.
+      const preferredRoot = resolve('C:\\Projects')
+      const root = await fs
+        .access(preferredRoot)
+        .then(() => preferredRoot)
+        .catch(async () => {
+          await fs.mkdir(projectsRoot, { recursive: true })
+          return projectsRoot
+        })
+
+      const requestedName = (payload.folderName || basename(payload.folderPath || '') || 'workspace').trim()
+      const requestedPath = payload.folderPath
+        ? resolve(payload.folderPath)
+        : join(root, requestedName)
+
+      const ensureDir = async (dir: string, name: string, created: boolean, fallback: boolean) => {
+        await fs.mkdir(dir, { recursive: true })
+        const readme = join(dir, 'README.md')
+        try {
+          await fs.access(readme)
+        } catch {
+          await fs.writeFile(
+            readme,
+            `# ${name}\n\nVOXDEV workspace folder.\n`,
+            'utf8'
+          )
+        }
+        return { folderName: name, folderPath: dir, created, fallback }
+      }
+
+      try {
+        const stat = await fs.stat(requestedPath)
+        if (stat.isDirectory()) {
+          return {
+            folderName: requestedName || basename(requestedPath),
+            folderPath: requestedPath,
+            created: false,
+            fallback: false
+          }
+        }
+      } catch {
+        // missing — create below
+      }
+
+      // Create the requested folder when its parent exists (or is creatable under Projects).
+      try {
+        if (isPathInside(root, requestedPath) || isPathInside(preferredRoot, requestedPath)) {
+          return await ensureDir(requestedPath, requestedName || basename(requestedPath), true, false)
+        }
+      } catch {
+        /* fall through */
+      }
+
+      // Fallback to existing VOXDEV-AI / first real project under root.
+      const fallbackCandidates = [
+        join(root, 'VOXDEV-AI'),
+        join(preferredRoot, 'VOXDEV-AI'),
+        resolve(process.cwd())
+      ]
+      for (const candidate of fallbackCandidates) {
+        try {
+          const stat = await fs.stat(candidate)
+          if (stat.isDirectory()) {
+            return {
+              folderName: basename(candidate),
+              folderPath: candidate,
+              created: false,
+              fallback: true
+            }
+          }
+        } catch {
+          /* try next */
+        }
+      }
+
+      const createdPath = join(root, requestedName || 'voxdev-workspace')
+      return await ensureDir(createdPath, requestedName || 'voxdev-workspace', true, false)
+    }
+  )
+
   ipcMain.handle(
     'fs:save-as',
     async (

@@ -44,6 +44,10 @@ export interface ElectronAPI {
   readFile?: (filePath: string) => Promise<string>
   writeFile?: (payload: { path: string; content: string }) => Promise<{ success: boolean }>
   pathExists?: (targetPath: string) => Promise<boolean>
+  ensureWorkspace?: (payload: {
+    folderName?: string
+    folderPath?: string
+  }) => Promise<{ folderName: string; folderPath: string; created: boolean; fallback: boolean }>
   saveAs?: (payload: {
     defaultPath?: string
     content: string

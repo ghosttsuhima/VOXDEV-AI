@@ -45,6 +45,11 @@ const authAPI = {
   writeFile: (payload: { path: string; content: string }): Promise<{ success: boolean }> =>
     ipcRenderer.invoke('fs:write-file', payload),
   pathExists: (targetPath: string): Promise<boolean> => ipcRenderer.invoke('fs:path-exists', targetPath),
+  ensureWorkspace: (payload: {
+    folderName?: string
+    folderPath?: string
+  }): Promise<{ folderName: string; folderPath: string; created: boolean; fallback: boolean }> =>
+    ipcRenderer.invoke('fs:ensure-workspace', payload),
   saveAs: (payload: {
     defaultPath?: string
     content: string

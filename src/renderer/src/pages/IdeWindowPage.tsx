@@ -118,8 +118,10 @@ function ExplorerNode({
 }
 
 export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folderPath }) => {
-  const displayName = folderName || 'Folder'
-  const [folderOpen, setFolderOpen] = useState(Boolean(folderPath))
+  const [workspaceName, setWorkspaceName] = useState(folderName || 'Folder')
+  const [workspacePath, setWorkspacePath] = useState(folderPath || '')
+  const displayName = workspaceName || 'Folder'
+  const [folderOpen, setFolderOpen] = useState(Boolean(folderPath || folderName))
   const [files, setFiles] = useState<OpenFile[]>([])
   const [openIds, setOpenIds] = useState<string[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -143,7 +145,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [childrenByPath, setChildrenByPath] = useState<Record<string, DirEntry[]>>({})
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [explorerError, setExplorerError] = useState<string | null>(null)
-  const canUseWorkbenchEngine = Boolean(folderPath && window.electronAPI?.workbenchStart)
+  const [workspaceReady, setWorkspaceReady] = useState(false)
+  const canUseWorkbenchEngine = Boolean(window.electronAPI?.workbenchStart)
   const [editorEngine, setEditorEngine] = useState<'workbench' | 'monaco'>(
     canUseWorkbenchEngine ? 'workbench' : 'monaco'
   )
@@ -157,6 +160,48 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     statusBar: true
   })
 
+  useEffect(() => {
+    let cancelled = false
+    const resolveWorkspace = async (): Promise<void> => {
+      const api = window.electronAPI
+      if (!api?.ensureWorkspace) {
+        const fallback = folderPath || 'C:\\Projects\\VOXDEV-AI'
+        if (!cancelled) {
+          setWorkspacePath(fallback)
+          setWorkspaceName(folderName || 'VOXDEV-AI')
+          setFolderOpen(true)
+          setWorkspaceReady(true)
+        }
+        return
+      }
+      try {
+        const resolved = await api.ensureWorkspace({
+          folderName: folderName || undefined,
+          folderPath: folderPath || undefined
+        })
+        if (cancelled) return
+        setWorkspacePath(resolved.folderPath)
+        setWorkspaceName(resolved.folderName)
+        setFolderOpen(true)
+        setWorkspaceReady(true)
+        if (resolved.created) {
+          setToast(`Created workspace ${resolved.folderName}`)
+        } else if (resolved.fallback) {
+          setToast(`Opened ${resolved.folderName} (requested folder was missing)`)
+        }
+      } catch (error) {
+        if (cancelled) return
+        setExplorerError(error instanceof Error ? error.message : 'Failed to open workspace')
+        setWorkspacePath(folderPath || 'C:\\Projects\\VOXDEV-AI')
+        setWorkspaceReady(true)
+      }
+    }
+    void resolveWorkspace()
+    return () => {
+      cancelled = true
+    }
+  }, [folderName, folderPath])
+
   const activeFile = files.find((file) => file.id === activeId) ?? null
   const visibleFiles = files.filter((file) =>
     file.name.toLowerCase().includes(search.trim().toLowerCase())
@@ -167,7 +212,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   }
 
   const refreshRoot = useCallback(async (): Promise<void> => {
-    if (!folderPath || !window.electronAPI?.listDir) {
+    if (!workspacePath || !window.electronAPI?.listDir) {
       setRootEntries([])
       setExplorerError(
         window.electronAPI?.listDir
@@ -178,25 +223,25 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     }
     try {
       const exists = window.electronAPI.pathExists
-        ? await window.electronAPI.pathExists(folderPath)
+        ? await window.electronAPI.pathExists(workspacePath)
         : true
       if (!exists) {
         setRootEntries([])
-        setExplorerError(`Folder not found: ${folderPath}`)
+        setExplorerError(`Folder not found: ${workspacePath}`)
         return
       }
-      const entries = await window.electronAPI.listDir(folderPath)
+      const entries = await window.electronAPI.listDir(workspacePath)
       setRootEntries(entries)
       setExplorerError(null)
     } catch (error) {
       setRootEntries([])
       setExplorerError(error instanceof Error ? error.message : 'Failed to list folder')
     }
-  }, [folderPath])
+  }, [workspacePath])
 
   useEffect(() => {
-    if (folderOpen) void refreshRoot()
-  }, [folderOpen, refreshRoot])
+    if (folderOpen && workspaceReady) void refreshRoot()
+  }, [folderOpen, workspaceReady, refreshRoot])
 
   const toggleDir = async (dirPath: string): Promise<void> => {
     setExpanded((current) => {
@@ -317,9 +362,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         return
       }
       const saved = await api.saveAs?.({
-        defaultPath: folderPath ? `${folderPath}\\${file.name}` : file.name,
+        defaultPath: workspacePath ? `${workspacePath}\\${file.name}` : file.name,
         content: file.content,
-        workspaceRoot: folderPath || undefined
+        workspaceRoot: workspacePath || undefined
       })
       if (!saved) {
         showToast('Save cancelled')
@@ -386,7 +431,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       return
     }
     if (actionId === 'file:new-window' || actionId === 'file:new-agents-window') {
-      const payload = { folderName: displayName, folderPath }
+      const payload = { folderName: displayName, folderPath: workspacePath }
       if (window.electronAPI?.openIdeWindow) void window.electronAPI.openIdeWindow(payload)
       else showToast('New window is available in the Electron app.')
       return
@@ -802,7 +847,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
             </div>
             {sideView === 'explorer' && (
               <>
-                <div className="iwp-explorer__folder-title" title={folderPath}>
+                <div className="iwp-explorer__folder-title" title={workspacePath}>
                   {folderOpen ? displayName : 'No folder'}
                 </div>
                 <div className="iwp-explorer__tree">
@@ -910,9 +955,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                 </button>
               )}
             </div>
-            {editorEngine === 'workbench' && folderPath ? (
+            {editorEngine === 'workbench' && workspaceReady && workspacePath ? (
               <div className="iwp-editor-stage iwp-editor-stage--workbench">
-                <WorkbenchEmbed folderPath={folderPath} visible />
+                <WorkbenchEmbed folderPath={workspacePath} visible />
               </div>
             ) : (
               <div
@@ -964,7 +1009,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                       >
                         <IdeTerminal
                           sessionKey={tab.key}
-                          cwd={folderPath || 'C:\\Projects\\VOXDEV-AI'}
+                          cwd={workspacePath || 'C:\\Projects\\VOXDEV-AI'}
                           active={panelTab === 'terminal' && tab.key === activeTermKey && toggles.bottomPanel}
                         />
                       </div>
