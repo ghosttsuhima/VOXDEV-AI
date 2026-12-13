@@ -135,7 +135,9 @@ for (let i = 0; i < 80; i++) {
         preparing: (document.querySelector('.iwp-workbench-status')?.textContent || '').slice(0, 80),
         hasWebview: !!document.querySelector('webview'),
         hasFallback: !!document.querySelector('.iwp-monaco-fallback'),
-        fallbackLines: Array.from(document.querySelectorAll('.iwp-monaco-fallback .view-line')).map((n) => n.textContent||'').join('\\n').slice(0, 200)
+        fallbackLines: Array.from(document.querySelectorAll('.iwp-monaco-fallback .view-line')).map((n) => n.textContent||'').join('\\n').slice(0, 200),
+        preload: (document.querySelector('.iwp-monaco-preload')?.textContent || '').slice(0, 200),
+        loadingText: !!Array.from(document.querySelectorAll('*')).find((n) => /Loading editor/i.test(n.textContent||'') && n.children.length === 0)
       })`
     })
     host = r?.result?.value
@@ -143,8 +145,11 @@ for (let i = 0; i < 80; i++) {
     host = { error: String(err.message || err) }
   }
   if (i % 10 === 0) console.log('prove-editor-content:tick', { i, host, ms: Date.now() - t0 })
-  // Visible content = Full engine ready OR host Monaco fallback painted lines.
-  if (host?.ready === '1' || (host?.hasFallback && host?.fallbackLines?.trim())) break
+  // Visible content = Full engine ready OR host Monaco/preload painted text (never blank).
+  const painted =
+    host?.ready === '1' ||
+    (host?.hasFallback && (host?.fallbackLines?.trim() || host?.preload?.trim()))
+  if (painted && !host?.loadingText) break
   if (i === 5) {
     try {
       await parent.send('Runtime.evaluate', {
@@ -167,7 +172,9 @@ mkdirSync(join(process.cwd(), 'artifacts'), { recursive: true })
 writeFileSync(OUT, Buffer.from(shot.data, 'base64'))
 parent.ws.close()
 
-const ok = host?.ready === '1' || !!(host?.hasFallback && host?.fallbackLines?.trim())
+const ok =
+  host?.ready === '1' ||
+  !!(host?.hasFallback && (host?.fallbackLines?.trim() || host?.preload?.trim()))
 console.log('prove-editor-content:result', { ms, ok, host, screenshot: OUT })
 if (!ok) {
   console.error('prove-editor-content:fail still blank/opening')
@@ -175,7 +182,7 @@ if (!ok) {
 }
 console.log(
   'prove-editor-content:ok visible via',
-  host?.ready === '1' ? 'workbench' : 'monaco-fallback',
+  host?.ready === '1' ? 'workbench' : host?.fallbackLines?.trim() ? 'monaco-fallback' : 'monaco-preload',
   'in',
   ms,
   'ms'

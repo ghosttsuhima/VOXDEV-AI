@@ -40,6 +40,10 @@ export const HostMonacoFallback: React.FC<HostMonacoFallbackProps> = ({
 
   return (
     <div className="iwp-monaco-host iwp-monaco-fallback" data-path={path || ''}>
+      {/* Plain text paints in the same frame — Monaco replaces it once mounted. */}
+      <pre className="iwp-monaco-preload" aria-hidden>
+        {value || ' '}
+      </pre>
       <Editor
         height="100%"
         width="100%"
@@ -47,7 +51,7 @@ export const HostMonacoFallback: React.FC<HostMonacoFallbackProps> = ({
         language={language || 'plaintext'}
         value={value}
         path={path || undefined}
-        loading={<div className="iwp-monaco-loading">Loading editor…</div>}
+        loading={null}
         onMount={(editor) => {
           editorRef.current = editor
           try {

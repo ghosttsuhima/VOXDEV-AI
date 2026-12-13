@@ -589,6 +589,27 @@
     color: #9a9a9a;
     font-size: 12px;
   }
+
+  .iwp-monaco-preload {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    margin: 0;
+    padding: 8px 14px;
+    overflow: auto;
+    background: #1e1e1e;
+    color: #d4d4d4;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: pre;
+    pointer-events: none;
+  }
+
+  .iwp-monaco-fallback .monaco-editor {
+    position: relative;
+    z-index: 1;
+  }
   
   .iwp-textarea {
     flex: 1;
