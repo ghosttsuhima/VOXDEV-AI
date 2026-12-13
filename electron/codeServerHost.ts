@@ -356,6 +356,8 @@ export async function startCodeServerForFolder(
   mkdirSync(extensionsDir(), { recursive: true })
   seedWorkbenchUserSettings(dataDir)
 
+  // Always open the folder (not a file) so the web client binds a real workspace.
+  // VOXDEV Explorer opens individual files into the editor via webview executeJavaScript.
   const args = [
     ...launch.prefixArgs,
     '--auth',
@@ -370,7 +372,6 @@ export async function startCodeServerForFolder(
     '--disable-update-check',
     '--disable-workspace-trust',
     '--disable-getting-started-override',
-    '--ignore-last-opened',
     '--app-name',
     'VOXDEV AI',
     folderPath
@@ -414,9 +415,15 @@ export async function startCodeServerForFolder(
     )
   }
 
+  // VS Code web expects a remote path like /C:/Projects/foo (leading slash + forward slashes).
+  // Plain C:/... becomes a file: URI and fails ENOPRO; backslashes also fail.
+  const posix = folderPath.replace(/\\/g, '/')
+  const remotePath = /^[A-Za-z]:/.test(posix) ? `/${posix}` : posix
+  const openUrl = `${url}?folder=${encodeURIComponent(remotePath)}`
+
   shared = {
     port,
-    url,
+    url: openUrl,
     folderPath,
     process: child,
     windows: new Set([ownerWindowId])
@@ -426,7 +433,9 @@ export async function startCodeServerForFolder(
     if (shared?.process === child) shared = null
   })
 
-  return { url, port }
+  console.log(`[workbench] listening on ${openUrl} workspace=${folderPath}`)
+
+  return { url: openUrl, port }
 }
 
 export async function stopCodeServer(): Promise<void> {

@@ -341,7 +341,9 @@
     width: 100%;
   }
 
-  .iwp-workbench-frame {
+  .iwp-workbench-frame,
+  .iwp-workbench-webview-host,
+  .iwp-workbench-webview-host webview {
     position: absolute;
     inset: 0;
     width: 100%;

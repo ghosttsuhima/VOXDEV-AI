@@ -12,6 +12,7 @@ import {
 } from './codeServerHost'
 import { VOXDEV_DEBRAND_CSS } from './voxdevBranding'
 import { installFrameAllowPolicy } from './framePolicy'
+import { installWorkbenchGuestHooks } from './workbenchGuest'
 
 function createWindow(search = ''): BrowserWindow {
   const mainWindow = new BrowserWindow({
@@ -77,6 +78,8 @@ app.whenReady().then(() => {
   electronApp.setAppUserModelId('com.voxdev.ai')
   // Must run before any window loads so code-server iframes are not CSP-blocked.
   installFrameAllowPolicy()
+  // Scrub Copilot/chat welcome inside the workbench iframe and open a real file.
+  installWorkbenchGuestHooks()
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
@@ -161,8 +164,7 @@ app.whenReady().then(() => {
         const result = await startCodeServerForFolder(target, win.id, (_progress: EnsureProgress) => {
           /* renderer shows its own status */
         })
-        const folder = encodeURIComponent(target)
-        return { url: `${result.url}?folder=${folder}`, port: result.port }
+        return { url: result.url, port: result.port }
       } catch (error) {
         return { error: error instanceof Error ? error.message : String(error) }
       }

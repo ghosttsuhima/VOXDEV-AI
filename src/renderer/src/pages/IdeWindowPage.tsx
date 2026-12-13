@@ -1072,6 +1072,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   key={workbenchKey}
                   folderPath={workspacePath}
                   visible
+                  openFilePath={activeFile?.path ?? null}
                   onReady={() => setWorkbenchError(null)}
                   onFailed={(message) => {
                     const text = message || 'Full editor engine failed to load'
