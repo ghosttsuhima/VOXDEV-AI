@@ -8,8 +8,7 @@ interface WorkbenchEmbedProps {
 }
 
 /**
- * Portable full editor engine (iframe). Preferred default when Electron can host it;
- * parent keeps Monaco mounted as fallback if this fails or is still booting.
+ * Portable full editor engine (code-server iframe). Sole editor surface in the IDE.
  */
 export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
   folderPath,
@@ -83,11 +82,23 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
     const onLoad = (): void => {
       readyRef.current = true
       setStatus('')
+      setError(null)
       onReady?.()
     }
+    const onError = (): void => {
+      const message =
+        'Editor engine iframe blocked (CSP or network). Falling back to Monaco.'
+      setError(message)
+      setStatus('')
+      onFailed?.(message)
+    }
     iframe.addEventListener('load', onLoad)
-    return () => iframe.removeEventListener('load', onLoad)
-  }, [url, onReady])
+    iframe.addEventListener('error', onError)
+    return () => {
+      iframe.removeEventListener('load', onLoad)
+      iframe.removeEventListener('error', onError)
+    }
+  }, [url, onReady, onFailed])
 
   if (!visible) return null
 

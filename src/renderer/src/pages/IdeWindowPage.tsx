@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import './IdeWindowPage.css'
 import { IdeMenuBar, type IdeUiToggles } from '../components/IdeMenuBar'
-import { MonacoCodeEditor } from '../components/MonacoCodeEditor'
 import { IdeTerminal } from '../components/IdeTerminal'
 import { WorkbenchEmbed } from '../components/WorkbenchEmbed'
 import { languageFromPath } from '../../../shared/language'
@@ -147,7 +146,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [termTabs, setTermTabs] = useState<TermTab[]>([{ key: 'term-1', title: 'powershell' }])
   const [activeTermKey, setActiveTermKey] = useState('term-1')
   const [pendingRunCommand, setPendingRunCommand] = useState<string | null>(null)
-  const [cursor, setCursor] = useState({ line: 1, col: 1 })
+  const cursor = { line: 1, col: 1 }
   const [zoom, setZoom] = useState(100)
   const [toast, setToast] = useState<string | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -158,12 +157,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [explorerError, setExplorerError] = useState<string | null>(null)
   const [workspaceReady, setWorkspaceReady] = useState(false)
   const [explorerLoaded, setExplorerLoaded] = useState(false)
-  const canUseWorkbenchEngine = Boolean(window.electronAPI?.workbenchStart)
-  // Full portable engine is the default when Electron can host it; Monaco is the fallback.
-  const [editorEngine, setEditorEngine] = useState<'workbench' | 'monaco'>(() =>
-    typeof window !== 'undefined' && window.electronAPI?.workbenchStart ? 'workbench' : 'monaco'
-  )
   const [autoOpened, setAutoOpened] = useState(false)
+  const [workbenchError, setWorkbenchError] = useState<string | null>(null)
+  const [workbenchKey, setWorkbenchKey] = useState(0)
   const [toggles, setToggles] = useState<IdeUiToggles>({
     autoSave: false,
     wordWrap: false,
@@ -304,13 +300,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       })
       setOpenIds((ids) => (ids.includes(file.id) ? ids : [...ids, file.id]))
       setActiveId(file.id)
-      // Keep the current engine — do not yank the user off a working workbench into Monaco.
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Failed to open file')
     }
   }, [])
 
-  // Prefetch a buffer for Run / Monaco fallback. Do not switch engines here.
+  // Prefetch a buffer so Run (F5) has an active file; editing happens in the full engine.
   useEffect(() => {
     if (!workspaceReady || !explorerLoaded || autoOpened) return
     if (openIds.length > 0) {
@@ -326,7 +321,6 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       void openDiskFile(preferred)
       return
     }
-    // Empty folder: open Untitled so Monaco fallback has something to show.
     setAutoOpened(true)
     const fileId = `untitled-${Date.now()}`
     const file: OpenFile = {
@@ -380,15 +374,6 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     const next = openIds.filter((openId) => openId !== id)
     setOpenIds(next)
     setActiveId((current) => (current === id ? (next[next.length - 1] ?? null) : current))
-  }
-
-  const updateActive = (content: string): void => {
-    if (!activeId) return
-    setFiles((current) =>
-      current.map((file) =>
-        file.id === activeId ? { ...file, content, dirty: true } : file
-      )
-    )
   }
 
   const saveFile = async (file: OpenFile | null = activeFile): Promise<void> => {
@@ -820,75 +805,6 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [activeFile, createFile, openCommandPalette, toggleTerminal, runActiveFile])
 
-  const editorPane = (label: string): React.ReactNode => (
-    <div className="iwp-code-editor" aria-label={label}>
-      <div className="iwp-editor-tabbar">
-        {openIds.map((id) => {
-          const file = files.find((item) => item.id === id)
-          if (!file) return null
-          return (
-            <div key={id} className={`iwp-editor-tab ${id === activeId ? 'is-active' : ''}`}>
-              <button type="button" onClick={() => setActiveId(id)}>
-                {file.dirty ? '● ' : ''}
-                {file.name}
-              </button>
-              <button type="button" aria-label={`Close ${file.name}`} onClick={() => closeFile(id)}>
-                ×
-              </button>
-            </div>
-          )
-        })}
-      </div>
-      {activeFile ? (
-        <MonacoCodeEditor
-          path={activeFile.path ?? activeFile.id}
-          value={activeFile.content}
-          language={activeFile.language}
-          wordWrap={toggles.wordWrap}
-          fontSize={13 * (zoom / 100)}
-          onChange={updateActive}
-          onCursorChange={(line, col) => setCursor({ line, col })}
-        />
-      ) : (
-        <div className="iwp-welcome">
-          <div>{folderOpen ? displayName : 'No folder open'}</div>
-          <div className="iwp-shortcuts">
-            <button type="button" className="iwp-shortcut-row" onClick={createFile}>
-              <span>New Text File</span>
-              <kbd>Ctrl+N</kbd>
-            </button>
-            <button type="button" className="iwp-shortcut-row" onClick={openCommandPalette}>
-              <span>Show All Commands</span>
-              <kbd>Ctrl+Shift+P</kbd>
-            </button>
-            <button type="button" className="iwp-shortcut-row" onClick={toggleTerminal}>
-              <span>Toggle Terminal</span>
-              <kbd>Ctrl+`</kbd>
-            </button>
-          </div>
-          {!folderOpen && (
-            <button
-              type="button"
-              className="iwp-upgrade-btn"
-              onClick={() => {
-                setFolderOpen(true)
-                void refreshRoot()
-              }}
-            >
-              Reopen {displayName}
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  )
-
-  const workbenchActive =
-    editorEngine === 'workbench' &&
-    canUseWorkbenchEngine &&
-    workspaceReady &&
-    Boolean(workspacePath)
-
   return (
     <div
       className="iwp-shell"
@@ -1129,59 +1045,42 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                 >
                   ▶ Run
                 </button>
-                {canUseWorkbenchEngine && (
+              </div>
+            </div>
+            <div
+              className="iwp-editor-stage iwp-editor-stage--workbench"
+              data-split={editorSplit}
+            >
+              {!workspaceReady || !workspacePath ? (
+                <div className="iwp-workbench-status">Starting workspace…</div>
+              ) : workbenchError ? (
+                <div className="iwp-workbench-status is-error">
+                  <div className="iwp-workbench-status__error">{workbenchError}</div>
                   <button
                     type="button"
-                    title={
-                      editorEngine === 'workbench'
-                        ? 'Back to Monaco editor'
-                        : 'Try portable full editor engine'
-                    }
+                    className="iwp-upgrade-btn"
                     onClick={() => {
-                      if (editorEngine === 'workbench') {
-                        setEditorEngine('monaco')
-                        setToggles((current) => ({ ...current, bottomPanel: true }))
-                        // Wake Monaco layout after it was display:none under the workbench.
-                        window.setTimeout(() => window.dispatchEvent(new Event('resize')), 30)
-                        window.setTimeout(() => window.dispatchEvent(new Event('resize')), 200)
-                      } else {
-                        setEditorEngine('workbench')
-                      }
+                      setWorkbenchError(null)
+                      setWorkbenchKey((key) => key + 1)
                     }}
                   >
-                    {editorEngine === 'workbench' ? 'Monaco editor' : 'Full editor engine'}
+                    Retry editor engine
                   </button>
-                )}
-              </div>
-            </div>
-            {/* Monaco stays mounted so the center is never blank while workbench boots. */}
-            <div
-              className="iwp-editor-stage"
-              style={{
-                flexDirection: editorSplit === 'down' ? 'column' : 'row',
-                display: workbenchActive ? 'none' : 'flex'
-              }}
-            >
-              {editorPane('Editor')}
-              {editorSplit !== 'single' && editorPane('Split editor')}
-            </div>
-            {workbenchActive && (
-              <div className="iwp-editor-stage iwp-editor-stage--workbench">
+                </div>
+              ) : (
                 <WorkbenchEmbed
+                  key={workbenchKey}
                   folderPath={workspacePath}
                   visible
-                  onReady={() => {
-                    /* keep workbench visible */
-                  }}
+                  onReady={() => setWorkbenchError(null)}
                   onFailed={(message) => {
-                    setToast(message || 'Full editor engine failed — back on Monaco')
-                    setEditorEngine('monaco')
-                    setToggles((current) => ({ ...current, bottomPanel: true }))
-                    window.setTimeout(() => window.dispatchEvent(new Event('resize')), 30)
+                    const text = message || 'Full editor engine failed to load'
+                    setWorkbenchError(text)
+                    setToast(text)
                   }}
                 />
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           {toggles.bottomPanel && (

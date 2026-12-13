@@ -11,6 +11,7 @@ import {
   type EnsureProgress
 } from './codeServerHost'
 import { VOXDEV_DEBRAND_CSS } from './voxdevBranding'
+import { installFrameAllowPolicy } from './framePolicy'
 
 function createWindow(search = ''): BrowserWindow {
   const mainWindow = new BrowserWindow({
@@ -74,6 +75,8 @@ function createIdeWindow(payload: { folderName: string; folderPath: string }): B
 
 app.whenReady().then(() => {
   electronApp.setAppUserModelId('com.voxdev.ai')
+  // Must run before any window loads so code-server iframes are not CSP-blocked.
+  installFrameAllowPolicy()
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
