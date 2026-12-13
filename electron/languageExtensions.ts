@@ -192,40 +192,50 @@ function installOne(
   })
 }
 
+let installInFlight: Promise<{ installed: string[]; skipped: string[]; failed: string[] }> | null =
+  null
+
 /**
  * Ensure curated language extensions are present under the code-server extensions dir.
  * Safe to call in the background; skips IDs already on disk. Continues past failures.
+ * Concurrent callers share one in-flight install pass.
  */
 export async function ensureLanguageExtensions(
   launch: { command: string; prefixArgs: string[] },
   userDataDir: string
 ): Promise<{ installed: string[]; skipped: string[]; failed: string[] }> {
-  mkdirSync(extensionsDir(), { recursive: true })
-  const marker = readMarker()
-  // Keep prior successes even if the curated list grew (version bump).
-  const installed: string[] = [...(marker.installed || [])]
-  const skipped: string[] = []
-  const failed: string[] = []
+  if (installInFlight) return installInFlight
+  installInFlight = (async () => {
+    mkdirSync(extensionsDir(), { recursive: true })
+    const marker = readMarker()
+    // Keep prior successes even if the curated list grew (version bump).
+    const installed: string[] = [...(marker.installed || [])]
+    const skipped: string[] = []
+    const failed: string[] = []
 
-  for (const id of VOXDEV_LANGUAGE_EXTENSIONS) {
-    if (alreadyInstalled(id) || installed.includes(id)) {
-      skipped.push(id)
-      if (!installed.includes(id)) installed.push(id)
-      continue
+    for (const id of VOXDEV_LANGUAGE_EXTENSIONS) {
+      if (alreadyInstalled(id) || installed.includes(id)) {
+        skipped.push(id)
+        if (!installed.includes(id)) installed.push(id)
+        continue
+      }
+      const timeoutMs = timeoutFor(id)
+      console.log(`[workbench] installing extension ${id}…`)
+      const result = await installOne(launch, id, userDataDir, timeoutMs)
+      if (result.ok) {
+        installed.push(id)
+        writeMarker(installed)
+        console.log(`[workbench] extension ok ${id}`)
+      } else {
+        failed.push(id)
+        console.warn(`[workbench] extension failed ${id}: ${result.detail}`)
+      }
     }
-    const timeoutMs = timeoutFor(id)
-    console.log(`[workbench] installing extension ${id}…`)
-    const result = await installOne(launch, id, userDataDir, timeoutMs)
-    if (result.ok) {
-      installed.push(id)
-      writeMarker(installed)
-      console.log(`[workbench] extension ok ${id}`)
-    } else {
-      failed.push(id)
-      console.warn(`[workbench] extension failed ${id}: ${result.detail}`)
-    }
-  }
 
-  writeMarker(installed)
-  return { installed, skipped, failed }
+    writeMarker(installed)
+    return { installed, skipped, failed }
+  })().finally(() => {
+    installInFlight = null
+  })
+  return installInFlight
 }
