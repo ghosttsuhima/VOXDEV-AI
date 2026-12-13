@@ -23,9 +23,21 @@ async function polishGuest(contents: WebContents): Promise<void> {
   }
 }
 
+function notifyHostRun(contents: WebContents): void {
+  const host =
+    (contents as WebContents & { hostWebContents?: WebContents }).hostWebContents ||
+    contents
+  try {
+    host.send('ide:run-active-file')
+  } catch {
+    /* host may be gone */
+  }
+}
+
 /**
  * Whenever a code-server workbench document finishes loading (iframe guest),
  * scrub Copilot/chat chrome and open a real file so the center is not empty.
+ * Also forward F5 / Ctrl+F5 from the guest to the VOXDEV host Run handler.
  */
 export function installWorkbenchGuestHooks(): void {
   app.on('web-contents-created', (_event, contents) => {
@@ -34,6 +46,15 @@ export function installWorkbenchGuestHooks(): void {
     })
     contents.on('did-navigate-in-page', () => {
       void polishGuest(contents)
+    })
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return
+      if (input.key !== 'F5') return
+      const url = contents.getURL()
+      if (!isWorkbenchGuest(url)) return
+      // Steal F5 from the engine so VOXDEV host Run executes the active file.
+      event.preventDefault()
+      notifyHostRun(contents)
     })
   })
 }

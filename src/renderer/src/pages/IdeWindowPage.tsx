@@ -12,6 +12,7 @@ import {
   parseScratchChoice,
   scratchNameFor,
   toScratchSource,
+  unsupportedRunMessage,
   type RunLang
 } from '../../../shared/runCommand'
 import type { DirEntry } from '../types/electron'
@@ -166,7 +167,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [messages, setMessages] = useState<{ role: 'user' | 'note'; text: string }[]>([])
   const [termTabs, setTermTabs] = useState<TermTab[]>([{ key: 'term-1', title: 'powershell' }])
   const [activeTermKey, setActiveTermKey] = useState('term-1')
-  const [pendingRunCommand, setPendingRunCommand] = useState<string | null>(null)
+  const [pendingRun, setPendingRun] = useState<{ id: number; command: string } | null>(null)
   const cursor = { line: 1, col: 1 }
   const [zoom, setZoom] = useState(100)
   const [toast, setToast] = useState<string | null>(null)
@@ -611,9 +612,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   }
 
   const queueTerminalCommand = useCallback((command: string): void => {
+    // Open terminal panel first; IdeTerminal holds the command until the PTY is ready.
     setPanelTab('terminal')
     setToggles((current) => ({ ...current, bottomPanel: true }))
-    setPendingRunCommand(command)
+    setPendingRun({ id: Date.now(), command })
   }, [])
 
   const writeScratchAndOpen = useCallback(
@@ -657,24 +659,25 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
 
     let runFile = file
     const pathLang: RunLang = file.path ? langFromPath(file.path) : 'unsupported'
-    const snippet = extractRunnableSnippet(file.content)
+    const snippet = extractRunnableSnippet(file.content || '')
     let runLang: RunLang = pathLang
 
     if (pathLang === 'unsupported') {
       const detected = detectLangFromContent(snippet)
       if (!detected) {
-        showToast('Cannot run this file. Use .js / .ts / .py (or put code in the editor).')
+        showToast(unsupportedRunMessage(file.path || file.name))
         return
       }
-      const defaultChoice = detected === 'python' ? 'py' : detected === 'typescript' ? 'ts' : 'js'
+      const defaultChoice =
+        detected === 'python' ? 'py' : detected === 'typescript' ? 'ts' : detected === 'java' ? 'java' : 'js'
       const answer = window.prompt(
-        `${file.name} isn't a runnable source file.\n\nCreate a scratch and run it.\nEnter: py   or   js   (or ts)\n\nDetected: ${detected}`,
+        `${file.name} isn't a runnable source file.\n\nCreate a scratch and run it.\nEnter: js / ts / py / java\n\nDetected: ${detected}`,
         defaultChoice
       )
       if (answer === null) return
       const chosen = parseScratchChoice(answer, detected)
       if (!chosen || chosen === 'unsupported') {
-        showToast('Enter py or js to create a scratch file.')
+        showToast('Enter js, ts, py, or java to create a scratch file.')
         return
       }
       const source = toScratchSource(chosen, snippet)
@@ -692,7 +695,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       const nextLang: RunLang =
         runLang !== 'unsupported' ? runLang : detectLangFromContent(snippet) ?? 'unsupported'
       if (nextLang === 'unsupported') {
-        showToast('Save the file as .js / .ts / .py before running.')
+        showToast('Save the file as .js / .ts / .py / .java before running.')
         return
       }
       const source = toScratchSource(nextLang, snippet)
@@ -708,13 +711,13 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     }
 
     if (runLang === 'unsupported') {
-      showToast('Cannot run this file type.')
+      showToast(unsupportedRunMessage(runFile.path))
       return
     }
 
     const plan = buildRunCommand(runFile.path, runLang)
     if (!plan) {
-      showToast(`No runner for ${runLang}`)
+      showToast(unsupportedRunMessage(runFile.path))
       return
     }
 
@@ -910,6 +913,15 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     const timer = window.setTimeout(() => setToast(null), 1600)
     return () => window.clearTimeout(timer)
   }, [toast])
+
+  // F5 from the Full engine webview is forwarded by Electron main → preload.
+  useEffect(() => {
+    const api = window.electronAPI
+    if (!api?.onRunActiveFile) return
+    return api.onRunActiveFile(() => {
+      void runActiveFile()
+    })
+  }, [runActiveFile])
 
   useEffect(() => {
     if (!toggles.autoSave || !activeFile?.dirty || !activeFile.path) return
@@ -1374,24 +1386,23 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               </div>
               <div className="iwp-terminal-body">
                 <div className="iwp-terminal-output">
-                  {panelTab === 'terminal' &&
-                    termTabs.map((tab) => (
-                      <div
-                        key={tab.key}
-                        className={`iwp-xterm-pane ${tab.key === activeTermKey ? 'is-active' : ''}`}
-                        hidden={tab.key !== activeTermKey}
-                      >
-                        <IdeTerminal
-                          sessionKey={tab.key}
-                          cwd={workspacePath || 'C:\\Projects\\VOXDEV-AI'}
-                          active={panelTab === 'terminal' && tab.key === activeTermKey && toggles.bottomPanel}
-                          runCommand={
-                            tab.key === activeTermKey ? pendingRunCommand : null
-                          }
-                          onRunCommandConsumed={() => setPendingRunCommand(null)}
-                        />
-                      </div>
-                    ))}
+                  {/* Keep terminals mounted so Run can deliver into a warm PTY. */}
+                  {termTabs.map((tab) => (
+                    <div
+                      key={tab.key}
+                      className={`iwp-xterm-pane ${tab.key === activeTermKey && panelTab === 'terminal' ? 'is-active' : ''}`}
+                      hidden={panelTab !== 'terminal' || tab.key !== activeTermKey}
+                    >
+                      <IdeTerminal
+                        sessionKey={tab.key}
+                        cwd={workspacePath || 'C:\\Projects\\VOXDEV-AI'}
+                        active={panelTab === 'terminal' && tab.key === activeTermKey && toggles.bottomPanel}
+                        runCommand={tab.key === activeTermKey ? pendingRun?.command ?? null : null}
+                        runId={tab.key === activeTermKey ? pendingRun?.id ?? null : null}
+                        onRunCommandConsumed={() => setPendingRun(null)}
+                      />
+                    </div>
+                  ))}
                   {panelTab === 'problems' && <div className="iwp-term-muted">No problems detected.</div>}
                   {panelTab === 'output' && <div className="iwp-term-muted">Output is empty.</div>}
                   {panelTab === 'debug' && <div className="iwp-term-muted">Debug console is idle.</div>}

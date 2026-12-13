@@ -69,6 +69,7 @@ export interface ElectronAPI {
   terminalKill?: (payload: { id: string }) => void
   onTerminalData?: (handler: (payload: { id: string; data: string }) => void) => () => void
   onTerminalExit?: (handler: (payload: { id: string; exitCode: number }) => void) => () => void
+  onRunActiveFile?: (handler: () => void) => () => void
 }
 
 export interface VoxdevAPI {

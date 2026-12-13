@@ -90,6 +90,15 @@ const authAPI = {
     }
     ipcRenderer.on('terminal:exit', listener)
     return () => ipcRenderer.removeListener('terminal:exit', listener)
+  },
+
+  /** F5 / Ctrl+F5 forwarded from the Full engine webview guest. */
+  onRunActiveFile: (handler: () => void): (() => void) => {
+    const listener = (): void => {
+      handler()
+    }
+    ipcRenderer.on('ide:run-active-file', listener)
+    return () => ipcRenderer.removeListener('ide:run-active-file', listener)
   }
 }
 

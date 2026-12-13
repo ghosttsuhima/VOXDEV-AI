@@ -1,4 +1,4 @@
-export type RunLang = 'javascript' | 'typescript' | 'python' | 'unsupported'
+export type RunLang = 'javascript' | 'typescript' | 'python' | 'java' | 'unsupported'
 
 export interface RunPlan {
   lang: RunLang
@@ -21,10 +21,28 @@ function extOf(filePath: string): string {
   return dot >= 0 ? base.slice(dot).toLowerCase() : ''
 }
 
+function parentDir(filePath: string): string {
+  const normalized = filePath.replace(/[/\\]+$/, '')
+  const idx = Math.max(normalized.lastIndexOf('\\'), normalized.lastIndexOf('/'))
+  return idx >= 0 ? normalized.slice(0, idx) : normalized
+}
+
+function fileStem(filePath: string): string {
+  const base = filePath.replace(/^.*[/\\]/, '')
+  const dot = base.lastIndexOf('.')
+  return dot >= 0 ? base.slice(0, dot) : base
+}
+
 /** Guess language from raw editor content (used for .md / untitled). */
 export function detectLangFromContent(content: string): RunLang | null {
   const text = content.trim()
   if (!text) return null
+  if (
+    /^\s*public\s+class\s+\w+/m.test(text) ||
+    /^\s*class\s+\w+/m.test(text) && /System\.out\.println/.test(text)
+  ) {
+    return 'java'
+  }
   if (/^\s*print\s*\(/m.test(text) || /^\s*def\s+\w+/m.test(text) || /^\s*import\s+\w+/m.test(text)) {
     return 'python'
   }
@@ -47,29 +65,72 @@ export function langFromPath(filePath: string): RunLang {
   if (['.js', '.mjs', '.cjs', '.jsx'].includes(ext)) return 'javascript'
   if (['.ts', '.tsx'].includes(ext)) return 'typescript'
   if (ext === '.py') return 'python'
+  if (ext === '.java') return 'java'
   return 'unsupported'
+}
+
+/** Clear reason when a path/extension cannot be executed as a program. */
+export function unsupportedRunMessage(filePathOrName: string): string {
+  const ext = extOf(filePathOrName) || '(no extension)'
+  const name = filePathOrName.replace(/^.*[/\\]/, '') || filePathOrName
+  if (['.xml', '.pom', '.html', '.htm', '.css', '.json', '.yml', '.yaml', '.md', '.markdown', '.txt', '.svg'].includes(ext)) {
+    return `${name} (${ext}) is not an executable program. Open a .js / .ts / .py / .java file, or use New File with one of those extensions.`
+  }
+  return `No runner for ${name} (${ext}). Supported: Node (.js), TypeScript (.ts), Python (.py), Java (.java).`
 }
 
 export function buildRunCommand(filePath: string, lang: RunLang): RunPlan | null {
   const q = quotePs(filePath)
   if (lang === 'javascript') {
-    return { lang, command: `node ${q}`, label: 'Node.js', filePath }
-  }
-  if (lang === 'typescript') {
-    // Node 22+ can strip types; keep a clear fallback message in the shell if it fails.
     return {
       lang,
-      command: `node --experimental-strip-types ${q}`,
+      command: `Write-Host '→ Node.js' -ForegroundColor Cyan; node ${q}`,
+      label: 'Node.js',
+      filePath
+    }
+  }
+  if (lang === 'typescript') {
+    // Prefer Node's type stripper; fall back to a clear install hint.
+    return {
+      lang,
+      command: [
+        `Write-Host '→ TypeScript (Node)' -ForegroundColor Cyan`,
+        `node --experimental-strip-types ${q}`,
+        `if ($LASTEXITCODE -ne 0) { Write-Host 'TypeScript run failed. Need Node 22+ (node --experimental-strip-types) or install tsx: npm i -g tsx' -ForegroundColor Yellow }`
+      ].join('; '),
       label: 'TypeScript (Node)',
       filePath
     }
   }
   if (lang === 'python') {
-    // Try Windows py launcher first, then python.
     return {
       lang,
-      command: `py -3 ${q}; if ($LASTEXITCODE -ne 0) { python ${q} }`,
+      command: [
+        `Write-Host '→ Python' -ForegroundColor Cyan;`,
+        `if (Get-Command py -ErrorAction SilentlyContinue) { py -3 ${q} }`,
+        `elseif (Get-Command python -ErrorAction SilentlyContinue) { python ${q} }`,
+        `elseif (Get-Command python3 -ErrorAction SilentlyContinue) { python3 ${q} }`,
+        `else { Write-Host 'Python not found on PATH. Install Python 3 and ensure py/python works in a terminal.' -ForegroundColor Yellow }`
+      ].join(' '),
       label: 'Python',
+      filePath
+    }
+  }
+  if (lang === 'java') {
+    const dir = quotePs(parentDir(filePath))
+    const cls = fileStem(filePath)
+    return {
+      lang,
+      command: [
+        `Write-Host '→ Java (javac + java)' -ForegroundColor Cyan`,
+        `$javac = Get-Command javac -ErrorAction SilentlyContinue`,
+        `$java = Get-Command java -ErrorAction SilentlyContinue`,
+        `if (-not $javac -or -not $java) { Write-Host 'JDK not found. Install a JDK and ensure javac/java are on PATH.' -ForegroundColor Yellow; exit 1 }`,
+        `javac ${q}`,
+        `if ($LASTEXITCODE -ne 0) { Write-Host 'javac failed.' -ForegroundColor Yellow; exit $LASTEXITCODE }`,
+        `java -cp ${dir} ${cls}`
+      ].join('; '),
+      label: 'Java',
       filePath
     }
   }
@@ -79,12 +140,13 @@ export function buildRunCommand(filePath: string, lang: RunLang): RunPlan | null
 export function scratchNameFor(lang: RunLang): string {
   if (lang === 'python') return 'hello.py'
   if (lang === 'typescript') return 'hello.ts'
+  if (lang === 'java') return 'Hello.java'
   return 'hello.js'
 }
 
 /** Normalize markdown / prose that embeds a single statement into runnable source. */
 export function extractRunnableSnippet(content: string): string {
-  const fenced = content.match(/```(?:python|py|javascript|js|ts|typescript)?\s*([\s\S]*?)```/i)
+  const fenced = content.match(/```(?:python|py|javascript|js|ts|typescript|java)?\s*([\s\S]*?)```/i)
   if (fenced?.[1]) return fenced[1].trim() + '\n'
   return content.trim() + '\n'
 }
@@ -98,10 +160,13 @@ export function toScratchSource(lang: RunLang, content: string): string {
   if (lang === 'javascript' || lang === 'typescript') {
     return snippet.replace(/^\s*print\s*\(/gm, 'console.log(')
   }
+  if (lang === 'java' && !/class\s+\w+/.test(snippet)) {
+    return `public class Hello {\n    public static void main(String[] args) {\n        System.out.println(${JSON.stringify(snippet.trim())});\n    }\n}\n`
+  }
   return snippet
 }
 
-/** Parse a py/js choice from a prompt answer. */
+/** Parse a py/js/java choice from a prompt answer. */
 export function parseScratchChoice(answer: string | null, fallback: RunLang | null): RunLang | null {
   const raw = (answer ?? '').trim().toLowerCase()
   if (!raw) return fallback
@@ -118,5 +183,6 @@ export function parseScratchChoice(answer: string | null, fallback: RunLang | nu
   if (raw === 'ts' || raw === 'typescript' || raw === 'hello.ts' || raw.endsWith('.ts')) {
     return 'typescript'
   }
+  if (raw === 'java' || raw === 'hello.java' || raw.endsWith('.java')) return 'java'
   return fallback
 }

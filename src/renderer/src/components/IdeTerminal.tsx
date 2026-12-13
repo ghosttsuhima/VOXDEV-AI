@@ -10,6 +10,8 @@ interface IdeTerminalProps {
   active: boolean
   /** When set, write this command + Enter once the PTY is ready (or immediately if already ready). */
   runCommand?: string | null
+  /** Changes on every Run click so the same command can be re-delivered. */
+  runId?: number | null
   onRunCommandConsumed?: () => void
   onReady?: (sessionId: string) => void
   onExit?: () => void
@@ -20,6 +22,7 @@ export const IdeTerminal: React.FC<IdeTerminalProps> = ({
   cwd,
   active,
   runCommand,
+  runId = null,
   onRunCommandConsumed,
   onReady,
   onExit
@@ -28,6 +31,34 @@ export const IdeTerminal: React.FC<IdeTerminalProps> = ({
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const ptyIdRef = useRef<string | null>(null)
+  const pendingRunRef = useRef<string | null>(null)
+  const onRunConsumedRef = useRef(onRunCommandConsumed)
+  const onReadyRef = useRef(onReady)
+  const onExitRef = useRef(onExit)
+  onRunConsumedRef.current = onRunCommandConsumed
+  onReadyRef.current = onReady
+  onExitRef.current = onExit
+
+  const flushPendingRun = (): boolean => {
+    const command = pendingRunRef.current
+    const id = ptyIdRef.current
+    const api = window.electronAPI
+    if (!command || !id || !api?.terminalWrite) return false
+    pendingRunRef.current = null
+    // Break any hung PowerShell `>>` prompt, then submit the Run line.
+    api.terminalWrite({ id, data: '\u0003' })
+    window.setTimeout(() => {
+      api.terminalWrite?.({ id, data: `${command}\r` })
+      try {
+        const w = window as Window & { __voxdevLastRun?: { command: string; at: number } }
+        w.__voxdevLastRun = { command, at: Date.now() }
+      } catch {
+        /* ignore */
+      }
+      onRunConsumedRef.current?.()
+    }, 120)
+    return true
+  }
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -65,33 +96,48 @@ export const IdeTerminal: React.FC<IdeTerminalProps> = ({
       }
 
       const dims = fit.proposeDimensions()
-      const created = await api.terminalCreate({
-        cwd,
-        cols: dims?.cols ?? 80,
-        rows: dims?.rows ?? 24
-      })
-      if (disposed) {
-        api.terminalKill?.({ id: created.id })
-        return
+      try {
+        const created = await api.terminalCreate({
+          cwd,
+          cols: dims?.cols ?? 80,
+          rows: dims?.rows ?? 24
+        })
+        if (disposed) {
+          api.terminalKill?.({ id: created.id })
+          return
+        }
+
+        ptyIdRef.current = created.id
+        onReadyRef.current?.(created.id)
+        // Deliver any Run that arrived while the PTY was still starting.
+        flushPendingRun()
+
+        unsubData = api.onTerminalData((payload) => {
+          if (payload.id !== created.id) return
+          term.write(payload.data)
+          try {
+            const w = window as Window & { __voxdevTermOut?: string }
+            w.__voxdevTermOut = `${w.__voxdevTermOut || ''}${payload.data}`.slice(-8000)
+          } catch {
+            /* ignore */
+          }
+        })
+        unsubExit = api.onTerminalExit((payload) => {
+          if (payload.id !== created.id) return
+          term.writeln(`\r\n[Process exited with code ${payload.exitCode}]`)
+          ptyIdRef.current = null
+          onExitRef.current?.()
+        })
+
+        term.onData((data) => {
+          const id = ptyIdRef.current
+          if (id) api.terminalWrite?.({ id, data })
+        })
+      } catch (error) {
+        term.writeln(
+          `\r\n[VOXDEV] Terminal failed to start: ${error instanceof Error ? error.message : String(error)}`
+        )
       }
-
-      ptyIdRef.current = created.id
-      onReady?.(created.id)
-
-      unsubData = api.onTerminalData((payload) => {
-        if (payload.id === created.id) term.write(payload.data)
-      })
-      unsubExit = api.onTerminalExit((payload) => {
-        if (payload.id !== created.id) return
-        term.writeln(`\r\n[Process exited with code ${payload.exitCode}]`)
-        ptyIdRef.current = null
-        onExit?.()
-      })
-
-      term.onData((data) => {
-        const id = ptyIdRef.current
-        if (id) api.terminalWrite?.({ id, data })
-      })
     }
 
     void start()
@@ -146,25 +192,22 @@ export const IdeTerminal: React.FC<IdeTerminalProps> = ({
     })
   }, [active])
 
+  // Keep a stable pending command; do not depend on unstable callback identities.
   useEffect(() => {
-    if (!runCommand) return undefined
-    const id = ptyIdRef.current
-    const api = window.electronAPI
-    if (!id || !api?.terminalWrite) {
-      // PTY not ready yet — retry shortly.
-      const timer = window.setTimeout(() => {
-        const retryId = ptyIdRef.current
-        if (retryId && runCommand) {
-          api?.terminalWrite?.({ id: retryId, data: `${runCommand}\r` })
-          onRunCommandConsumed?.()
-        }
-      }, 400)
-      return () => window.clearTimeout(timer)
-    }
-    api.terminalWrite({ id, data: `${runCommand}\r` })
-    onRunCommandConsumed?.()
-    return undefined
-  }, [runCommand, onRunCommandConsumed])
+    if (!runCommand || runId == null) return
+    pendingRunRef.current = runCommand
+    if (flushPendingRun()) return
+    // Poll briefly in case the PTY is still starting (panel just opened).
+    let tries = 0
+    const timer = window.setInterval(() => {
+      tries += 1
+      if (flushPendingRun() || tries >= 50) {
+        window.clearInterval(timer)
+      }
+    }, 100)
+    return () => window.clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runCommand, runId])
 
   return <div className="iwp-xterm-host" ref={containerRef} data-session={sessionKey} />
 }
