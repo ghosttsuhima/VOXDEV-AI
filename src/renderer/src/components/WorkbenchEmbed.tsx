@@ -220,8 +220,8 @@ const CHROME_BOOT_JS = `
   window.addEventListener('resize', fill);
   }
 
-  // Warm open helper — Explorer switches reuse editor tabs; no workbench reload.
-  window.__voxdevOpenFile = async (full, base) => {
+  // Warm open helper — serialized so New File opens do not race.
+  const openOne = async (full, base) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const fire = (opts) => document.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true, composed: true }, opts)));
     const labelOf = (el) => (el.getAttribute('aria-label') || el.textContent || '').replace(/\\\\/g, '/').trim();
@@ -258,14 +258,19 @@ const CHROME_BOOT_JS = `
 
     window.__voxdevFillPaused = true;
     try {
-      const rows = Array.from(document.querySelectorAll('.monaco-list-row'));
-      const match = rows.find((r) => matchesBase(labelOf(r)) || labelOf(r).includes(full));
+      // Retry — newly created files may appear in the guest explorer a moment later.
+      let match = null;
+      for (let attempt = 0; attempt < 12 && !match; attempt++) {
+        const rows = Array.from(document.querySelectorAll('.monaco-list-row'));
+        match = rows.find((r) => matchesBase(labelOf(r)) || labelOf(r).includes(full)) || null;
+        if (!match) await sleep(100);
+      }
       if (match) {
         match.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window, buttons: 1 }));
         match.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window, buttons: 1 }));
         match.click();
         match.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
-        await waitActive(700);
+        await waitActive(900);
         if (activeTabHas()) return snap();
       }
 
@@ -281,12 +286,12 @@ const CHROME_BOOT_JS = `
         setter?.call(input, base);
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.focus();
-        await sleep(120);
+        await sleep(160);
         const picks = Array.from(document.querySelectorAll('.quick-input-list .monaco-list-row, .quick-input-widget .monaco-list-row'));
         const pick = picks.find((row) => matchesBase(labelOf(row)));
         if (pick) pick.click();
         else fire({ key: 'Enter', code: 'Enter', keyCode: 13, which: 13 });
-        await waitActive(800);
+        await waitActive(1000);
         fire({ key: 'Escape', code: 'Escape', keyCode: 27, which: 27 });
       }
     } finally {
@@ -294,6 +299,12 @@ const CHROME_BOOT_JS = `
       try { window.__voxdevFill?.(); } catch (_) {}
     }
     return snap();
+  };
+  window.__voxdevOpenChain = window.__voxdevOpenChain || Promise.resolve();
+  window.__voxdevOpenFile = (full, base) => {
+    const run = window.__voxdevOpenChain.then(() => openOne(full, base));
+    window.__voxdevOpenChain = run.catch(() => undefined);
+    return run;
   };
 })();
 `
@@ -318,6 +329,7 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
   const startIdRef = useRef(0)
   const readyRef = useRef(false)
   const lastOpenedRef = useRef<string | null>(null)
+  const openQueueRef = useRef<Promise<unknown>>(Promise.resolve())
   const openFilePathRef = useRef<string | null | undefined>(openFilePath)
   const openSeqRef = useRef(openSeq)
   const onReadyRef = useRef(onReady)
@@ -326,6 +338,15 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
   openSeqRef.current = openSeq
   onReadyRef.current = onReady
   onFailedRef.current = onFailed
+
+  const enqueueOpen = (webview: WebviewElement, filePath: string): void => {
+    openQueueRef.current = openQueueRef.current
+      .catch(() => undefined)
+      .then(() => webview.executeJavaScript(openFileScript(filePath), true))
+      .catch(() => {
+        lastOpenedRef.current = null
+      })
+  }
 
   const startEngine = async (path: string): Promise<void> => {
     const startId = ++startIdRef.current
@@ -443,11 +464,7 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
       const pendingKey = pendingOpen ? `${openSeqRef.current}:${pendingOpen}` : null
       if (pendingOpen && pendingKey && lastOpenedRef.current !== pendingKey) {
         lastOpenedRef.current = pendingKey
-        try {
-          void webview.executeJavaScript(openFileScript(pendingOpen), true).catch(() => undefined)
-        } catch {
-          lastOpenedRef.current = null
-        }
+        enqueueOpen(webview, pendingOpen)
       }
       window.setTimeout(() => {
         try {
@@ -491,6 +508,7 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
   }, [url])
 
   // VOXDEV Explorer → open file in warm engine (openSeq forces same-path reopen).
+  // Serialize opens so New File → open does not race with the previous switch.
   useEffect(() => {
     if (!openFilePath) return
     const key = `${openSeq}:${openFilePath}`
@@ -499,13 +517,7 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
     if (!webview || !readyRef.current) return
     if (typeof webview.executeJavaScript !== 'function') return
     lastOpenedRef.current = key
-    try {
-      void webview.executeJavaScript(openFileScript(openFilePath), true).catch(() => {
-        lastOpenedRef.current = null
-      })
-    } catch {
-      lastOpenedRef.current = null
-    }
+    enqueueOpen(webview, openFilePath)
   }, [openFilePath, openSeq])
 
   if (!visible) return null

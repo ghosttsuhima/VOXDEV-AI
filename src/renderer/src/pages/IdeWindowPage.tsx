@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import './IdeWindowPage.css'
 import { IdeMenuBar, type IdeUiToggles } from '../components/IdeMenuBar'
 import { IdeTerminal } from '../components/IdeTerminal'
 import { WorkbenchEmbed } from '../components/WorkbenchEmbed'
-import { languageFromPath } from '../../../shared/language'
+import { languageFromPath, starterContentFor } from '../../../shared/language'
 import {
   buildRunCommand,
   detectLangFromContent,
@@ -72,6 +72,27 @@ function LayoutIcon({
 }
 
 const MODELS = ['Auto', 'Composer 2.5', 'Sonnet 4.5']
+
+function joinPath(root: string, name: string): string {
+  const left = root.replace(/[/\\]+$/, '')
+  const right = name.replace(/^[/\\]+/, '').replace(/\\/g, '/')
+  const sep = left.includes('/') && !left.includes('\\') ? '/' : '\\'
+  return `${left}${sep}${right.split('/').join(sep)}`
+}
+
+function parentDirOf(filePath: string): string {
+  const normalized = filePath.replace(/[/\\]+$/, '')
+  const idx = Math.max(normalized.lastIndexOf('\\'), normalized.lastIndexOf('/'))
+  return idx >= 0 ? normalized.slice(0, idx) : normalized
+}
+
+function isSafeEntryName(name: string): boolean {
+  const trimmed = name.trim()
+  if (!trimmed || trimmed === '.' || trimmed === '..') return false
+  if (/[<>:"|?*\u0000-\u001f]/.test(trimmed)) return false
+  if (trimmed.includes('/') || trimmed.includes('\\')) return false
+  return true
+}
 
 function ExplorerNode({
   entry,
@@ -161,6 +182,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [workbenchError, setWorkbenchError] = useState<string | null>(null)
   const [workbenchKey, setWorkbenchKey] = useState(0)
   const [engineOpenSeq, setEngineOpenSeq] = useState(0)
+  const [explorerFocusPath, setExplorerFocusPath] = useState<string | null>(null)
+  const [createMode, setCreateMode] = useState<'file' | 'folder' | null>(null)
+  const [createDraft, setCreateDraft] = useState('')
+  const createBusyRef = useRef(false)
   const [toggles, setToggles] = useState<IdeUiToggles>({
     autoSave: false,
     wordWrap: false,
@@ -257,6 +282,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   }, [folderOpen, workspaceReady, refreshRoot])
 
   const toggleDir = async (dirPath: string): Promise<void> => {
+    setExplorerFocusPath(dirPath)
     setExpanded((current) => {
       const next = new Set(current)
       if (next.has(dirPath)) next.delete(dirPath)
@@ -273,6 +299,67 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     }
   }
 
+  const createTargetDir = useCallback((): string => {
+    if (explorerFocusPath && expanded.has(explorerFocusPath)) return explorerFocusPath
+    if (explorerFocusPath) {
+      // Focused a folder that may be collapsed, or a file path under the tree.
+      const focusedIsDir =
+        rootEntries.some((e) => e.path === explorerFocusPath && e.isDirectory) ||
+        Object.values(childrenByPath).some((list) =>
+          list.some((e) => e.path === explorerFocusPath && e.isDirectory)
+        )
+      if (focusedIsDir) return explorerFocusPath
+      return parentDirOf(explorerFocusPath)
+    }
+    if (activeFile?.path) return parentDirOf(activeFile.path)
+    return workspacePath
+  }, [explorerFocusPath, expanded, rootEntries, childrenByPath, activeFile?.path, workspacePath])
+
+  const refreshExplorer = useCallback(async (): Promise<void> => {
+    setChildrenByPath({})
+    await refreshRoot()
+    // Re-list currently expanded folders so the tree stays populated.
+    const listDir = window.electronAPI?.listDir
+    if (!listDir) return
+    const dirs = Array.from(expanded)
+    if (dirs.length === 0) return
+    const next: Record<string, DirEntry[]> = {}
+    await Promise.all(
+      dirs.map(async (dir) => {
+        try {
+          next[dir] = await listDir(dir)
+        } catch {
+          /* skip */
+        }
+      })
+    )
+    setChildrenByPath(next)
+  }, [refreshRoot, expanded])
+
+  const collapseExplorer = useCallback((): void => {
+    setExpanded(new Set())
+  }, [])
+
+  const beginExplorerCreate = useCallback(
+    (mode: 'file' | 'folder'): void => {
+      if (!workspacePath) {
+        showToast('Open a folder first.')
+        return
+      }
+      setSideView('explorer')
+      setToggles((current) => ({ ...current, primarySidebar: true }))
+      setCreateMode(mode)
+      setCreateDraft(mode === 'file' ? 'untitled.js' : 'New Folder')
+      setPaletteOpen(false)
+    },
+    [workspacePath]
+  )
+
+  const cancelExplorerCreate = useCallback((): void => {
+    setCreateMode(null)
+    setCreateDraft('')
+  }, [])
+
   const openFileInEditor = (file: OpenFile): void => {
     setOpenIds((ids) => (ids.includes(file.id) ? ids : [...ids, file.id]))
     setActiveId(file.id)
@@ -281,6 +368,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   }
 
   const openDiskFile = useCallback(async (entry: DirEntry): Promise<void> => {
+    setExplorerFocusPath(entry.path)
     // Open the engine tab immediately — do not wait on disk I/O (keeps workbench warm/fast).
     const stub: OpenFile = {
       id: entry.path,
@@ -313,6 +401,81 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     }
   }, [])
 
+  const confirmExplorerCreate = useCallback(async (): Promise<void> => {
+    if (!createMode || !workspacePath || createBusyRef.current) return
+    const name = createDraft.trim()
+    if (!isSafeEntryName(name)) {
+      showToast('Enter a valid file or folder name.')
+      return
+    }
+    const parent = createTargetDir() || workspacePath
+    const targetPath = joinPath(parent, name)
+    const api = window.electronAPI
+    if (!api) {
+      showToast('Creating files requires the Electron app.')
+      return
+    }
+
+    createBusyRef.current = true
+    try {
+      if (createMode === 'folder') {
+        if (!api.mkdir) {
+          showToast('Creating folders requires the Electron app.')
+          return
+        }
+        if (api.pathExists && (await api.pathExists(targetPath))) {
+          showToast(`Already exists: ${name}`)
+          return
+        }
+        await api.mkdir({ path: targetPath })
+        setExpanded((current) => new Set(current).add(parent))
+        setExplorerFocusPath(targetPath)
+        setCreateMode(null)
+        setCreateDraft('')
+        await refreshExplorer()
+        showToast(`Created folder ${name}`)
+        return
+      }
+
+      // New File — language comes from the extension (.js .ts .py .java .xml .pom …).
+      const content = starterContentFor(name)
+      let createdNew = true
+      if (api.createFile) {
+        const result = await api.createFile({ path: targetPath, content })
+        createdNew = !!result.created
+      } else if (api.writeFile) {
+        if (api.pathExists && (await api.pathExists(targetPath))) {
+          createdNew = false
+        } else {
+          await api.writeFile({ path: targetPath, content })
+        }
+      } else {
+        showToast('Creating files requires the Electron app.')
+        return
+      }
+
+      setExpanded((current) => new Set(current).add(parent))
+      setCreateMode(null)
+      setCreateDraft('')
+      await refreshExplorer()
+      // Give the Full engine file watcher a moment before the first open attempt.
+      await new Promise((resolve) => window.setTimeout(resolve, createdNew ? 350 : 0))
+      await openDiskFile({
+        name,
+        path: targetPath,
+        isDirectory: false
+      })
+      // Retry opens — brand-new paths can miss the first Quick Open / explorer click.
+      window.setTimeout(() => setEngineOpenSeq((seq) => seq + 1), 500)
+      window.setTimeout(() => setEngineOpenSeq((seq) => seq + 1), 1100)
+      showToast(createdNew ? `Created ${name}` : `Opened ${name}`)
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Failed to create')
+    } finally {
+      createBusyRef.current = false
+    }
+  }, [createMode, createDraft, workspacePath, createTargetDir, refreshExplorer, openDiskFile])
+
   // Prefetch a buffer so Run (F5) has an active file; editing happens in the full engine.
   useEffect(() => {
     if (!workspaceReady || !explorerLoaded || autoOpened) return
@@ -344,6 +507,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   }, [workspaceReady, explorerLoaded, autoOpened, openIds.length, rootEntries, openDiskFile])
 
   const createFile = useCallback((): void => {
+    if (workspacePath && folderOpen) {
+      beginExplorerCreate('file')
+      return
+    }
     const fileId = `untitled-${Date.now()}`
     setFiles((current) => {
       const next = current.filter((file) => file.name.startsWith('Untitled')).length + 1
@@ -361,7 +528,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     setSideView('explorer')
     setToggles((current) => ({ ...current, primarySidebar: true }))
     setPaletteOpen(false)
-  }, [])
+  }, [workspacePath, folderOpen, beginExplorerCreate])
 
   const toggleTerminal = useCallback((): void => {
     setToggles((current) => {
@@ -956,15 +1123,99 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
             </div>
             {sideView === 'explorer' && (
               <>
-                <div className="iwp-explorer__folder-title" title={workspacePath}>
-                  {folderOpen ? displayName : 'No folder'}
+                <div className="iwp-explorer__folder-bar">
+                  <div className="iwp-explorer__folder-title" title={workspacePath}>
+                    {folderOpen ? displayName : 'No folder'}
+                  </div>
+                  {folderOpen && (
+                    <div className="iwp-explorer__actions" role="toolbar" aria-label="Explorer actions">
+                      <button
+                        type="button"
+                        className="iwp-explorer__action"
+                        title="New File"
+                        aria-label="New File"
+                        onClick={() => beginExplorerCreate('file')}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                          <path d="M9.5 1H4.5A1.5 1.5 0 0 0 3 2.5v11A1.5 1.5 0 0 0 4.5 15h7a1.5 1.5 0 0 0 1.5-1.5V5.5L9.5 1zM9 2v3.5H12.5L9 2zM4.5 14a.5.5 0 0 1-.5-.5v-11a.5.5 0 0 1 .5-.5H8v4h4v7.5a.5.5 0 0 1-.5.5h-7z" />
+                          <path d="M8.25 8v2.25H6v1.5h2.25V14h1.5v-2.25H12v-1.5H9.75V8h-1.5z" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        className="iwp-explorer__action"
+                        title="New Folder"
+                        aria-label="New Folder"
+                        onClick={() => beginExplorerCreate('folder')}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                          <path d="M1.5 2A1.5 1.5 0 0 0 0 3.5v9A1.5 1.5 0 0 0 1.5 14h13a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 14.5 4H8.207L6.854 2.646A.5.5 0 0 0 6.5 2.5H1.5zm0 1h4.793l1.353 1.354A.5.5 0 0 0 8 4.5h6.5a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5h-13a.5.5 0 0 1-.5-.5v-9a.5.5 0 0 1 .5-.5z" />
+                          <path d="M8.25 6.5v2.25H6v1.5h2.25V12.5h1.5V10.25H12v-1.5H9.75V6.5h-1.5z" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        className="iwp-explorer__action"
+                        title="Refresh Explorer"
+                        aria-label="Refresh Explorer"
+                        onClick={() => {
+                          void refreshExplorer()
+                        }}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                          <path d="M13.5 8a5.5 5.5 0 1 1-1.52-3.78l.7-.7A6.5 6.5 0 1 0 14.5 8h-1z" />
+                          <path d="M14 1.5v4h-4l1.65-1.65A5.48 5.48 0 0 0 8 2.5 5.5 5.5 0 0 0 2.5 8H1.5A6.5 6.5 0 0 1 13.05 3.05L14 1.5z" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        className="iwp-explorer__action"
+                        title="Collapse Folders in Explorer"
+                        aria-label="Collapse Folders in Explorer"
+                        onClick={collapseExplorer}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                          <path d="M2 3.5h12v1H2v-1zm2 4h8v1H4v-1zm-2 4h12v1H2v-1z" />
+                        </svg>
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <div className="iwp-explorer__tree">
+                  {folderOpen && createMode && (
+                    <div className="iwp-explorer__create">
+                      <input
+                        className="iwp-explorer__create-input"
+                        autoFocus
+                        value={createDraft}
+                        aria-label={createMode === 'file' ? 'New file name' : 'New folder name'}
+                        placeholder={
+                          createMode === 'file'
+                            ? 'name.js / .ts / .py / .java / .xml / .pom…'
+                            : 'Folder name'
+                        }
+                        onChange={(event) => setCreateDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            void confirmExplorerCreate()
+                          } else if (event.key === 'Escape') {
+                            event.preventDefault()
+                            cancelExplorerCreate()
+                          }
+                        }}
+                        onBlur={() => {
+                          if (createDraft.trim()) void confirmExplorerCreate()
+                          else cancelExplorerCreate()
+                        }}
+                      />
+                    </div>
+                  )}
                   {folderOpen && explorerError && <div className="iwp-section-row">{explorerError}</div>}
                   {folderOpen &&
                     !explorerError &&
-                    (rootEntries.length === 0 ? (
-                      <div className="iwp-section-row">Folder is empty. Use File → New Text File.</div>
+                    (rootEntries.length === 0 && !createMode ? (
+                      <div className="iwp-section-row">Folder is empty. Use New File.</div>
                     ) : (
                       rootEntries.map((entry) => (
                         <ExplorerNode

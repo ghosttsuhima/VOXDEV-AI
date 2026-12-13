@@ -207,12 +207,68 @@
     letter-spacing: 0.06em;
     color: #8a8a8a;
   }
+
+  .iwp-explorer__folder-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 4px 2px 6px;
+    min-height: 28px;
+  }
   
   .iwp-explorer__folder-title {
-    padding: 5px 10px;
+    flex: 1;
+    min-width: 0;
+    padding: 4px 4px;
     font-size: 11.5px;
     font-weight: 600;
     color: #d4d4d4;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .iwp-explorer__actions {
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    flex-shrink: 0;
+  }
+
+  .iwp-explorer__action {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: #c5c5c5;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .iwp-explorer__action:hover {
+    background: #2a2a2a;
+    color: #ffffff;
+  }
+
+  .iwp-explorer__create {
+    padding: 2px 4px 6px;
+  }
+
+  .iwp-explorer__create-input {
+    width: 100%;
+    box-sizing: border-box;
+    background: #1e1e1e;
+    border: 1px solid #0078d4;
+    color: #eeeeee;
+    border-radius: 3px;
+    padding: 4px 6px;
+    font: inherit;
+    font-size: 12px;
+    outline: none;
   }
   
   .iwp-explorer__tree {

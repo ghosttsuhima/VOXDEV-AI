@@ -64,6 +64,32 @@ export function registerFsIpc(): void {
     }
   })
 
+  ipcMain.handle(
+    'fs:mkdir',
+    async (_event, payload: { path: string }): Promise<{ success: boolean }> => {
+      await fs.mkdir(payload.path, { recursive: true })
+      return { success: true }
+    }
+  )
+
+  ipcMain.handle(
+    'fs:create-file',
+    async (
+      _event,
+      payload: { path: string; content?: string }
+    ): Promise<{ success: boolean; created: boolean }> => {
+      try {
+        await fs.access(payload.path)
+        return { success: false, created: false }
+      } catch {
+        /* missing — create */
+      }
+      await fs.mkdir(dirname(payload.path), { recursive: true })
+      await fs.writeFile(payload.path, payload.content ?? '', { encoding: 'utf8', flag: 'wx' })
+      return { success: true, created: true }
+    }
+  )
+
   /**
    * Ensure a workspace folder exists for the IDE.
    * Creates the requested path when missing (under C:\Projects / home Projects),

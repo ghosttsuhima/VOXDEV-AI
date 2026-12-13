@@ -43,6 +43,11 @@ export interface ElectronAPI {
   listDir?: (dirPath: string) => Promise<DirEntry[]>
   readFile?: (filePath: string) => Promise<string>
   writeFile?: (payload: { path: string; content: string }) => Promise<{ success: boolean }>
+  createFile?: (payload: {
+    path: string
+    content?: string
+  }) => Promise<{ success: boolean; created: boolean }>
+  mkdir?: (payload: { path: string }) => Promise<{ success: boolean }>
   pathExists?: (targetPath: string) => Promise<boolean>
   ensureWorkspace?: (payload: {
     folderName?: string

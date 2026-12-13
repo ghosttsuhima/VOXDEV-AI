@@ -44,6 +44,13 @@ const authAPI = {
   readFile: (filePath: string): Promise<string> => ipcRenderer.invoke('fs:read-file', filePath),
   writeFile: (payload: { path: string; content: string }): Promise<{ success: boolean }> =>
     ipcRenderer.invoke('fs:write-file', payload),
+  createFile: (payload: {
+    path: string
+    content?: string
+  }): Promise<{ success: boolean; created: boolean }> =>
+    ipcRenderer.invoke('fs:create-file', payload),
+  mkdir: (payload: { path: string }): Promise<{ success: boolean }> =>
+    ipcRenderer.invoke('fs:mkdir', payload),
   pathExists: (targetPath: string): Promise<boolean> => ipcRenderer.invoke('fs:path-exists', targetPath),
   ensureWorkspace: (payload: {
     folderName?: string
