@@ -146,17 +146,18 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [explorerError, setExplorerError] = useState<string | null>(null)
   const [workspaceReady, setWorkspaceReady] = useState(false)
+  const [explorerLoaded, setExplorerLoaded] = useState(false)
   const canUseWorkbenchEngine = Boolean(window.electronAPI?.workbenchStart)
-  const [editorEngine, setEditorEngine] = useState<'workbench' | 'monaco'>(
-    canUseWorkbenchEngine ? 'workbench' : 'monaco'
-  )
+  // Monaco is the default so the center pane is never a blank "VOXDEV Editor" shell.
+  // Full portable engine is opt-in once it has proven it can load.
+  const [editorEngine, setEditorEngine] = useState<'workbench' | 'monaco'>('monaco')
+  const [autoOpened, setAutoOpened] = useState(false)
   const [toggles, setToggles] = useState<IdeUiToggles>({
     autoSave: false,
     wordWrap: false,
     primarySidebar: true,
     secondarySidebar: true,
-    // Workbench engine brings its own terminal; keep VOXDEV panel off by default in that mode.
-    bottomPanel: !canUseWorkbenchEngine,
+    bottomPanel: true,
     statusBar: true
   })
 
@@ -219,6 +220,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
           ? 'No folder path provided.'
           : 'File explorer needs the Electron app.'
       )
+      setExplorerLoaded(true)
       return
     }
     try {
@@ -233,9 +235,11 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       const entries = await window.electronAPI.listDir(workspacePath)
       setRootEntries(entries)
       setExplorerError(null)
+      setExplorerLoaded(true)
     } catch (error) {
       setRootEntries([])
       setExplorerError(error instanceof Error ? error.message : 'Failed to list folder')
+      setExplorerLoaded(true)
     }
   }, [workspacePath])
 
@@ -265,12 +269,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     setActiveId(file.id)
   }
 
-  const openDiskFile = async (entry: DirEntry): Promise<void> => {
-    const existing = files.find((file) => file.path === entry.path)
-    if (existing) {
-      openFileInEditor(existing)
-      return
-    }
+  const openDiskFile = useCallback(async (entry: DirEntry): Promise<void> => {
     if (!window.electronAPI?.readFile) {
       showToast('Reading files requires the Electron app.')
       return
@@ -285,12 +284,51 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         dirty: false,
         language: languageFromPath(entry.path)
       }
-      setFiles((current) => [...current.filter((item) => item.id !== file.id), file])
-      openFileInEditor(file)
+      setFiles((current) => {
+        if (current.some((item) => item.path === file.path)) {
+          return current.map((item) => (item.path === file.path ? { ...file } : item))
+        }
+        return [...current, file]
+      })
+      setOpenIds((ids) => (ids.includes(file.id) ? ids : [...ids, file.id]))
+      setActiveId(file.id)
+      setEditorEngine('monaco')
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Failed to open file')
     }
-  }
+  }, [])
+
+  // Always land on an editable Monaco buffer — never leave the center blank.
+  useEffect(() => {
+    if (!workspaceReady || !explorerLoaded || autoOpened) return
+    if (openIds.length > 0) {
+      setAutoOpened(true)
+      return
+    }
+    const preferred =
+      rootEntries.find((e) => !e.isDirectory && /^readme(\.|$)/i.test(e.name)) ||
+      rootEntries.find((e) => !e.isDirectory && /\.(md|txt|js|ts|tsx|jsx|json)$/i.test(e.name)) ||
+      rootEntries.find((e) => !e.isDirectory)
+    if (preferred) {
+      setAutoOpened(true)
+      void openDiskFile(preferred)
+      return
+    }
+    // Empty folder: open Untitled so Monaco is visible immediately.
+    setAutoOpened(true)
+    const fileId = `untitled-${Date.now()}`
+    const file: OpenFile = {
+      id: fileId,
+      name: 'Untitled-1',
+      content: '// Start coding in VOXDEV\n',
+      dirty: true,
+      language: 'javascript'
+    }
+    setFiles([file])
+    setOpenIds([fileId])
+    setActiveId(fileId)
+    setEditorEngine('monaco')
+  }, [workspaceReady, explorerLoaded, autoOpened, openIds.length, rootEntries, openDiskFile])
 
   const createFile = useCallback((): void => {
     const fileId = `untitled-${Date.now()}`
@@ -932,14 +970,14 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         <section className="iwp-center">
           <div className="iwp-editor-column">
             <div className="iwp-engine-bar">
-              <span>{editorEngine === 'workbench' ? 'VOXDEV Editor' : 'VOXDEV Lightweight Editor'}</span>
+              <span>VOXDEV Editor</span>
               {canUseWorkbenchEngine && (
                 <button
                   type="button"
                   title={
                     editorEngine === 'workbench'
-                      ? 'Use lightweight Monaco editor'
-                      : 'Use full VOXDEV editor engine'
+                      ? 'Back to Monaco editor'
+                      : 'Try portable full editor engine'
                   }
                   onClick={() => {
                     if (editorEngine === 'workbench') {
@@ -947,25 +985,38 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                       setToggles((current) => ({ ...current, bottomPanel: true }))
                     } else {
                       setEditorEngine('workbench')
-                      setToggles((current) => ({ ...current, bottomPanel: false }))
                     }
                   }}
                 >
-                  {editorEngine === 'workbench' ? 'Lightweight editor' : 'Full editor engine'}
+                  {editorEngine === 'workbench' ? 'Monaco editor' : 'Full editor engine'}
                 </button>
               )}
             </div>
-            {editorEngine === 'workbench' && workspaceReady && workspacePath ? (
+            {/* Monaco stays mounted underneath so the center is never an empty shell. */}
+            <div
+              className="iwp-editor-stage"
+              style={{
+                flexDirection: editorSplit === 'down' ? 'column' : 'row',
+                display: editorEngine === 'monaco' ? 'flex' : 'none'
+              }}
+            >
+              {editorPane('Editor')}
+              {editorSplit !== 'single' && editorPane('Split editor')}
+            </div>
+            {editorEngine === 'workbench' && workspaceReady && workspacePath && (
               <div className="iwp-editor-stage iwp-editor-stage--workbench">
-                <WorkbenchEmbed folderPath={workspacePath} visible />
-              </div>
-            ) : (
-              <div
-                className="iwp-editor-stage"
-                style={{ flexDirection: editorSplit === 'down' ? 'column' : 'row' }}
-              >
-                {editorPane('Editor')}
-                {editorSplit !== 'single' && editorPane('Split editor')}
+                <WorkbenchEmbed
+                  folderPath={workspacePath}
+                  visible
+                  onReady={() => {
+                    /* keep workbench visible */
+                  }}
+                  onFailed={(message) => {
+                    setToast(message || 'Full editor engine failed — back on Monaco')
+                    setEditorEngine('monaco')
+                    setToggles((current) => ({ ...current, bottomPanel: true }))
+                  }}
+                />
               </div>
             )}
           </div>

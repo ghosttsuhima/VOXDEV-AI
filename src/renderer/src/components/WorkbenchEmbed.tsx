@@ -3,72 +3,91 @@ import React, { useEffect, useRef, useState } from 'react'
 interface WorkbenchEmbedProps {
   folderPath: string
   visible: boolean
+  onReady?: () => void
+  onFailed?: (message: string) => void
 }
 
 /**
- * Hosts the debranded portable workbench engine inside VOXDEV chrome.
- * Uses a full-bleed iframe (reliable sizing). Stock chrome is hidden via
- * seeded settings + light CSS injection is best-effort only.
+ * Optional portable full editor engine (iframe).
+ * Parent should keep Monaco as the default so the UI is never blank if this fails.
  */
-export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({ folderPath, visible }) => {
+export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
+  folderPath,
+  visible,
+  onReady,
+  onFailed
+}) => {
   const [status, setStatus] = useState('Starting VOXDEV editor engine…')
   const [error, setError] = useState<string | null>(null)
   const [url, setUrl] = useState<string | null>(null)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const startIdRef = useRef(0)
+  const readyRef = useRef(false)
 
   const startEngine = async (path: string): Promise<void> => {
     const startId = ++startIdRef.current
+    readyRef.current = false
     setError(null)
     setStatus('Starting VOXDEV editor engine…')
     setUrl(null)
 
     const api = window.electronAPI
     if (!api?.workbenchStart) {
-      setError('Editor engine needs the Electron app.')
+      const message = 'Editor engine needs the Electron app.'
+      setError(message)
+      setStatus('')
+      onFailed?.(message)
       return
     }
 
-    const result = await api.workbenchStart({ folderPath: path })
-    if (startId !== startIdRef.current) return
-    if ('error' in result) {
-      setError(result.error)
+    try {
+      const result = await api.workbenchStart({ folderPath: path })
+      if (startId !== startIdRef.current) return
+      if ('error' in result) {
+        setError(result.error)
+        setStatus('')
+        onFailed?.(result.error)
+        return
+      }
+      setUrl(result.url)
+      setStatus('Loading editor…')
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      setError(message)
       setStatus('')
-      return
+      onFailed?.(message)
     }
-    setUrl(result.url)
-    setStatus('Loading editor…')
   }
 
   useEffect(() => {
-    if (!folderPath) return
+    if (!folderPath || !visible) return
     void startEngine(folderPath)
+    const timeout = window.setTimeout(() => {
+      if (!readyRef.current) {
+        const message = 'Editor engine timed out — use Monaco editor.'
+        setError(message)
+        setStatus('')
+        onFailed?.(message)
+      }
+    }, 45000)
     return () => {
       startIdRef.current += 1
+      window.clearTimeout(timeout)
     }
-  }, [folderPath])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folderPath, visible])
 
   useEffect(() => {
     if (!url || !iframeRef.current) return
     const iframe = iframeRef.current
     const onLoad = (): void => {
+      readyRef.current = true
       setStatus('')
-      // Best-effort scrub if same-origin policies allow (often blocked; settings cover chrome).
-      try {
-        const doc = iframe.contentDocument
-        if (!doc) return
-        const style = doc.createElement('style')
-        style.textContent = `
-          .gettingStartedContainer, .welcomePage { display: none !important; }
-        `
-        doc.head?.appendChild(style)
-      } catch {
-        /* cross-origin — expected */
-      }
+      onReady?.()
     }
     iframe.addEventListener('load', onLoad)
     return () => iframe.removeEventListener('load', onLoad)
-  }, [url])
+  }, [url, onReady])
 
   if (!visible) return null
 
@@ -98,7 +117,7 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({ folderPath, visi
         <iframe
           ref={iframeRef}
           className="iwp-workbench-frame"
-          title="VOXDEV Editor"
+          title="VOXDEV Editor Engine"
           src={url}
           allow="clipboard-read; clipboard-write; fullscreen"
         />
