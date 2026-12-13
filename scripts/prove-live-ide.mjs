@@ -129,47 +129,118 @@ console.log('prove-live-ide:summary', {
   workbenchFrame: workbenchFrame.url
 })
 
-// Guest hooks hide chrome; then open README like VOXDEV Explorer would.
-await new Promise((r) => setTimeout(r, 5000))
+// Lock webview zoom to 1:1 and reload once so Monaco lays out at the real size.
+const parentZoom = connectCdp(idePage.webSocketDebuggerUrl)
+await parentZoom.ready
+await parentZoom.send('Runtime.enable')
+let zoomInfo = null
+for (let i = 0; i < 25; i++) {
+  const z = await parentZoom.send('Runtime.evaluate', {
+    awaitPromise: true,
+    returnByValue: true,
+    expression: `(async () => {
+      const wv = document.querySelector('webview');
+      if (!wv) return null;
+      const before = wv.getZoomFactor?.() ?? 1;
+      try { wv.setZoomFactor(1); wv.setZoomLevel(0); } catch (_) {}
+      const after = wv.getZoomFactor?.() ?? 1;
+      if (Math.abs(before - 1) > 0.05 && !wv.dataset.proveZoomReloaded) {
+        wv.dataset.proveZoomReloaded = '1';
+        const src = wv.src;
+        wv.src = src;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      return { before, zoom: after, w: Math.round(wv.getBoundingClientRect().width) };
+    })()`
+  })
+  zoomInfo = z?.result?.value
+  if (zoomInfo?.zoom === 1) break
+  await new Promise((r) => setTimeout(r, 400))
+}
+console.log('prove-live-ide:zoom', zoomInfo)
+parentZoom.ws.close()
 
-const frameCdp = connectCdp(workbenchFrame.webSocketDebuggerUrl)
+// Guest may have remounted after zoom reload.
+const workbenchFrame2 = await waitFor(
+  (list) =>
+    list.find(
+      (t) =>
+        (t.type === 'iframe' || t.type === 'page' || t.type === 'webview') &&
+        /127\.0\.0\.1(?::\d+)?\//i.test(t.url || '') &&
+        t.webSocketDebuggerUrl &&
+        !/localhost:5173/i.test(t.url || '') &&
+        !/devtools/i.test(t.url || '')
+    ),
+  'workbench guest after zoom'
+)
+
+const frameCdp = connectCdp(workbenchFrame2.webSocketDebuggerUrl)
 await frameCdp.ready
 await frameCdp.send('Runtime.enable')
+for (let i = 0; i < 40; i++) {
+  const ready = await frameCdp.send('Runtime.evaluate', {
+    returnByValue: true,
+    expression: `!!document.querySelector('.monaco-workbench') && document.querySelectorAll('.monaco-list-row').length > 0`
+  })
+  if (ready?.result?.value) break
+  await new Promise((r) => setTimeout(r, 400))
+}
 try {
-  await frameCdp.send(
+  const opened = await frameCdp.send(
     'Runtime.evaluate',
     {
       awaitPromise: true,
+      returnByValue: true,
       expression: `(async () => {
-        const sidebar = document.querySelector('.part.sidebar');
-        if (sidebar) {
-          sidebar.style.setProperty('display', 'block', 'important');
-          sidebar.style.setProperty('width', '1px', 'important');
-          sidebar.style.setProperty('opacity', '0', 'important');
-          sidebar.style.setProperty('visibility', 'visible', 'important');
-          sidebar.style.setProperty('pointer-events', 'auto', 'important');
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        window.__voxdevFillPaused = true;
+        try {
+          // Off-screen explorer activate — does not shrink the editor grid.
+          const sidebar = document.querySelector('.part.sidebar');
+          const sideView = Array.from(document.querySelectorAll('.split-view-view')).find((v) => v.querySelector(':scope > .part.sidebar'));
+          for (const el of [sideView, sidebar]) {
+            if (!(el instanceof HTMLElement)) continue;
+            el.style.setProperty('position', 'fixed', 'important');
+            el.style.setProperty('left', '-10000px', 'important');
+            el.style.setProperty('top', '0px', 'important');
+            el.style.setProperty('width', '320px', 'important');
+            el.style.setProperty('height', '100vh', 'important');
+            el.style.setProperty('display', 'block', 'important');
+            el.style.setProperty('opacity', '0', 'important');
+            el.style.setProperty('visibility', 'visible', 'important');
+            el.style.setProperty('pointer-events', 'auto', 'important');
+            el.style.setProperty('z-index', '99999', 'important');
+          }
+          await sleep(300);
+          const rows = Array.from(document.querySelectorAll('.monaco-list-row'));
+          const match = rows.find((r) => /index\\.js/i.test(r.getAttribute('aria-label') || r.textContent || ''));
+          if (match) {
+            match.scrollIntoView();
+            match.click();
+            match.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
+            match.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
+            match.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
+          }
+          await sleep(800);
+        } finally {
+          window.__voxdevFillPaused = false;
+          try { window.__voxdevFill?.(); } catch (_) {}
         }
-        await new Promise((r) => setTimeout(r, 200));
-        const rows = Array.from(document.querySelectorAll('.monaco-list-row'));
-        const readme = rows.find((r) => /README\\.md/i.test(r.getAttribute('aria-label') || r.textContent || ''));
-        if (readme) {
-          readme.click();
-          readme.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
-        }
-        await new Promise((r) => setTimeout(r, 800));
-        if (sidebar) {
-          sidebar.style.setProperty('display', 'none', 'important');
-          sidebar.style.setProperty('width', '0', 'important');
-        }
-        return { opened: !!readme };
+        return {
+          tabs: Array.from(document.querySelectorAll('.tab')).map((t) => (t.textContent || '').trim()),
+          lines: Array.from(document.querySelectorAll('.view-line')).map((n) => n.textContent || '').join('\\n').slice(0, 120),
+          vw: innerWidth,
+          monacoW: Math.round(document.querySelector('.monaco-editor')?.getBoundingClientRect().width || 0)
+        };
       })()`
     },
-    20000
+    25000
   )
+  console.log('prove-live-ide:opened', opened?.result?.value)
 } catch (err) {
   console.log('prove-live-ide:open-warn', String(err.message || err))
 }
-await new Promise((r) => setTimeout(r, 1000))
+await new Promise((r) => setTimeout(r, 800))
 
 const frameEval = await frameCdp.send('Runtime.evaluate', {
   expression: `(() => {
@@ -201,6 +272,20 @@ const frameEval = await frameCdp.send('Runtime.evaluate', {
       editorBox.height >= vh * 0.7 &&
       editorBox.left <= 8 &&
       editorBox.top <= 48;
+    const vscroll = document.querySelector('.monaco-editor .scrollbar.vertical, .monaco-editor .visible.scrollbar.vertical');
+    const vs = vscroll ? vscroll.getBoundingClientRect() : null;
+    const scrollbarOnRight =
+      !vs ||
+      vs.width < 1 ||
+      (vs.right >= (vw || 0) - 24 && vs.left <= (vw || 0) && vs.left >= (vw || 0) * 0.7);
+    const minimapVisible = partVisible('.minimap');
+    const monaco = document.querySelector('.monaco-editor');
+    const monacoBox = monaco ? monaco.getBoundingClientRect() : null;
+    const monacoFills =
+      !!monacoBox && monacoBox.width >= (vw || 0) * 0.85 && monacoBox.left <= 8;
+    const indexOpen =
+      tabs.some((t) => /index\\.js/i.test(t)) || /console\\.log\\(['"]hello['"]\\)/i.test(viewLines);
+    const notBlack = indexOpen && viewLines.length > 0 && !/^=+#/.test(viewLines.trim());
     return {
       title: document.title || '',
       textLen: text.length,
@@ -223,7 +308,22 @@ const frameEval = await frameCdp.send('Runtime.evaluate', {
           }
         : null,
       viewport: { vw, vh },
-      fillsCenter
+      fillsCenter,
+      scrollbarOnRight,
+      minimapVisible,
+      indexOpen,
+      monacoFills,
+      notBlack,
+      monacoBox: monacoBox
+        ? { w: Math.round(monacoBox.width), l: Math.round(monacoBox.left) }
+        : null,
+      vscroll: vs
+        ? {
+            l: Math.round(vs.left),
+            r: Math.round(vs.right),
+            rightGap: Math.round((vw || 0) - vs.right)
+          }
+        : null
     };
   })()`,
   returnByValue: true
@@ -268,6 +368,11 @@ const ok =
   !frameProbe.auxVisible &&
   frameProbe.folderOk &&
   frameProbe.fillsCenter &&
+  frameProbe.scrollbarOnRight &&
+  frameProbe.monacoFills &&
+  !frameProbe.minimapVisible &&
+  frameProbe.indexOpen &&
+  frameProbe.notBlack &&
   ((frameProbe.tabs && frameProbe.tabs.length > 0) || frameProbe.viewLines.length > 0)
 
 if (!ok) {
@@ -278,7 +383,14 @@ if (!ok) {
     auxVisible: frameProbe?.auxVisible,
     folderOk: frameProbe?.folderOk,
     fillsCenter: frameProbe?.fillsCenter,
+    scrollbarOnRight: frameProbe?.scrollbarOnRight,
+    monacoFills: frameProbe?.monacoFills,
+    minimapVisible: frameProbe?.minimapVisible,
+    indexOpen: frameProbe?.indexOpen,
+    notBlack: frameProbe?.notBlack,
     editorBox: frameProbe?.editorBox,
+    monacoBox: frameProbe?.monacoBox,
+    vscroll: frameProbe?.vscroll,
     viewport: frameProbe?.viewport,
     viewLines: frameProbe?.viewLines?.slice?.(0, 100),
     tabs: frameProbe?.tabs,
@@ -287,5 +399,11 @@ if (!ok) {
   process.exit(1)
 }
 
-console.log('prove-live-ide:ok editor fills center', frameProbe.editorBox)
+console.log('prove-live-ide:ok index.js open, scrollbar right, fills center', {
+  editorBox: frameProbe.editorBox,
+  monacoBox: frameProbe.monacoBox,
+  vscroll: frameProbe.vscroll,
+  tabs: frameProbe.tabs,
+  viewport: frameProbe.viewport
+})
 process.exit(0)

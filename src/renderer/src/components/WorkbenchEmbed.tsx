@@ -13,11 +13,14 @@ type WebviewElement = HTMLElement & {
   src: string
   executeJavaScript: (code: string, userGesture?: boolean) => Promise<unknown>
   insertCSS: (css: string) => Promise<string>
+  setZoomFactor?: (factor: number) => void
+  setZoomLevel?: (level: number) => void
+  getZoomFactor?: () => number
   addEventListener: HTMLElement['addEventListener']
   removeEventListener: HTMLElement['removeEventListener']
 }
 
-/** Reveal hidden engine explorer just long enough to activate a file, then hide again. */
+/** Open a workspace file via Quick Open (fallback: brief explorer reveal). */
 function openFileScript(filePath: string): string {
   const full = JSON.stringify(filePath.replace(/\\/g, '/'))
   const base = JSON.stringify(filePath.replace(/\\/g, '/').split('/').pop() || filePath)
@@ -25,35 +28,81 @@ function openFileScript(filePath: string): string {
 (async () => {
   const full = ${full};
   const base = ${base};
-  const sidebar = document.querySelector('.part.sidebar');
-  if (sidebar) {
-    sidebar.style.setProperty('display', 'block', 'important');
-    sidebar.style.setProperty('width', '1px', 'important');
-    sidebar.style.setProperty('opacity', '0', 'important');
-    sidebar.style.setProperty('visibility', 'visible', 'important');
-    sidebar.style.setProperty('pointer-events', 'auto', 'important');
-    sidebar.style.setProperty('overflow', 'hidden', 'important');
-  }
-  await new Promise((r) => setTimeout(r, 150));
-  const rows = Array.from(document.querySelectorAll('.monaco-list-row'));
-  const match = rows.find((r) => {
-    const label = (r.getAttribute('aria-label') || r.textContent || '').replace(/\\\\/g, '/');
-    return label === base || label.endsWith('/' + base) || label.includes(full) || label.endsWith(base);
-  });
-  if (match) {
-    match.click();
-    match.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
-  }
-  await new Promise((r) => setTimeout(r, 400));
-  if (sidebar) {
-    sidebar.style.setProperty('display', 'none', 'important');
-    sidebar.style.setProperty('width', '0', 'important');
-    sidebar.style.setProperty('opacity', '0', 'important');
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const fire = (opts) => document.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true }, opts)));
+  window.__voxdevFillPaused = true;
+  let opened = false;
+  const tabHas = () => Array.from(document.querySelectorAll('.tab')).some((t) => (t.textContent || '').includes(base));
+  try {
+    // Off-screen explorer activate (fixed) — never shrink the editor grid.
+    const sidebar = document.querySelector('.part.sidebar');
+    const sideView = Array.from(document.querySelectorAll('.split-view-view')).find((v) => v.querySelector(':scope > .part.sidebar'));
+    for (const el of [sideView, sidebar]) {
+      if (!(el instanceof HTMLElement)) continue;
+      el.style.setProperty('position', 'fixed', 'important');
+      el.style.setProperty('left', '-10000px', 'important');
+      el.style.setProperty('top', '0px', 'important');
+      el.style.setProperty('width', '320px', 'important');
+      el.style.setProperty('height', '100vh', 'important');
+      el.style.setProperty('display', 'block', 'important');
+      el.style.setProperty('opacity', '0', 'important');
+      el.style.setProperty('visibility', 'visible', 'important');
+      el.style.setProperty('pointer-events', 'auto', 'important');
+      el.style.setProperty('z-index', '99999', 'important');
+    }
+    await sleep(250);
+    const rows = Array.from(document.querySelectorAll('.part.sidebar .monaco-list-row, .explorer-folders-view .monaco-list-row, .monaco-list-row'));
+    const match = rows.find((r) => {
+      const label = (r.getAttribute('aria-label') || r.textContent || '').replace(/\\\\/g, '/');
+      return label === base || label.endsWith('/' + base) || label.includes(full) || label.endsWith(base);
+    });
+    if (match) {
+      match.scrollIntoView();
+      match.click();
+      match.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
+      match.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
+      match.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
+      opened = true;
+      await sleep(500);
+    }
+
+    if (!tabHas()) {
+      const workbench = document.querySelector('.monaco-workbench') || document.body;
+      workbench.focus?.();
+      fire({ key: 'p', code: 'KeyP', ctrlKey: true, keyCode: 80, which: 80 });
+      await sleep(450);
+      let input = document.querySelector('.quick-input-widget input, .monaco-inputbox input, .quick-input-box input');
+      for (let i = 0; i < 10 && !(input instanceof HTMLInputElement); i++) {
+        await sleep(100);
+        input = document.querySelector('.quick-input-widget input, .monaco-inputbox input, .quick-input-box input');
+      }
+      if (input instanceof HTMLInputElement) {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(input, base);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+        await sleep(450);
+        const picks = Array.from(document.querySelectorAll('.quick-input-list .monaco-list-row, .quick-input-widget .monaco-list-row'));
+        const pick = picks.find((row) => {
+          const label = (row.getAttribute('aria-label') || row.textContent || '').replace(/\\\\/g, '/');
+          return label === base || label.endsWith('/' + base) || label.includes(base);
+        }) || picks[0];
+        if (pick) pick.click();
+        else fire({ key: 'Enter', code: 'Enter', keyCode: 13, which: 13 });
+        opened = true;
+        await sleep(500);
+        fire({ key: 'Escape', code: 'Escape', keyCode: 27, which: 27 });
+      }
+    }
+  } finally {
+    window.__voxdevFillPaused = false;
+    try { window.__voxdevFill?.(); } catch (_) {}
   }
   return {
-    ok: !!match,
-    tabs: Array.from(document.querySelectorAll('.tabs-container .tab')).map((t) => (t.textContent || '').trim()),
-    hasEditor: !!document.querySelector('.monaco-editor')
+    ok: opened,
+    tabs: Array.from(document.querySelectorAll('.tabs-container .tab, .tab')).map((t) => (t.textContent || '').trim()),
+    hasEditor: !!document.querySelector('.monaco-editor'),
+    lines: Array.from(document.querySelectorAll('.view-line')).map((n) => n.textContent || '').join('\\n').slice(0, 120)
   };
 })();
 `
@@ -61,9 +110,9 @@ function openFileScript(filePath: string): string {
 
 const CHROME_BOOT_JS = `
 (() => {
-  if (window.__voxdevNativeFill) return;
-  window.__voxdevNativeFill = true;
-  const HIDE = '.part.activitybar, .part.sidebar, .part.titlebar, .part.statusbar, .part.auxiliarybar, .part.panel, .editor-group-watermark, .chat-welcome-view, .interactive-session, .monaco-sash';
+  if (window.__voxdevNativeFill3) return;
+  window.__voxdevNativeFill3 = true;
+  const HIDE = '.part.activitybar, .part.sidebar, .part.titlebar, .part.statusbar, .part.auxiliarybar, .part.panel, .editor-group-watermark, .chat-welcome-view, .interactive-session, .monaco-sash, .minimap';
   const CHROME_VIEW = ':scope > .part.titlebar, :scope > .part.statusbar, :scope > .part.activitybar, :scope > .part.sidebar, :scope > .part.panel, :scope > .part.auxiliarybar, :scope > .part.banner';
   const pin = (el) => {
     if (!(el instanceof HTMLElement)) return;
@@ -93,7 +142,47 @@ const CHROME_BOOT_JS = `
     el.style.setProperty('visibility', 'hidden', 'important');
     el.style.setProperty('pointer-events', 'none', 'important');
   };
+  const relayoutMonaco = () => {
+    const group = document.querySelector('.editor-group-container');
+    const container = document.querySelector('.editor-container');
+    const monaco = document.querySelector('.monaco-editor');
+    if (!(group instanceof HTMLElement) || !(container instanceof HTMLElement) || !(monaco instanceof HTMLElement)) return;
+    const title = group.querySelector(':scope > .title');
+    const titleH = title instanceof HTMLElement ? title.getBoundingClientRect().height : 35;
+    const gw = Math.max(0, Math.round(group.getBoundingClientRect().width));
+    const gh = Math.max(0, Math.round(group.getBoundingClientRect().height - titleH));
+    if (gw < 80 || gh < 80) return;
+    container.style.setProperty('width', gw + 'px', 'important');
+    container.style.setProperty('height', gh + 'px', 'important');
+    const instance = container.querySelector('.editor-instance');
+    if (instance instanceof HTMLElement) {
+      instance.style.setProperty('width', gw + 'px', 'important');
+      instance.style.setProperty('height', gh + 'px', 'important');
+    }
+    monaco.style.setProperty('width', gw + 'px', 'important');
+    monaco.style.setProperty('height', gh + 'px', 'important');
+    const guard = monaco.querySelector('.overflow-guard');
+    if (guard instanceof HTMLElement) {
+      guard.style.setProperty('width', gw + 'px', 'important');
+      guard.style.setProperty('height', gh + 'px', 'important');
+    }
+    const margin = monaco.querySelector('.margin');
+    const mw = margin instanceof HTMLElement ? Math.round(margin.getBoundingClientRect().width) || 64 : 64;
+    if (margin instanceof HTMLElement) margin.style.setProperty('height', gh + 'px', 'important');
+    const scrollable = monaco.querySelector('.editor-scrollable');
+    if (scrollable instanceof HTMLElement) {
+      scrollable.style.setProperty('width', Math.max(0, gw - mw) + 'px', 'important');
+      scrollable.style.setProperty('height', gh + 'px', 'important');
+    }
+    monaco.querySelectorAll('.scrollbar.vertical, .decorationsOverviewRuler').forEach((bar) => {
+      if (!(bar instanceof HTMLElement)) return;
+      bar.style.setProperty('left', 'auto', 'important');
+      bar.style.setProperty('right', '0px', 'important');
+      bar.style.setProperty('height', gh + 'px', 'important');
+    });
+  };
   const fill = () => {
+    if (window.__voxdevFillPaused) return;
     document.querySelectorAll(HIDE).forEach(collapse);
     document.querySelectorAll('.split-view-view').forEach((view) => {
       if (!(view instanceof HTMLElement)) return;
@@ -101,36 +190,25 @@ const CHROME_BOOT_JS = `
     });
     const editor = document.querySelector('.part.editor');
     if (!editor) return;
-    let el = editor;
+    pin(editor);
+    const content = editor.querySelector(':scope > .content');
+    if (content) pin(content);
+    let el = editor.parentElement;
     while (el && el !== document.body) {
-      if (el.classList && (
-        el.classList.contains('split-view-view') ||
-        el.classList.contains('split-view-container') ||
-        el.classList.contains('monaco-split-view2') ||
-        el.classList.contains('monaco-grid-branch-node') ||
-        el.classList.contains('monaco-scrollable-element') ||
-        el.classList.contains('part')
-      )) pin(el);
+      if (el.classList && el.classList.contains('split-view-view')) pin(el);
       el = el.parentElement;
     }
-    document.querySelectorAll(
-      '.part.editor > .content, .editor-group-container, .editor-container, .editor-instance, .monaco-editor, .overflow-guard'
-    ).forEach(pin);
+    relayoutMonaco();
   };
+  window.__voxdevFill = fill;
   fill();
   let n = 0;
   const timer = setInterval(() => {
     fill();
     n += 1;
-    if (n > 80) clearInterval(timer);
-  }, 200);
+    if (n > 60) clearInterval(timer);
+  }, 250);
   window.addEventListener('resize', fill);
-  try {
-    const root = document.querySelector('.monaco-workbench') || document.body;
-    const mo = new MutationObserver(() => fill());
-    mo.observe(root, { attributes: true, attributeFilter: ['style', 'class'], subtree: true, childList: true });
-    setTimeout(() => mo.disconnect(), 20000);
-  } catch (_) {}
 })();
 `
 
@@ -153,6 +231,8 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
   const startIdRef = useRef(0)
   const readyRef = useRef(false)
   const lastOpenedRef = useRef<string | null>(null)
+  const openFilePathRef = useRef<string | null | undefined>(openFilePath)
+  openFilePathRef.current = openFilePath
 
   const startEngine = async (path: string): Promise<void> => {
     const startId = ++startIdRef.current
@@ -225,6 +305,33 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
     host.appendChild(webview as unknown as Node)
 
     const polish = async (): Promise<void> => {
+      // Electron often boots the guest at zoomFactor 0.25. That makes Monaco lay out
+      // in a fake oversized viewport, leaves a dead right gutter, and blacks out
+      // buffers when opening files. Lock 1:1 and reload once so layout is correct.
+      let priorZoom = 1
+      try {
+        priorZoom = webview.getZoomFactor?.() ?? 1
+        webview.setZoomFactor?.(1)
+        webview.setZoomLevel?.(0)
+      } catch {
+        /* ignore */
+      }
+      if (Math.abs(priorZoom - 1) > 0.05 && webview.dataset.voxZoomReloaded !== '1') {
+        webview.dataset.voxZoomReloaded = '1'
+        lastOpenedRef.current = null
+        readyRef.current = false
+        try {
+          webview.setZoomFactor?.(1)
+          webview.setZoomLevel?.(0)
+        } catch {
+          /* ignore */
+        }
+        const current = webview.src
+        if (current) {
+          webview.src = current
+          return
+        }
+      }
       try {
         const css = (await window.electronAPI?.workbenchDebrandCss?.()) || ''
         if (css) await webview.insertCSS(css)
@@ -240,10 +347,35 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
       setStatus('')
       setError(null)
       onReady?.()
+      const pendingOpen = openFilePathRef.current
+      if (pendingOpen && lastOpenedRef.current !== pendingOpen) {
+        lastOpenedRef.current = pendingOpen
+        try {
+          void webview.executeJavaScript(openFileScript(pendingOpen), true).catch(() => undefined)
+        } catch {
+          lastOpenedRef.current = null
+        }
+      }
+      window.setTimeout(() => {
+        try {
+          webview.setZoomFactor?.(1)
+          webview.setZoomLevel?.(0)
+        } catch {
+          /* ignore */
+        }
+      }, 400)
     }
 
     const onDomReady = (): void => {
       void polish()
+    }
+    const onStartLoading = (): void => {
+      try {
+        webview.setZoomFactor?.(1)
+        webview.setZoomLevel?.(0)
+      } catch {
+        /* ignore */
+      }
     }
     const onFail = (): void => {
       const message = 'Editor engine failed to load.'
@@ -252,10 +384,12 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
       onFailed?.(message)
     }
 
+    webview.addEventListener('did-start-loading', onStartLoading)
     webview.addEventListener('dom-ready', onDomReady)
     webview.addEventListener('did-fail-load', onFail)
 
     return () => {
+      webview.removeEventListener('did-start-loading', onStartLoading)
       webview.removeEventListener('dom-ready', onDomReady)
       webview.removeEventListener('did-fail-load', onFail)
       webviewRef.current = null
@@ -269,8 +403,13 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
     if (lastOpenedRef.current === openFilePath) return
     const webview = webviewRef.current
     if (!webview || !readyRef.current) return
+    if (typeof webview.executeJavaScript !== 'function') return
     lastOpenedRef.current = openFilePath
-    void webview.executeJavaScript(openFileScript(openFilePath), true).catch(() => undefined)
+    try {
+      void webview.executeJavaScript(openFileScript(openFilePath), true).catch(() => undefined)
+    } catch {
+      lastOpenedRef.current = null
+    }
   }, [openFilePath, url, status])
 
   if (!visible) return null
