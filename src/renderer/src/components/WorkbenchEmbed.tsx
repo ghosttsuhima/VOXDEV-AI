@@ -5,6 +5,8 @@ interface WorkbenchEmbedProps {
   visible: boolean
   /** Absolute path of a file the VOXDEV Explorer wants opened in the engine editor. */
   openFilePath?: string | null
+  /** Bumps on every Explorer click so the same path can reopen (e.g. README after index.js). */
+  openSeq?: number
   onReady?: () => void
   onFailed?: (message: string) => void
 }
@@ -20,97 +22,104 @@ type WebviewElement = HTMLElement & {
   removeEventListener: HTMLElement['removeEventListener']
 }
 
-/** Open a workspace file via Quick Open (fallback: brief explorer reveal). */
+/**
+ * Fast open on a warm workbench: reuse tab → hidden explorer row click → Quick Open.
+ * No sidebar relocate, no full reload. Prefer the installed __voxdevOpenFile helper.
+ */
 function openFileScript(filePath: string): string {
   const full = JSON.stringify(filePath.replace(/\\/g, '/'))
   const base = JSON.stringify(filePath.replace(/\\/g, '/').split('/').pop() || filePath)
   return `
 (async () => {
+  if (typeof window.__voxdevOpenFile === 'function') {
+    return await window.__voxdevOpenFile(${full}, ${base});
+  }
   const full = ${full};
   const base = ${base};
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const fire = (opts) => document.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true }, opts)));
-  window.__voxdevFillPaused = true;
-  let opened = false;
-  const tabHas = () => Array.from(document.querySelectorAll('.tab')).some((t) => (t.textContent || '').includes(base));
-  try {
-    // Off-screen explorer activate (fixed) — never shrink the editor grid.
-    const sidebar = document.querySelector('.part.sidebar');
-    const sideView = Array.from(document.querySelectorAll('.split-view-view')).find((v) => v.querySelector(':scope > .part.sidebar'));
-    for (const el of [sideView, sidebar]) {
-      if (!(el instanceof HTMLElement)) continue;
-      el.style.setProperty('position', 'fixed', 'important');
-      el.style.setProperty('left', '-10000px', 'important');
-      el.style.setProperty('top', '0px', 'important');
-      el.style.setProperty('width', '320px', 'important');
-      el.style.setProperty('height', '100vh', 'important');
-      el.style.setProperty('display', 'block', 'important');
-      el.style.setProperty('opacity', '0', 'important');
-      el.style.setProperty('visibility', 'visible', 'important');
-      el.style.setProperty('pointer-events', 'auto', 'important');
-      el.style.setProperty('z-index', '99999', 'important');
+  const fire = (opts) => document.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true, composed: true }, opts)));
+  const labelOf = (el) => (el.getAttribute('aria-label') || el.textContent || '').replace(/\\\\/g, '/').trim();
+  const matchesBase = (label) => {
+    const leaf = (label.split(/[/\\\\]/).pop() || label).trim();
+    return leaf === base || label === base || label.endsWith('/' + base) || label.endsWith('\\\\' + base);
+  };
+  const activeTabHas = () => {
+    const active = document.querySelector('.tabs-container .tab.active, .tab.active');
+    return !!(active && matchesBase(labelOf(active)));
+  };
+  const waitActive = async (ms = 600) => {
+    const start = performance.now();
+    while (performance.now() - start < ms) {
+      if (activeTabHas()) return true;
+      await sleep(25);
     }
-    await sleep(250);
-    const rows = Array.from(document.querySelectorAll('.part.sidebar .monaco-list-row, .explorer-folders-view .monaco-list-row, .monaco-list-row'));
-    const match = rows.find((r) => {
-      const label = (r.getAttribute('aria-label') || r.textContent || '').replace(/\\\\/g, '/');
-      return label === base || label.endsWith('/' + base) || label.includes(full) || label.endsWith(base);
-    });
+    return activeTabHas();
+  };
+  const snap = () => ({
+    ok: activeTabHas(),
+    active: activeTabHas(),
+    tabs: Array.from(document.querySelectorAll('.tabs-container .tab, .tab')).map((t) => (t.textContent || '').trim()),
+    hasEditor: !!document.querySelector('.monaco-editor'),
+    lines: Array.from(document.querySelectorAll('.view-line')).map((n) => n.textContent || '').join('\\n').slice(0, 160)
+  });
+
+  // 1) Reuse existing editor tab — instant switch, keep workbench warm.
+  const existingTab = Array.from(document.querySelectorAll('.tabs-container .tab, .tab')).find((t) => matchesBase(labelOf(t)));
+  if (existingTab) {
+    existingTab.click();
+    await waitActive(400);
+    if (activeTabHas()) return snap();
+  }
+
+  // 2) Programmatic explorer row click works even while sidebar is collapsed/hidden.
+  window.__voxdevFillPaused = true;
+  try {
+    const rows = Array.from(document.querySelectorAll('.monaco-list-row'));
+    const match = rows.find((r) => matchesBase(labelOf(r)) || labelOf(r).includes(full));
     if (match) {
-      match.scrollIntoView();
+      match.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window, buttons: 1 }));
+      match.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window, buttons: 1 }));
       match.click();
-      match.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
-      match.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
       match.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
-      opened = true;
-      await sleep(500);
+      await waitActive(700);
+      if (activeTabHas()) return snap();
     }
 
-    if (!tabHas()) {
-      const workbench = document.querySelector('.monaco-workbench') || document.body;
-      workbench.focus?.();
-      fire({ key: 'p', code: 'KeyP', ctrlKey: true, keyCode: 80, which: 80 });
-      await sleep(450);
-      let input = document.querySelector('.quick-input-widget input, .monaco-inputbox input, .quick-input-box input');
-      for (let i = 0; i < 10 && !(input instanceof HTMLInputElement); i++) {
-        await sleep(100);
-        input = document.querySelector('.quick-input-widget input, .monaco-inputbox input, .quick-input-box input');
-      }
-      if (input instanceof HTMLInputElement) {
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
-        setter?.call(input, base);
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        input.focus();
-        await sleep(450);
-        const picks = Array.from(document.querySelectorAll('.quick-input-list .monaco-list-row, .quick-input-widget .monaco-list-row'));
-        const pick = picks.find((row) => {
-          const label = (row.getAttribute('aria-label') || row.textContent || '').replace(/\\\\/g, '/');
-          return label === base || label.endsWith('/' + base) || label.includes(base);
-        }) || picks[0];
-        if (pick) pick.click();
-        else fire({ key: 'Enter', code: 'Enter', keyCode: 13, which: 13 });
-        opened = true;
-        await sleep(500);
-        fire({ key: 'Escape', code: 'Escape', keyCode: 27, which: 27 });
-      }
+    // 3) Quick Open fallback (no wrong picks[0] — only exact base match or Enter).
+    fire({ key: 'p', code: 'KeyP', ctrlKey: true, keyCode: 80, which: 80 });
+    let input = null;
+    for (let i = 0; i < 16; i++) {
+      await sleep(40);
+      input = document.querySelector('.quick-input-widget input, .monaco-inputbox input, .quick-input-box input');
+      if (input instanceof HTMLInputElement) break;
+    }
+    if (input instanceof HTMLInputElement) {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(input, base);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
+      await sleep(120);
+      const picks = Array.from(document.querySelectorAll('.quick-input-list .monaco-list-row, .quick-input-widget .monaco-list-row'));
+      const pick = picks.find((row) => matchesBase(labelOf(row)));
+      if (pick) pick.click();
+      else fire({ key: 'Enter', code: 'Enter', keyCode: 13, which: 13 });
+      await waitActive(800);
+      fire({ key: 'Escape', code: 'Escape', keyCode: 27, which: 27 });
     }
   } finally {
     window.__voxdevFillPaused = false;
     try { window.__voxdevFill?.(); } catch (_) {}
   }
-  return {
-    ok: opened,
-    tabs: Array.from(document.querySelectorAll('.tabs-container .tab, .tab')).map((t) => (t.textContent || '').trim()),
-    hasEditor: !!document.querySelector('.monaco-editor'),
-    lines: Array.from(document.querySelectorAll('.view-line')).map((n) => n.textContent || '').join('\\n').slice(0, 120)
-  };
+  return snap();
 })();
 `
 }
 
 const CHROME_BOOT_JS = `
 (() => {
-  if (window.__voxdevNativeFill3) return;
+  if (window.__voxdevNativeFill3) {
+    // Re-install open helper after HMR / re-polish without resetting fill.
+  } else {
   window.__voxdevNativeFill3 = true;
   const HIDE = '.part.activitybar, .part.sidebar, .part.titlebar, .part.statusbar, .part.auxiliarybar, .part.panel, .editor-group-watermark, .chat-welcome-view, .interactive-session, .monaco-sash, .minimap';
   const CHROME_VIEW = ':scope > .part.titlebar, :scope > .part.statusbar, :scope > .part.activitybar, :scope > .part.sidebar, :scope > .part.panel, :scope > .part.auxiliarybar, :scope > .part.banner';
@@ -209,6 +218,83 @@ const CHROME_BOOT_JS = `
     if (n > 60) clearInterval(timer);
   }, 250);
   window.addEventListener('resize', fill);
+  }
+
+  // Warm open helper — Explorer switches reuse editor tabs; no workbench reload.
+  window.__voxdevOpenFile = async (full, base) => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const fire = (opts) => document.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true, composed: true }, opts)));
+    const labelOf = (el) => (el.getAttribute('aria-label') || el.textContent || '').replace(/\\\\/g, '/').trim();
+    const matchesBase = (label) => {
+      const leaf = (label.split(/[/\\\\]/).pop() || label).trim();
+      return leaf === base || label === base || label.endsWith('/' + base) || label.endsWith('\\\\' + base);
+    };
+    const activeTabHas = () => {
+      const active = document.querySelector('.tabs-container .tab.active, .tab.active');
+      return !!(active && matchesBase(labelOf(active)));
+    };
+    const waitActive = async (ms = 600) => {
+      const start = performance.now();
+      while (performance.now() - start < ms) {
+        if (activeTabHas()) return true;
+        await sleep(25);
+      }
+      return activeTabHas();
+    };
+    const snap = () => ({
+      ok: activeTabHas(),
+      active: activeTabHas(),
+      tabs: Array.from(document.querySelectorAll('.tabs-container .tab, .tab')).map((t) => (t.textContent || '').trim()),
+      hasEditor: !!document.querySelector('.monaco-editor'),
+      lines: Array.from(document.querySelectorAll('.view-line')).map((n) => n.textContent || '').join('\\n').slice(0, 160)
+    });
+
+    const existingTab = Array.from(document.querySelectorAll('.tabs-container .tab, .tab')).find((t) => matchesBase(labelOf(t)));
+    if (existingTab) {
+      existingTab.click();
+      await waitActive(400);
+      if (activeTabHas()) return snap();
+    }
+
+    window.__voxdevFillPaused = true;
+    try {
+      const rows = Array.from(document.querySelectorAll('.monaco-list-row'));
+      const match = rows.find((r) => matchesBase(labelOf(r)) || labelOf(r).includes(full));
+      if (match) {
+        match.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window, buttons: 1 }));
+        match.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window, buttons: 1 }));
+        match.click();
+        match.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
+        await waitActive(700);
+        if (activeTabHas()) return snap();
+      }
+
+      fire({ key: 'p', code: 'KeyP', ctrlKey: true, keyCode: 80, which: 80 });
+      let input = null;
+      for (let i = 0; i < 16; i++) {
+        await sleep(40);
+        input = document.querySelector('.quick-input-widget input, .monaco-inputbox input, .quick-input-box input');
+        if (input instanceof HTMLInputElement) break;
+      }
+      if (input instanceof HTMLInputElement) {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(input, base);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+        await sleep(120);
+        const picks = Array.from(document.querySelectorAll('.quick-input-list .monaco-list-row, .quick-input-widget .monaco-list-row'));
+        const pick = picks.find((row) => matchesBase(labelOf(row)));
+        if (pick) pick.click();
+        else fire({ key: 'Enter', code: 'Enter', keyCode: 13, which: 13 });
+        await waitActive(800);
+        fire({ key: 'Escape', code: 'Escape', keyCode: 27, which: 27 });
+      }
+    } finally {
+      window.__voxdevFillPaused = false;
+      try { window.__voxdevFill?.(); } catch (_) {}
+    }
+    return snap();
+  };
 })();
 `
 
@@ -220,6 +306,7 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
   folderPath,
   visible,
   openFilePath,
+  openSeq = 0,
   onReady,
   onFailed
 }) => {
@@ -232,7 +319,13 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
   const readyRef = useRef(false)
   const lastOpenedRef = useRef<string | null>(null)
   const openFilePathRef = useRef<string | null | undefined>(openFilePath)
+  const openSeqRef = useRef(openSeq)
+  const onReadyRef = useRef(onReady)
+  const onFailedRef = useRef(onFailed)
   openFilePathRef.current = openFilePath
+  openSeqRef.current = openSeq
+  onReadyRef.current = onReady
+  onFailedRef.current = onFailed
 
   const startEngine = async (path: string): Promise<void> => {
     const startId = ++startIdRef.current
@@ -247,7 +340,7 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
       const message = 'Editor engine needs the Electron app.'
       setError(message)
       setStatus('')
-      onFailed?.(message)
+      onFailedRef.current?.(message)
       return
     }
 
@@ -257,7 +350,7 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
       if ('error' in result) {
         setError(result.error)
         setStatus('')
-        onFailed?.(result.error)
+        onFailedRef.current?.(result.error)
         return
       }
       setUrl(result.url)
@@ -266,7 +359,7 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
       const message = err instanceof Error ? err.message : String(err)
       setError(message)
       setStatus('')
-      onFailed?.(message)
+      onFailedRef.current?.(message)
     }
   }
 
@@ -278,7 +371,7 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
         const message = 'Editor engine timed out. Click Retry.'
         setError(message)
         setStatus('')
-        onFailed?.(message)
+        onFailedRef.current?.(message)
       }
     }, 45000)
     return () => {
@@ -288,6 +381,7 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [folderPath, visible])
 
+  // Create the guest webview once per engine URL — never tear it down on Explorer clicks.
   useEffect(() => {
     if (!url || !hostRef.current) return
     const host = hostRef.current
@@ -305,9 +399,7 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
     host.appendChild(webview as unknown as Node)
 
     const polish = async (): Promise<void> => {
-      // Electron often boots the guest at zoomFactor 0.25. That makes Monaco lay out
-      // in a fake oversized viewport, leaves a dead right gutter, and blacks out
-      // buffers when opening files. Lock 1:1 and reload once so layout is correct.
+      // Electron often boots the guest at zoomFactor 0.25. Lock 1:1 and reload once.
       let priorZoom = 1
       try {
         priorZoom = webview.getZoomFactor?.() ?? 1
@@ -346,10 +438,11 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
       readyRef.current = true
       setStatus('')
       setError(null)
-      onReady?.()
+      onReadyRef.current?.()
       const pendingOpen = openFilePathRef.current
-      if (pendingOpen && lastOpenedRef.current !== pendingOpen) {
-        lastOpenedRef.current = pendingOpen
+      const pendingKey = pendingOpen ? `${openSeqRef.current}:${pendingOpen}` : null
+      if (pendingOpen && pendingKey && lastOpenedRef.current !== pendingKey) {
+        lastOpenedRef.current = pendingKey
         try {
           void webview.executeJavaScript(openFileScript(pendingOpen), true).catch(() => undefined)
         } catch {
@@ -381,7 +474,7 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
       const message = 'Editor engine failed to load.'
       setError(message)
       setStatus('')
-      onFailed?.(message)
+      onFailedRef.current?.(message)
     }
 
     webview.addEventListener('did-start-loading', onStartLoading)
@@ -395,22 +488,25 @@ export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
       webviewRef.current = null
       host.innerHTML = ''
     }
-  }, [url, onReady, onFailed])
+  }, [url])
 
-  // VOXDEV Explorer → open file in engine editor center.
+  // VOXDEV Explorer → open file in warm engine (openSeq forces same-path reopen).
   useEffect(() => {
     if (!openFilePath) return
-    if (lastOpenedRef.current === openFilePath) return
+    const key = `${openSeq}:${openFilePath}`
+    if (lastOpenedRef.current === key) return
     const webview = webviewRef.current
     if (!webview || !readyRef.current) return
     if (typeof webview.executeJavaScript !== 'function') return
-    lastOpenedRef.current = openFilePath
+    lastOpenedRef.current = key
     try {
-      void webview.executeJavaScript(openFileScript(openFilePath), true).catch(() => undefined)
+      void webview.executeJavaScript(openFileScript(openFilePath), true).catch(() => {
+        lastOpenedRef.current = null
+      })
     } catch {
       lastOpenedRef.current = null
     }
-  }, [openFilePath, url, status])
+  }, [openFilePath, openSeq])
 
   if (!visible) return null
 

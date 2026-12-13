@@ -42,6 +42,10 @@ export const VOXDEV_WORKBENCH_SETTINGS: Record<string, unknown> = {
   'editor.minimap.enabled': false,
   'editor.minimap.autohide': 'none',
   'breadcrumbs.enabled': false,
+  // Open Markdown as a normal editor tab (not a side preview).
+  'workbench.editorAssociations': {
+    '*.md': 'default'
+  },
   'editor.overviewRulerBorder': false,
   'editor.scrollbar.vertical': 'visible',
   'editor.scrollbar.horizontal': 'auto',
@@ -339,7 +343,7 @@ div[id="workbench.parts.editor"],
 /** Hide chrome, collapse ghost grid slots, keep editor filling the viewport. */
 export const VOXDEV_WORKBENCH_BOOT_JS = `
 (() => {
-  if (window.__voxdevNativeFill3) return;
+  if (!window.__voxdevNativeFill3) {
   window.__voxdevNativeFill3 = true;
   const HIDE = '.part.activitybar, .part.sidebar, .part.titlebar, .part.statusbar, .part.auxiliarybar, .part.panel, .editor-group-watermark, .chat-welcome-view, .interactive-session, .monaco-sash, .minimap';
   const CHROME_VIEW = ':scope > .part.titlebar, :scope > .part.statusbar, :scope > .part.activitybar, :scope > .part.sidebar, :scope > .part.panel, :scope > .part.auxiliarybar, :scope > .part.banner';
@@ -438,6 +442,79 @@ export const VOXDEV_WORKBENCH_BOOT_JS = `
     if (n > 60) clearInterval(timer);
   }, 250);
   window.addEventListener('resize', fill);
+  }
+
+  window.__voxdevOpenFile = async (full, base) => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const fire = (opts) => document.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true, composed: true }, opts)));
+    const labelOf = (el) => (el.getAttribute('aria-label') || el.textContent || '').replace(/\\\\/g, '/').trim();
+    const matchesBase = (label) => {
+      const leaf = (label.split(/[/\\\\]/).pop() || label).trim();
+      return leaf === base || label === base || label.endsWith('/' + base) || label.endsWith('\\\\' + base);
+    };
+    const activeTabHas = () => {
+      const active = document.querySelector('.tabs-container .tab.active, .tab.active');
+      return !!(active && matchesBase(labelOf(active)));
+    };
+    const waitActive = async (ms = 600) => {
+      const start = performance.now();
+      while (performance.now() - start < ms) {
+        if (activeTabHas()) return true;
+        await sleep(25);
+      }
+      return activeTabHas();
+    };
+    const snap = () => ({
+      ok: activeTabHas(),
+      active: activeTabHas(),
+      tabs: Array.from(document.querySelectorAll('.tabs-container .tab, .tab')).map((t) => (t.textContent || '').trim()),
+      hasEditor: !!document.querySelector('.monaco-editor'),
+      lines: Array.from(document.querySelectorAll('.view-line')).map((n) => n.textContent || '').join('\\n').slice(0, 160)
+    });
+    const existingTab = Array.from(document.querySelectorAll('.tabs-container .tab, .tab')).find((t) => matchesBase(labelOf(t)));
+    if (existingTab) {
+      existingTab.click();
+      await waitActive(400);
+      if (activeTabHas()) return snap();
+    }
+    window.__voxdevFillPaused = true;
+    try {
+      const rows = Array.from(document.querySelectorAll('.monaco-list-row'));
+      const match = rows.find((r) => matchesBase(labelOf(r)) || labelOf(r).includes(full));
+      if (match) {
+        match.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window, buttons: 1 }));
+        match.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window, buttons: 1 }));
+        match.click();
+        match.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
+        await waitActive(700);
+        if (activeTabHas()) return snap();
+      }
+      fire({ key: 'p', code: 'KeyP', ctrlKey: true, keyCode: 80, which: 80 });
+      let input = null;
+      for (let i = 0; i < 16; i++) {
+        await sleep(40);
+        input = document.querySelector('.quick-input-widget input, .monaco-inputbox input, .quick-input-box input');
+        if (input instanceof HTMLInputElement) break;
+      }
+      if (input instanceof HTMLInputElement) {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(input, base);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+        await sleep(120);
+        const picks = Array.from(document.querySelectorAll('.quick-input-list .monaco-list-row, .quick-input-widget .monaco-list-row'));
+        const pick = picks.find((row) => matchesBase(labelOf(row)));
+        if (pick) pick.click();
+        else fire({ key: 'Enter', code: 'Enter', keyCode: 13, which: 13 });
+        await waitActive(800);
+        fire({ key: 'Escape', code: 'Escape', keyCode: 27, which: 27 });
+      }
+    } finally {
+      window.__voxdevFillPaused = false;
+      try { window.__voxdevFill?.(); } catch (_) {}
+    }
+    return snap();
+  };
 })();
 `
 
@@ -447,86 +524,82 @@ export function buildOpenFileScript(filePath: string): string {
   const base = JSON.stringify(filePath.replace(/\\/g, '/').split('/').pop() || filePath)
   return `
 (async () => {
+  if (typeof window.__voxdevOpenFile === 'function') {
+    return await window.__voxdevOpenFile(${escaped}, ${base});
+  }
   const full = ${escaped};
   const base = ${base};
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const fire = (opts) => document.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true, composed: true }, opts)));
+  const labelOf = (el) => (el.getAttribute('aria-label') || el.textContent || '').replace(/\\\\/g, '/').trim();
+  const matchesBase = (label) => {
+    const leaf = (label.split(/[/\\\\]/).pop() || label).trim();
+    return leaf === base || label === base || label.endsWith('/' + base) || label.endsWith('\\\\' + base);
+  };
+  const activeTabHas = () => {
+    const active = document.querySelector('.tabs-container .tab.active, .tab.active');
+    return !!(active && matchesBase(labelOf(active)));
+  };
+  const waitActive = async (ms = 600) => {
+    const start = performance.now();
+    while (performance.now() - start < ms) {
+      if (activeTabHas()) return true;
+      await sleep(25);
+    }
+    return activeTabHas();
+  };
+  const snap = () => ({
+    ok: activeTabHas(),
+    active: activeTabHas(),
+    full,
+    base,
+    tabs: Array.from(document.querySelectorAll('.tabs-container .tab, .tab')).map((t) => (t.textContent || '').trim()),
+    hasEditor: !!document.querySelector('.monaco-editor'),
+    lines: Array.from(document.querySelectorAll('.view-line')).map((n) => n.textContent || '').join('\\n').slice(0, 160)
+  });
+  const existingTab = Array.from(document.querySelectorAll('.tabs-container .tab, .tab')).find((t) => matchesBase(labelOf(t)));
+  if (existingTab) {
+    existingTab.click();
+    await waitActive(400);
+    if (activeTabHas()) return snap();
+  }
   window.__voxdevFillPaused = true;
-  let opened = false;
-  const tabHas = () => Array.from(document.querySelectorAll('.tab')).some((t) => (t.textContent || '').includes(base));
   try {
-    const workbench = document.querySelector('.monaco-workbench') || document.body;
-    workbench.focus?.();
-    for (const target of [document, document.body, workbench]) {
-      try {
-        target.dispatchEvent?.(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, composed: true, key: 'p', code: 'KeyP', ctrlKey: true, keyCode: 80, which: 80 }));
-      } catch (_) {}
+    const rows = Array.from(document.querySelectorAll('.monaco-list-row'));
+    const match = rows.find((r) => matchesBase(labelOf(r)) || labelOf(r).includes(full));
+    if (match) {
+      match.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window, buttons: 1 }));
+      match.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window, buttons: 1 }));
+      match.click();
+      match.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
+      await waitActive(700);
+      if (activeTabHas()) return snap();
     }
     fire({ key: 'p', code: 'KeyP', ctrlKey: true, keyCode: 80, which: 80 });
-    await sleep(450);
-    let input = document.querySelector('.quick-input-widget input, .monaco-inputbox input, .quick-input-box input');
-    for (let i = 0; i < 10 && !(input instanceof HTMLInputElement); i++) {
-      await sleep(100);
+    let input = null;
+    for (let i = 0; i < 16; i++) {
+      await sleep(40);
       input = document.querySelector('.quick-input-widget input, .monaco-inputbox input, .quick-input-box input');
+      if (input instanceof HTMLInputElement) break;
     }
     if (input instanceof HTMLInputElement) {
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
       setter?.call(input, base);
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.focus();
-      await sleep(450);
+      await sleep(120);
       const picks = Array.from(document.querySelectorAll('.quick-input-list .monaco-list-row, .quick-input-widget .monaco-list-row'));
-      const pick = picks.find((row) => {
-        const label = (row.getAttribute('aria-label') || row.textContent || '').replace(/\\\\/g, '/');
-        return label === base || label.endsWith('/' + base) || label.includes(base);
-      }) || picks[0];
+      const pick = picks.find((row) => matchesBase(labelOf(row)));
       if (pick) pick.click();
       else fire({ key: 'Enter', code: 'Enter', keyCode: 13, which: 13 });
-      opened = true;
-      await sleep(500);
-    }
-
-    if (!tabHas()) {
-      const sidebar = document.querySelector('.part.sidebar');
-      const sideView = Array.from(document.querySelectorAll('.split-view-view')).find((v) => v.querySelector(':scope > .part.sidebar'));
-      for (const el of [sideView, sidebar]) {
-        if (!(el instanceof HTMLElement)) continue;
-        el.style.setProperty('position', 'fixed', 'important');
-        el.style.setProperty('left', '-10000px', 'important');
-        el.style.setProperty('top', '0px', 'important');
-        el.style.setProperty('width', '320px', 'important');
-        el.style.setProperty('height', '100vh', 'important');
-        el.style.setProperty('display', 'block', 'important');
-        el.style.setProperty('opacity', '0', 'important');
-        el.style.setProperty('visibility', 'visible', 'important');
-        el.style.setProperty('pointer-events', 'auto', 'important');
-        el.style.setProperty('z-index', '99999', 'important');
-      }
-      await sleep(250);
-      const rows = Array.from(document.querySelectorAll('.part.sidebar .monaco-list-row, .explorer-folders-view .monaco-list-row, .monaco-list-row'));
-      const match = rows.find((r) => {
-        const label = (r.getAttribute('aria-label') || r.textContent || '').replace(/\\\\/g, '/');
-        return label === base || label.endsWith('/' + base) || label.includes(full) || label.endsWith(base);
-      });
-      if (match) {
-        match.click();
-        match.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
-        opened = true;
-        await sleep(500);
-      }
+      await waitActive(800);
+      fire({ key: 'Escape', code: 'Escape', keyCode: 27, which: 27 });
     }
   } finally {
     window.__voxdevFillPaused = false;
     try { window.__voxdevFill?.(); } catch (_) {}
   }
-  return {
-    ok: opened || tabHas(),
-    full,
-    base,
-    tabs: Array.from(document.querySelectorAll('.tabs-container .tab, .tab')).map((t) => (t.textContent || '').trim()),
-    hasEditor: !!document.querySelector('.monaco-editor'),
-    lines: Array.from(document.querySelectorAll('.view-line')).map((n) => n.textContent || '').join('\\n').slice(0, 120)
-  };
+  return snap();
 })();
 `
 }

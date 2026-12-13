@@ -160,6 +160,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [autoOpened, setAutoOpened] = useState(false)
   const [workbenchError, setWorkbenchError] = useState<string | null>(null)
   const [workbenchKey, setWorkbenchKey] = useState(0)
+  const [engineOpenSeq, setEngineOpenSeq] = useState(0)
   const [toggles, setToggles] = useState<IdeUiToggles>({
     autoSave: false,
     wordWrap: false,
@@ -275,31 +276,38 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const openFileInEditor = (file: OpenFile): void => {
     setOpenIds((ids) => (ids.includes(file.id) ? ids : [...ids, file.id]))
     setActiveId(file.id)
+    // Always nudge the engine — same-path clicks must still switch the guest editor.
+    setEngineOpenSeq((seq) => seq + 1)
   }
 
   const openDiskFile = useCallback(async (entry: DirEntry): Promise<void> => {
-    if (!window.electronAPI?.readFile) {
-      showToast('Reading files requires the Electron app.')
-      return
+    // Open the engine tab immediately — do not wait on disk I/O (keeps workbench warm/fast).
+    const stub: OpenFile = {
+      id: entry.path,
+      name: entry.name,
+      path: entry.path,
+      content: '',
+      dirty: false,
+      language: languageFromPath(entry.path)
     }
+    setFiles((current) => {
+      if (current.some((item) => item.path === stub.path)) return current
+      return [...current, stub]
+    })
+    setOpenIds((ids) => (ids.includes(stub.id) ? ids : [...ids, stub.id]))
+    setActiveId(stub.id)
+    setEngineOpenSeq((seq) => seq + 1)
+
+    if (!window.electronAPI?.readFile) return
     try {
       const content = await window.electronAPI.readFile(entry.path)
-      const file: OpenFile = {
-        id: entry.path,
-        name: entry.name,
-        path: entry.path,
-        content,
-        dirty: false,
-        language: languageFromPath(entry.path)
-      }
-      setFiles((current) => {
-        if (current.some((item) => item.path === file.path)) {
-          return current.map((item) => (item.path === file.path ? { ...file } : item))
-        }
-        return [...current, file]
-      })
-      setOpenIds((ids) => (ids.includes(file.id) ? ids : [...ids, file.id]))
-      setActiveId(file.id)
+      setFiles((current) =>
+        current.map((item) =>
+          item.path === entry.path
+            ? { ...item, content, dirty: false, language: languageFromPath(entry.path) }
+            : item
+        )
+      )
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Failed to open file')
     }
@@ -1073,6 +1081,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   folderPath={workspacePath}
                   visible
                   openFilePath={activeFile?.path ?? null}
+                  openSeq={engineOpenSeq}
                   onReady={() => setWorkbenchError(null)}
                   onFailed={(message) => {
                     const text = message || 'Full editor engine failed to load'
