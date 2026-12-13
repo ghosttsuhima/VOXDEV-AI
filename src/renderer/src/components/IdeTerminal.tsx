@@ -8,6 +8,9 @@ interface IdeTerminalProps {
   sessionKey: string
   cwd: string
   active: boolean
+  /** When set, write this command + Enter once the PTY is ready (or immediately if already ready). */
+  runCommand?: string | null
+  onRunCommandConsumed?: () => void
   onReady?: (sessionId: string) => void
   onExit?: () => void
 }
@@ -16,6 +19,8 @@ export const IdeTerminal: React.FC<IdeTerminalProps> = ({
   sessionKey,
   cwd,
   active,
+  runCommand,
+  onRunCommandConsumed,
   onReady,
   onExit
 }) => {
@@ -140,6 +145,26 @@ export const IdeTerminal: React.FC<IdeTerminalProps> = ({
       }
     })
   }, [active])
+
+  useEffect(() => {
+    if (!runCommand) return undefined
+    const id = ptyIdRef.current
+    const api = window.electronAPI
+    if (!id || !api?.terminalWrite) {
+      // PTY not ready yet — retry shortly.
+      const timer = window.setTimeout(() => {
+        const retryId = ptyIdRef.current
+        if (retryId && runCommand) {
+          api?.terminalWrite?.({ id: retryId, data: `${runCommand}\r` })
+          onRunCommandConsumed?.()
+        }
+      }, 400)
+      return () => window.clearTimeout(timer)
+    }
+    api.terminalWrite({ id, data: `${runCommand}\r` })
+    onRunCommandConsumed?.()
+    return undefined
+  }, [runCommand, onRunCommandConsumed])
 
   return <div className="iwp-xterm-host" ref={containerRef} data-session={sessionKey} />
 }

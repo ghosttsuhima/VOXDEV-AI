@@ -8,8 +8,8 @@ interface WorkbenchEmbedProps {
 }
 
 /**
- * Optional portable full editor engine (iframe).
- * Parent should keep Monaco as the default so the UI is never blank if this fails.
+ * Portable full editor engine (iframe). Preferred default when Electron can host it;
+ * parent keeps Monaco mounted as fallback if this fails or is still booting.
  */
 export const WorkbenchEmbed: React.FC<WorkbenchEmbedProps> = ({
   folderPath,

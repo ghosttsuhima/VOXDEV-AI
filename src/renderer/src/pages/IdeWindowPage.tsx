@@ -5,6 +5,16 @@ import { MonacoCodeEditor } from '../components/MonacoCodeEditor'
 import { IdeTerminal } from '../components/IdeTerminal'
 import { WorkbenchEmbed } from '../components/WorkbenchEmbed'
 import { languageFromPath } from '../../../shared/language'
+import {
+  buildRunCommand,
+  detectLangFromContent,
+  extractRunnableSnippet,
+  langFromPath,
+  parseScratchChoice,
+  scratchNameFor,
+  toScratchSource,
+  type RunLang
+} from '../../../shared/runCommand'
 import type { DirEntry } from '../types/electron'
 import voxdevLogo from '../assets/voxdev-mark.png'
 
@@ -136,6 +146,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [messages, setMessages] = useState<{ role: 'user' | 'note'; text: string }[]>([])
   const [termTabs, setTermTabs] = useState<TermTab[]>([{ key: 'term-1', title: 'powershell' }])
   const [activeTermKey, setActiveTermKey] = useState('term-1')
+  const [pendingRunCommand, setPendingRunCommand] = useState<string | null>(null)
   const [cursor, setCursor] = useState({ line: 1, col: 1 })
   const [zoom, setZoom] = useState(100)
   const [toast, setToast] = useState<string | null>(null)
@@ -148,9 +159,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [workspaceReady, setWorkspaceReady] = useState(false)
   const [explorerLoaded, setExplorerLoaded] = useState(false)
   const canUseWorkbenchEngine = Boolean(window.electronAPI?.workbenchStart)
-  // Monaco is the default so the center pane is never a blank "VOXDEV Editor" shell.
-  // Full portable engine is opt-in once it has proven it can load.
-  const [editorEngine, setEditorEngine] = useState<'workbench' | 'monaco'>('monaco')
+  // Full portable engine is the default when Electron can host it; Monaco is the fallback.
+  const [editorEngine, setEditorEngine] = useState<'workbench' | 'monaco'>(() =>
+    typeof window !== 'undefined' && window.electronAPI?.workbenchStart ? 'workbench' : 'monaco'
+  )
   const [autoOpened, setAutoOpened] = useState(false)
   const [toggles, setToggles] = useState<IdeUiToggles>({
     autoSave: false,
@@ -292,13 +304,13 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       })
       setOpenIds((ids) => (ids.includes(file.id) ? ids : [...ids, file.id]))
       setActiveId(file.id)
-      setEditorEngine('monaco')
+      // Keep the current engine — do not yank the user off a working workbench into Monaco.
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Failed to open file')
     }
   }, [])
 
-  // Always land on an editable Monaco buffer — never leave the center blank.
+  // Prefetch a buffer for Run / Monaco fallback. Do not switch engines here.
   useEffect(() => {
     if (!workspaceReady || !explorerLoaded || autoOpened) return
     if (openIds.length > 0) {
@@ -314,7 +326,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       void openDiskFile(preferred)
       return
     }
-    // Empty folder: open Untitled so Monaco is visible immediately.
+    // Empty folder: open Untitled so Monaco fallback has something to show.
     setAutoOpened(true)
     const fileId = `untitled-${Date.now()}`
     const file: OpenFile = {
@@ -327,7 +339,6 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     setFiles([file])
     setOpenIds([fileId])
     setActiveId(fileId)
-    setEditorEngine('monaco')
   }, [workspaceReady, explorerLoaded, autoOpened, openIds.length, rootEntries, openDiskFile])
 
   const createFile = useCallback((): void => {
@@ -438,6 +449,118 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     setPanelTab('terminal')
     setToggles((current) => ({ ...current, bottomPanel: true }))
   }
+
+  const queueTerminalCommand = useCallback((command: string): void => {
+    setPanelTab('terminal')
+    setToggles((current) => ({ ...current, bottomPanel: true }))
+    setPendingRunCommand(command)
+  }, [])
+
+  const writeScratchAndOpen = useCallback(
+    async (lang: RunLang, source: string): Promise<OpenFile | null> => {
+      const name = scratchNameFor(lang)
+      const targetPath = workspacePath ? `${workspacePath}\\${name}` : name
+      const api = window.electronAPI
+      if (!api?.writeFile) {
+        showToast('Saving scratch file requires the Electron app.')
+        return null
+      }
+      try {
+        await api.writeFile({ path: targetPath, content: source })
+        const file: OpenFile = {
+          id: targetPath,
+          name,
+          path: targetPath,
+          content: source,
+          dirty: false,
+          language: languageFromPath(targetPath)
+        }
+        setFiles((current) => [...current.filter((item) => item.path !== targetPath), file])
+        setOpenIds((ids) => (ids.includes(file.id) ? ids : [...ids, file.id]))
+        setActiveId(file.id)
+        void refreshRoot()
+        return file
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Failed to create scratch file')
+        return null
+      }
+    },
+    [workspacePath, refreshRoot]
+  )
+
+  const runActiveFile = useCallback(async (): Promise<void> => {
+    const file = files.find((item) => item.id === activeId) ?? null
+    if (!file) {
+      showToast('Nothing to run — open a file first')
+      return
+    }
+
+    let runFile = file
+    const pathLang: RunLang = file.path ? langFromPath(file.path) : 'unsupported'
+    const snippet = extractRunnableSnippet(file.content)
+    let runLang: RunLang = pathLang
+
+    if (pathLang === 'unsupported') {
+      const detected = detectLangFromContent(snippet)
+      if (!detected) {
+        showToast('Cannot run this file. Use .js / .ts / .py (or put code in the editor).')
+        return
+      }
+      const defaultChoice = detected === 'python' ? 'py' : detected === 'typescript' ? 'ts' : 'js'
+      const answer = window.prompt(
+        `${file.name} isn't a runnable source file.\n\nCreate a scratch and run it.\nEnter: py   or   js   (or ts)\n\nDetected: ${detected}`,
+        defaultChoice
+      )
+      if (answer === null) return
+      const chosen = parseScratchChoice(answer, detected)
+      if (!chosen || chosen === 'unsupported') {
+        showToast('Enter py or js to create a scratch file.')
+        return
+      }
+      const source = toScratchSource(chosen, snippet)
+      const created = await writeScratchAndOpen(chosen, source)
+      if (!created) return
+      runFile = created
+      runLang = chosen
+    }
+
+    // Save dirty disk files before run.
+    if (runFile.path && runFile.dirty) {
+      await saveFile(runFile)
+    } else if (!runFile.path) {
+      // Untitled buffer: persist a language scratch then run.
+      const nextLang: RunLang =
+        runLang !== 'unsupported' ? runLang : detectLangFromContent(snippet) ?? 'unsupported'
+      if (nextLang === 'unsupported') {
+        showToast('Save the file as .js / .ts / .py before running.')
+        return
+      }
+      const source = toScratchSource(nextLang, snippet)
+      const created = await writeScratchAndOpen(nextLang, source)
+      if (!created) return
+      runFile = created
+      runLang = nextLang
+    }
+
+    if (!runFile.path) {
+      showToast('Save the file before running.')
+      return
+    }
+
+    if (runLang === 'unsupported') {
+      showToast('Cannot run this file type.')
+      return
+    }
+
+    const plan = buildRunCommand(runFile.path, runLang)
+    if (!plan) {
+      showToast(`No runner for ${runLang}`)
+      return
+    }
+
+    showToast(`Running ${runFile.name} (${plan.label})…`)
+    queueTerminalCommand(plan.command)
+  }, [files, activeId, writeScratchAndOpen, queueTerminalCommand, saveFile])
 
   const closeTerminal = (key: string): void => {
     setTermTabs((current) => {
@@ -599,6 +722,18 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       addTerminal()
       return
     }
+    if (
+      actionId === 'run:start' ||
+      actionId === 'run:without-debug' ||
+      actionId === 'run:run-file'
+    ) {
+      void runActiveFile()
+      return
+    }
+    if (actionId === 'run:stop') {
+      showToast('Stop: close the terminal tab or press Ctrl+C in the terminal')
+      return
+    }
     if (actionId === 'view:command-palette' || actionId === 'help:command-palette') {
       openCommandPalette()
       return
@@ -644,6 +779,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         openCommandPalette()
         return
       }
+      if (key === 'f5' && !event.altKey) {
+        event.preventDefault()
+        event.stopPropagation()
+        void runActiveFile()
+        return
+      }
       if (mod && !event.shiftKey && !event.altKey && isBacktick) {
         event.preventDefault()
         event.stopPropagation()
@@ -677,7 +818,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     // Capture so Monaco / focused inputs do not swallow IDE shortcuts
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [activeFile, createFile, openCommandPalette, toggleTerminal])
+  }, [activeFile, createFile, openCommandPalette, toggleTerminal, runActiveFile])
 
   const editorPane = (label: string): React.ReactNode => (
     <div className="iwp-code-editor" aria-label={label}>
@@ -741,6 +882,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       )}
     </div>
   )
+
+  const workbenchActive =
+    editorEngine === 'workbench' &&
+    canUseWorkbenchEngine &&
+    workspaceReady &&
+    Boolean(workspacePath)
 
   return (
     <div
@@ -971,39 +1118,54 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
           <div className="iwp-editor-column">
             <div className="iwp-engine-bar">
               <span>VOXDEV Editor</span>
-              {canUseWorkbenchEngine && (
+              <div className="iwp-engine-bar__actions">
                 <button
                   type="button"
-                  title={
-                    editorEngine === 'workbench'
-                      ? 'Back to Monaco editor'
-                      : 'Try portable full editor engine'
-                  }
+                  className="iwp-run-btn"
+                  title="Run active file (F5 / Ctrl+F5)"
                   onClick={() => {
-                    if (editorEngine === 'workbench') {
-                      setEditorEngine('monaco')
-                      setToggles((current) => ({ ...current, bottomPanel: true }))
-                    } else {
-                      setEditorEngine('workbench')
-                    }
+                    void runActiveFile()
                   }}
                 >
-                  {editorEngine === 'workbench' ? 'Monaco editor' : 'Full editor engine'}
+                  ▶ Run
                 </button>
-              )}
+                {canUseWorkbenchEngine && (
+                  <button
+                    type="button"
+                    title={
+                      editorEngine === 'workbench'
+                        ? 'Back to Monaco editor'
+                        : 'Try portable full editor engine'
+                    }
+                    onClick={() => {
+                      if (editorEngine === 'workbench') {
+                        setEditorEngine('monaco')
+                        setToggles((current) => ({ ...current, bottomPanel: true }))
+                        // Wake Monaco layout after it was display:none under the workbench.
+                        window.setTimeout(() => window.dispatchEvent(new Event('resize')), 30)
+                        window.setTimeout(() => window.dispatchEvent(new Event('resize')), 200)
+                      } else {
+                        setEditorEngine('workbench')
+                      }
+                    }}
+                  >
+                    {editorEngine === 'workbench' ? 'Monaco editor' : 'Full editor engine'}
+                  </button>
+                )}
+              </div>
             </div>
-            {/* Monaco stays mounted underneath so the center is never an empty shell. */}
+            {/* Monaco stays mounted so the center is never blank while workbench boots. */}
             <div
               className="iwp-editor-stage"
               style={{
                 flexDirection: editorSplit === 'down' ? 'column' : 'row',
-                display: editorEngine === 'monaco' ? 'flex' : 'none'
+                display: workbenchActive ? 'none' : 'flex'
               }}
             >
               {editorPane('Editor')}
               {editorSplit !== 'single' && editorPane('Split editor')}
             </div>
-            {editorEngine === 'workbench' && workspaceReady && workspacePath && (
+            {workbenchActive && (
               <div className="iwp-editor-stage iwp-editor-stage--workbench">
                 <WorkbenchEmbed
                   folderPath={workspacePath}
@@ -1015,6 +1177,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                     setToast(message || 'Full editor engine failed — back on Monaco')
                     setEditorEngine('monaco')
                     setToggles((current) => ({ ...current, bottomPanel: true }))
+                    window.setTimeout(() => window.dispatchEvent(new Event('resize')), 30)
                   }}
                 />
               </div>
@@ -1062,6 +1225,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                           sessionKey={tab.key}
                           cwd={workspacePath || 'C:\\Projects\\VOXDEV-AI'}
                           active={panelTab === 'terminal' && tab.key === activeTermKey && toggles.bottomPanel}
+                          runCommand={
+                            tab.key === activeTermKey ? pendingRunCommand : null
+                          }
+                          onRunCommandConsumed={() => setPendingRunCommand(null)}
                         />
                       </div>
                     ))}
@@ -1205,6 +1372,17 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               >
                 <span>New Text File</span>
                 <kbd>Ctrl+N</kbd>
+              </button>
+              <button
+                type="button"
+                className="iwp-palette__item"
+                onClick={() => {
+                  void runActiveFile()
+                  setPaletteOpen(false)
+                }}
+              >
+                <span>Run File</span>
+                <kbd>F5</kbd>
               </button>
               <button
                 type="button"

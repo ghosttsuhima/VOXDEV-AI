@@ -300,6 +300,7 @@ export const IdeMenuBar: React.FC<IdeMenuBarProps> = ({
     run: {
       title: "Run",
       items: [
+        { type: "item", id: "run:run-file", label: "Run File", shortcut: "F5" },
         { type: "item", id: "run:start", label: "Start Debugging", shortcut: "F5" },
         { type: "item", id: "run:without-debug", label: "Run Without Debugging", shortcut: "Ctrl+F5" },
         { type: "item", id: "run:stop", label: "Stop Debugging", shortcut: "Shift+F5", disabled: true },
