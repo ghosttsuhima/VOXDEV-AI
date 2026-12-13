@@ -93,21 +93,63 @@ function findPackageRoot(root: string): string | null {
 }
 
 function launchFromRoot(packageRoot: string): CodeServerLaunch | null {
-  if (!packageRoot) return null
+  if (!packageRoot || !existsSync(packageRoot)) return null
   const winNode = join(packageRoot, 'lib', 'node.exe')
   const unixNode = join(packageRoot, 'lib', 'node')
-  const shBin = join(packageRoot, 'bin', process.platform === 'win32' ? 'code-server.cmd' : 'code-server')
-  if (process.platform === 'win32' && existsSync(winNode)) {
-    // Avoid spawn EINVAL on .cmd — run bundled node against the package root (same as code-server.cmd).
+  // Never return *.cmd/*.bat on modern Node/Electron — spawn EINVAL (CVE-2024-27980).
+  if (process.platform === 'win32') {
+    if (!existsSync(winNode)) return null
     return { command: winNode, prefixArgs: [packageRoot] }
   }
   if (existsSync(unixNode)) {
     return { command: unixNode, prefixArgs: [packageRoot] }
   }
+  const shBin = join(packageRoot, 'bin', 'code-server')
   if (existsSync(shBin)) {
     return { command: shBin, prefixArgs: [] }
   }
   return null
+}
+
+function spawnCodeServerProcess(
+  launch: CodeServerLaunch,
+  args: string[]
+): ChildProcessWithoutNullStreams {
+  const spawnOpts = {
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'] as Array<'ignore' | 'pipe'>,
+    env: {
+      ...process.env,
+      VSCODE_IPC_HOOK_CLI: ''
+    }
+  }
+
+  try {
+    const child = spawn(launch.command, args, spawnOpts) as ChildProcessWithoutNullStreams
+    // Surface async spawn failures (some platforms emit instead of throw).
+    child.on('error', (error) => {
+      console.error('[code-server] child error:', error)
+    })
+    return child
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (process.platform === 'win32' && /EINVAL/i.test(message)) {
+      // Last-resort: cmd.exe /d /s /c with quoted node + args (still avoids spawning .cmd as the image).
+      const quoted = [launch.command, ...args].map((part) => `"${part.replaceAll('"', '\\"')}"`).join(' ')
+      return spawn('cmd.exe', ['/d', '/s', '/c', quoted], {
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'] as Array<'ignore' | 'pipe'>,
+        windowsVerbatimArguments: true,
+        env: {
+          ...process.env,
+          VSCODE_IPC_HOOK_CLI: ''
+        }
+      }) as ChildProcessWithoutNullStreams
+    }
+    throw new Error(
+      `spawn failed for ${launch.command}\nargs: ${args.join(' ')}\n${message}`
+    )
+  }
 }
 
 function findLaunch(root: string): CodeServerLaunch | null {
@@ -327,20 +369,25 @@ export async function startCodeServerForFolder(
     folderPath
   ]
 
-  const child = spawn(launch.command, args, {
-    windowsHide: true,
-    env: {
-      ...process.env,
-      // Keep marketplace on Open VSX (compatible extension host). MS gallery needs extra legal review.
-      VSCODE_IPC_HOOK_CLI: ''
-    }
-  }) as ChildProcessWithoutNullStreams
+  let child: ChildProcessWithoutNullStreams
+  try {
+    child = spawnCodeServerProcess(launch, args)
+  } catch (error) {
+    throw new Error(
+      `Failed to spawn code-server (${launch.command}).\n${error instanceof Error ? error.message : String(error)}`
+    )
+  }
 
   let bootLog = ''
-  child.stdout.on('data', (chunk: Buffer) => {
+  const spawnErrors: string[] = []
+  child.on('error', (error) => {
+    spawnErrors.push(error.message)
+    bootLog += `\r\n[spawn error] ${error.message}\r\n`
+  })
+  child.stdout?.on('data', (chunk: Buffer) => {
     bootLog += chunk.toString('utf8')
   })
-  child.stderr.on('data', (chunk: Buffer) => {
+  child.stderr?.on('data', (chunk: Buffer) => {
     bootLog += chunk.toString('utf8')
   })
 
@@ -353,8 +400,10 @@ export async function startCodeServerForFolder(
     } catch {
       /* ignore */
     }
+    const detail =
+      spawnErrors.join('; ') || (error instanceof Error ? error.message : String(error))
     throw new Error(
-      `code-server failed to start.\n${error instanceof Error ? error.message : String(error)}\n${bootLog.slice(-2000)}`
+      `code-server failed to start (${launch.command}).\n${detail}\n${bootLog.slice(-2000)}`
     )
   }
 

@@ -19,7 +19,8 @@
     "build:win": "npm run build && electron-builder --win",
     "build:mac": "electron-vite build && electron-builder --mac",
     "build:linux": "electron-vite build && electron-builder --linux",
-    "smoke:code-server": "node scripts/smoke-code-server.mjs"
+    "smoke:code-server": "node scripts/smoke-code-server.mjs",
+    "smoke:code-server:electron": "electron scripts/smoke-code-server-electron.mjs"
   },
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.2",
