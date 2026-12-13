@@ -39,22 +39,47 @@ export const IdeTerminal: React.FC<IdeTerminalProps> = ({
   onReadyRef.current = onReady
   onExitRef.current = onExit
 
+  const refit = (): void => {
+    const fit = fitRef.current
+    const term = termRef.current
+    if (!fit || !term) return
+    try {
+      fit.fit()
+      term.scrollToBottom()
+      term.focus()
+      const id = ptyIdRef.current
+      const dims = fit.proposeDimensions()
+      if (id && dims) {
+        window.electronAPI?.terminalResize?.({ id, cols: dims.cols, rows: dims.rows })
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
   const flushPendingRun = (): boolean => {
     const command = pendingRunRef.current
     const id = ptyIdRef.current
     const api = window.electronAPI
     if (!command || !id || !api?.terminalWrite) return false
     pendingRunRef.current = null
-    // Break any hung PowerShell `>>` prompt, then submit the Run line.
+    refit()
+    // Break any hung PowerShell `>>` prompt, then submit the Run line on THIS session only.
     api.terminalWrite({ id, data: '\u0003' })
     window.setTimeout(() => {
-      api.terminalWrite?.({ id, data: `${command}\r` })
+      // Re-read id in case the session was recreated; never write to another tab's PTY.
+      const liveId = ptyIdRef.current
+      if (!liveId || liveId !== id) return
+      api.terminalWrite?.({ id: liveId, data: `${command}\r` })
       try {
-        const w = window as Window & { __voxdevLastRun?: { command: string; at: number } }
-        w.__voxdevLastRun = { command, at: Date.now() }
+        const w = window as Window & {
+          __voxdevLastRun?: { command: string; at: number; termKey: string; ptyId: string }
+        }
+        w.__voxdevLastRun = { command, at: Date.now(), termKey: sessionKey, ptyId: liveId }
       } catch {
         /* ignore */
       }
+      refit()
       onRunConsumedRef.current?.()
     }, 120)
     return true
@@ -174,22 +199,12 @@ export const IdeTerminal: React.FC<IdeTerminalProps> = ({
 
   useEffect(() => {
     if (!active) return
-    const fit = fitRef.current
-    const term = termRef.current
-    if (!fit || !term) return
-    requestAnimationFrame(() => {
-      try {
-        fit.fit()
-        term.focus()
-        const id = ptyIdRef.current
-        const dims = fit.proposeDimensions()
-        if (id && dims) {
-          window.electronAPI?.terminalResize?.({ id, cols: dims.cols, rows: dims.rows })
-        }
-      } catch {
-        /* ignore */
-      }
+    // Active tab must paint: fit after layout (hidden→visible).
+    const t0 = window.requestAnimationFrame(() => {
+      refit()
+      window.setTimeout(refit, 50)
     })
+    return () => window.cancelAnimationFrame(t0)
   }, [active])
 
   // Keep a stable pending command; do not depend on unstable callback identities.

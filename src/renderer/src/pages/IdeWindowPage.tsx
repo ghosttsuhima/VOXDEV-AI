@@ -167,7 +167,11 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [messages, setMessages] = useState<{ role: 'user' | 'note'; text: string }[]>([])
   const [termTabs, setTermTabs] = useState<TermTab[]>([{ key: 'term-1', title: 'powershell' }])
   const [activeTermKey, setActiveTermKey] = useState('term-1')
-  const [pendingRun, setPendingRun] = useState<{ id: number; command: string } | null>(null)
+  const [pendingRun, setPendingRun] = useState<{
+    id: number
+    command: string
+    termKey: string
+  } | null>(null)
   const cursor = { line: 1, col: 1 }
   const [zoom, setZoom] = useState(100)
   const [toast, setToast] = useState<string | null>(null)
@@ -609,14 +613,21 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     setActiveTermKey(key)
     setPanelTab('terminal')
     setToggles((current) => ({ ...current, bottomPanel: true }))
+    // Do not leave a stale Run targeting the previous tab.
+    setPendingRun(null)
   }
 
-  const queueTerminalCommand = useCallback((command: string): void => {
-    // Open terminal panel first; IdeTerminal holds the command until the PTY is ready.
-    setPanelTab('terminal')
-    setToggles((current) => ({ ...current, bottomPanel: true }))
-    setPendingRun({ id: Date.now(), command })
-  }, [])
+  const queueTerminalCommand = useCallback(
+    (command: string): void => {
+      // Always target the selected terminal tab — never fall back to the first session.
+      const termKey = activeTermKey
+      setPanelTab('terminal')
+      setToggles((current) => ({ ...current, bottomPanel: true }))
+      setActiveTermKey(termKey)
+      setPendingRun({ id: Date.now(), command, termKey })
+    },
+    [activeTermKey]
+  )
 
   const writeScratchAndOpen = useCallback(
     async (lang: RunLang, source: string): Promise<OpenFile | null> => {
@@ -1386,23 +1397,33 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               </div>
               <div className="iwp-terminal-body">
                 <div className="iwp-terminal-output">
-                  {/* Keep terminals mounted so Run can deliver into a warm PTY. */}
-                  {termTabs.map((tab) => (
-                    <div
-                      key={tab.key}
-                      className={`iwp-xterm-pane ${tab.key === activeTermKey && panelTab === 'terminal' ? 'is-active' : ''}`}
-                      hidden={panelTab !== 'terminal' || tab.key !== activeTermKey}
-                    >
-                      <IdeTerminal
-                        sessionKey={tab.key}
-                        cwd={workspacePath || 'C:\\Projects\\VOXDEV-AI'}
-                        active={panelTab === 'terminal' && tab.key === activeTermKey && toggles.bottomPanel}
-                        runCommand={tab.key === activeTermKey ? pendingRun?.command ?? null : null}
-                        runId={tab.key === activeTermKey ? pendingRun?.id ?? null : null}
-                        onRunCommandConsumed={() => setPendingRun(null)}
-                      />
-                    </div>
-                  ))}
+                  {/* Keep terminals mounted (visibility only) so xterm keeps size; Run targets pendingRun.termKey. */}
+                  {termTabs.map((tab) => {
+                    const isActivePane = panelTab === 'terminal' && tab.key === activeTermKey
+                    const isRunTarget = pendingRun?.termKey === tab.key
+                    return (
+                      <div
+                        key={tab.key}
+                        className={`iwp-xterm-pane ${isActivePane ? 'is-active' : ''}`}
+                        data-term-key={tab.key}
+                        data-run-target={isRunTarget ? '1' : '0'}
+                        aria-hidden={!isActivePane}
+                      >
+                        <IdeTerminal
+                          sessionKey={tab.key}
+                          cwd={workspacePath || 'C:\\Projects\\VOXDEV-AI'}
+                          active={isActivePane && toggles.bottomPanel}
+                          runCommand={isRunTarget ? pendingRun?.command ?? null : null}
+                          runId={isRunTarget ? pendingRun?.id ?? null : null}
+                          onRunCommandConsumed={() =>
+                            setPendingRun((current) =>
+                              current && current.termKey === tab.key ? null : current
+                            )
+                          }
+                        />
+                      </div>
+                    )
+                  })}
                   {panelTab === 'problems' && <div className="iwp-term-muted">No problems detected.</div>}
                   {panelTab === 'output' && <div className="iwp-term-muted">Output is empty.</div>}
                   {panelTab === 'debug' && <div className="iwp-term-muted">Debug console is idle.</div>}

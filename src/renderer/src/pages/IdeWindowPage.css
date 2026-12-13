@@ -662,11 +662,16 @@
     position: absolute;
     inset: 0;
     padding: 4px 6px;
-  }
-
-  .iwp-xterm-pane:not(.is-active) {
+    /* Keep layout size even when inactive so xterm/PTY stay healthy. */
     visibility: hidden;
     pointer-events: none;
+    z-index: 0;
+  }
+
+  .iwp-xterm-pane.is-active {
+    visibility: visible;
+    pointer-events: auto;
+    z-index: 2;
   }
 
   .iwp-xterm-host {
