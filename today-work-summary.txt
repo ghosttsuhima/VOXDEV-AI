@@ -1,0 +1,98 @@
+VOXDEV AI — work summary
+Saturday, 12 December 2026
+
+This file is a plain summary of what we built together today. Nothing here is a commit. The changes are saved in the project files.
+
+
+1. One application root
+The nested Electron app was folded into a single project at VOXDEV-AI.
+Electron main and preload now live in electron/main.ts and electron/preload.ts.
+The window that opens a second IDE uses the window that sent the request, so closing or minimizing the IDE window does not close Home.
+Typecheck and the dev app were run against this layout.
+
+
+2. Edit in IDE
+Edit in IDE is not a standalone button. It sits in the layout menu on the Home top bar:
+- Split Down (Ctrl+Shift+D)
+- Split Right (Ctrl+D)
+- Edit in IDE (Ctrl+Shift+N)
+File > Open IDE uses the same action.
+Choosing it opens a second window for the selected folder and leaves the Home window open.
+The IDE uses the folder you picked. It does not ship a hardcoded sample project.
+
+
+3. IDE window
+The new window is a Cursor-style shell: menu bar, explorer, editor, terminal, and an agent side panel.
+Menus, new text files, splits, zoom, and the command palette are wired as preview actions.
+The terminal and agent reply with preview text only. No real agent or command runner was added.
+The global title bar is hidden in this window so the IDE does not show two title bars.
+
+
+4. IDE title-bar controls
+These match Cursor’s names, shortcuts, and window icons:
+- Left: Toggle Primary Side Bar (Ctrl+B) — explorer
+- Toggle Panel (Ctrl+J) — bottom panel
+- Toggle Secondary Side Bar (Ctrl+Alt+B) — agent side bar
+- Settings (Ctrl+,) — status bar, word wrap (Alt+Z), auto save
+- Agents Window — opens the agent side bar
+Ctrl+Alt+B is handled on its own, so it is not swallowed by Ctrl+B.
+The icon shows the active region filled, and an outline when that region is hidden.
+
+
+5. Signed-in profile
+The Home sidebar footer shows the account: a round avatar with the email’s first letter, and the email itself.
+Clicking it opens Settings. The tooltip says who is signed in.
+File > Settings opens the same dialog. Open IDE in that menu still works.
+Sign out returns to the login screen.
+Theme colors use the --vox-* variables (background, text, sidebar, border, accent, font size).
+
+
+6. Settings window
+Settings is a side-nav dialog. Search filters the rows on the open tab.
+
+Tabs:
+- General — sign out
+- Appearance — font size and accent (these still update the workspace)
+- Agents — points to Chat for runtime and message behavior
+- Chat
+- Models
+- Remote Control
+- Source Control
+- Code Intelligence
+- Plan & Usage
+- Beta
+- Docs — opens https://docs.voxdev.ai in a new tab and does not change the current settings page
+
+Chat:
+- Submit with Ctrl+Enter (off by default)
+- New Chat Runtime: Last Used, Local, Cloud Sandbox
+- New Messages and queued messages: Steer, Queue, Interrupt
+- Usage Summary: Auto, Always, Never
+- Voice and dictation: microphone, voice chat, feedback sounds, agent voice (speed and name, with a short preview), language, and dictation keywords (default keyword is “submit”)
+
+Models:
+- Toggles for Cursor Grok 4.6, Composer 2.5, Sonnet 4.5, Gemini 2.5 Pro, and GPT-4.1
+- Ollama local base URL, Gemini API key, and OpenRouter API key, stored only in local settings
+
+Remote Control:
+- Enable remote control, mobile companion, SSH auto-reconnect, and local bridge port
+
+Source Control:
+- Auto-fetch, AI commit messages, auto-stage, and default branch name
+
+Code Intelligence:
+- Codebase indexing with a short Re-index preview (“Indexing...”)
+- VOXDEV Tab autocomplete, inline TypeScript diagnostics, and semantic symbol search
+
+Plan & Usage:
+- A local preview of the Pro plan and monthly usage bars
+
+Beta:
+- Hinglish voice, time-machine undo, parallel agents, and experimental UI transitions
+
+All of these fields live on AppSettings, with defaults in DEFAULT_SETTINGS, so the app and the dialog stay in sync.
+The renderer typecheck passed after the new tabs were added.
+
+
+What was left as preview
+The agent panel, terminal, remote control, indexing, plan management, and API keys are interface and local state only. They do not call a real agent, run git, or send keys anywhere.

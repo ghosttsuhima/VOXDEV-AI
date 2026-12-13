@@ -1,0 +1,120 @@
+.imb-root {
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    -webkit-app-region: no-drag;
+  }
+  
+  .imb-top-item {
+    position: relative;
+  }
+  
+  .imb-trigger {
+    background: transparent;
+    border: none;
+    color: #cccccc;
+    font-family: inherit;
+    font-size: 12px;
+    padding: 4px 7px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  
+  .imb-trigger:hover,
+  .imb-trigger.is-open {
+    background-color: #262626;
+    color: #ffffff;
+  }
+  
+  .imb-dropdown,
+  .imb-submenu {
+    position: absolute;
+    min-width: 240px;
+    background-color: #181818;
+    border: 1px solid #2e2e2e;
+    border-radius: 7px;
+    padding: 4px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+    z-index: 1200;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  
+  .imb-dropdown {
+    top: calc(100% + 2px);
+    left: 0;
+  }
+  
+  .imb-submenu {
+    top: -5px;
+    left: calc(100% + 4px);
+  }
+  
+  .imb-item-wrap {
+    position: relative;
+  }
+  
+  .imb-item {
+    width: 100%;
+    background: transparent;
+    border: none;
+    border-radius: 5px;
+    padding: 5px 10px 5px 6px;
+    color: #e0e0e0;
+    font-family: inherit;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    cursor: pointer;
+    text-align: left;
+    white-space: nowrap;
+  }
+  
+  .imb-item:hover:not(:disabled),
+  .imb-item.is-hovered {
+    background-color: #2a2a2a;
+    color: #ffffff;
+  }
+  
+  .imb-item:disabled {
+    color: #5e5e5e;
+    cursor: default;
+  }
+  
+  .imb-item__left {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  
+  .imb-check {
+    width: 14px;
+    text-align: center;
+    font-size: 11px;
+    color: #e5e5e5;
+  }
+  
+  .imb-item__right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  
+  .imb-shortcut {
+    color: #858585;
+    font-size: 11.5px;
+  }
+  
+  .imb-arrow {
+    color: #858585;
+    font-size: 13px;
+  }
+  
+  .imb-divider {
+    height: 1px;
+    background-color: #292929;
+    margin: 4px 6px;
+  }

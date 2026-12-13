@@ -1,12 +1,15 @@
 node_modules/
 dist/
 dist-electron/
+out/
 release/
+.DS_Store
+.eslintcache
 .env
 .env.*
 !.env.example
 *.log
+*.log*
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
-.DS_Store

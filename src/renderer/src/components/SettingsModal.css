@@ -1,0 +1,457 @@
+.settings-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.settings-dialog {
+  width: min(360px, calc(100vw - 32px));
+  background: #1c1c1c;
+  color: #e5e5e5;
+  border: 1px solid #333333;
+  border-radius: 10px;
+  padding: 14px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.settings-dialog__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.settings-dialog__header h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.settings-dialog__header button {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #cccccc;
+  cursor: pointer;
+  font-size: 16px;
+}
+
+.settings-dialog__header button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.settings-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.settings-field input[type='number'] {
+  width: 72px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid #3a3a3a;
+  background: #141414;
+  color: #e5e5e5;
+  padding: 0 8px;
+}
+
+.settings-signout {
+  width: 100%;
+  height: 32px;
+  margin-top: 6px;
+  border: 1px solid #3a3a3a;
+  border-radius: 6px;
+  background: transparent;
+  color: #e5e5e5;
+  cursor: pointer;
+}
+
+.settings-signout:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+/* ================= CHAT & VOICE SETTINGS ================= */
+.sm-row--stack {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  
+  .sm-row__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  
+  .sm-select--mic {
+    max-width: 260px;
+    text-overflow: ellipsis;
+  }
+  
+  .sm-mic-meter {
+    height: 3px;
+    width: 100%;
+    border-radius: 999px;
+    background-color: var(--vox-border);
+    overflow: hidden;
+  }
+  
+  .sm-mic-meter__fill {
+    width: 18%;
+    height: 100%;
+    background-color: var(--vox-accent);
+    border-radius: 999px;
+    opacity: 0.7;
+  }
+  
+  .sm-voice-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  
+  .sm-play-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 1px solid var(--vox-border);
+    background-color: var(--vox-bg);
+    color: var(--vox-text);
+    font-size: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  
+  .sm-play-btn:hover,
+  .sm-play-btn.is-playing {
+    border-color: var(--vox-accent);
+    color: var(--vox-accent);
+  }
+  
+  .sm-inline-link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--vox-accent);
+    font-size: inherit;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  
+  .sm-keywords-box {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-height: 36px;
+    padding: 5px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--vox-border);
+    background-color: var(--vox-bg);
+  }
+  
+  .sm-keyword-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    border-radius: 5px;
+    background-color: rgba(128, 128, 128, 0.2);
+    color: var(--vox-text);
+    font-size: 12px;
+  }
+  
+  .sm-keyword-chip button {
+    background: none;
+    border: none;
+    color: var(--vox-text-muted);
+    cursor: pointer;
+    padding: 0;
+    font-size: 13px;
+    line-height: 1;
+  }
+  
+  .sm-keyword-chip button:hover {
+    color: var(--vox-text);
+  }
+  
+  .sm-keyword-input {
+    flex: 1;
+    min-width: 140px;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--vox-text);
+    font-family: inherit;
+    font-size: 12px;
+  }
+
+.sm-window {
+  width: min(860px, calc(100vw - 48px));
+  height: min(640px, calc(100vh - 48px));
+  display: flex;
+  background: #1c1c1c;
+  color: var(--vox-text, #e5e5e5);
+  border: 1px solid var(--vox-border, #333);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+}
+
+.sm-nav {
+  width: 196px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 8px;
+  background: var(--vox-sidebar, #141414);
+  border-right: 1px solid var(--vox-border, #333);
+  overflow: auto;
+}
+
+.sm-nav__item {
+  height: 30px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--vox-text-muted, #9a9a9a);
+  text-align: left;
+  padding: 0 10px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.sm-nav__divider {
+  height: 1px;
+  margin: 8px 6px;
+  background: var(--vox-border, #333);
+  flex-shrink: 0;
+}
+
+.sm-nav__external {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sm-nav__item:hover,
+.sm-nav__item.is-active {
+  background: rgba(128, 128, 128, 0.16);
+  color: var(--vox-text, #eee);
+}
+
+.sm-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sm-header {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--vox-border, #333);
+}
+
+.sm-header h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sm-search {
+  margin-left: auto;
+  width: 180px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--vox-border, #333);
+  background: var(--vox-bg, #141414);
+  color: var(--vox-text, #eee);
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.sm-header > button {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--vox-text, #eee);
+  cursor: pointer;
+  font-size: 16px;
+}
+
+.sm-scroll {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sm-card {
+  border: 1px solid var(--vox-border, #333);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  padding: 4px 12px;
+}
+
+.sm-row {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+}
+
+.sm-row + .sm-row {
+  border-top: 1px solid var(--vox-border, #2a2a2a);
+}
+
+.sm-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.sm-row strong {
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.sm-subtext {
+  color: var(--vox-text-muted, #8a8a8a);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.sm-section-title {
+  font-size: 12px;
+  color: var(--vox-text-muted, #8a8a8a);
+  margin-top: 4px;
+}
+
+.sm-select,
+.sm-number {
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--vox-border, #333);
+  background: var(--vox-bg, #141414);
+  color: var(--vox-text, #eee);
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.sm-text-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--vox-border, #333);
+  background: transparent;
+  color: var(--vox-text, #eee);
+  cursor: pointer;
+}
+
+.sm-toggle {
+  width: 36px;
+  height: 20px;
+  border: none;
+  border-radius: 999px;
+  background: #3a3a3a;
+  padding: 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sm-toggle span {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+
+.sm-toggle.is-on {
+  background: var(--vox-accent, #3b82f6);
+}
+
+.sm-toggle.is-on span {
+  transform: translateX(16px);
+}
+
+.sm-input {
+  width: 100%;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid var(--vox-border, #333);
+  background: var(--vox-bg, #141414);
+  color: var(--vox-text, #eee);
+  padding: 0 10px;
+  font-size: 12px;
+  font-family: inherit;
+}
+
+.sm-input--sm {
+  width: 120px;
+}
+
+.sm-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--vox-border, #333);
+  background: transparent;
+  color: var(--vox-text, #eee);
+  cursor: pointer;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.sm-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.sm-inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.sm-usage-bar {
+  height: 4px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--vox-border, #333);
+  overflow: hidden;
+}
+
+.sm-usage-bar__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--vox-accent, #3b82f6);
+}

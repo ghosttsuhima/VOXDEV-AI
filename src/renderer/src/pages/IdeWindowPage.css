@@ -1,0 +1,648 @@
+.iwp-shell {
+    display: flex;
+    flex-direction: column;
+    width: 100vw;
+    height: 100vh;
+    background-color: #141414;
+    color: #dcdcdc;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+    font-size: 12.5px;
+    overflow: hidden;
+    user-select: none;
+  }
+  
+  /* Titlebar */
+  .iwp-titlebar {
+    height: 34px;
+    background-color: #111111;
+    border-bottom: 1px solid #222222;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 8px;
+    -webkit-app-region: drag;
+    flex-shrink: 0;
+  }
+  
+  .iwp-titlebar__left,
+  .iwp-titlebar__right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    -webkit-app-region: no-drag;
+  }
+  
+  .iwp-logo-box {
+    width: 20px;
+    height: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  
+  .iwp-titlebar__center {
+    font-size: 12px;
+    color: #a3a3a3;
+    font-weight: 500;
+  }
+  
+  .iwp-upgrade-btn {
+    height: 22px;
+    padding: 0 10px;
+    border-radius: 5px;
+    border: 1px solid #303030;
+    background-color: #1e1e1e;
+    color: #e2e2e2;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  
+  .iwp-layout-toggles {
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    -webkit-app-region: no-drag;
+  }
+  
+  .iwp-icon-btn {
+    width: 22px;
+    height: 22px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: #cccccc;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    flex-shrink: 0;
+  }
+
+  .iwp-icon-btn svg {
+    display: block;
+  }
+  
+  .iwp-icon-btn:hover,
+  .iwp-icon-btn.is-active {
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+  }
+
+  .iwp-settings-anchor {
+    position: relative;
+    display: flex;
+  }
+
+  .iwp-settings-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    min-width: 220px;
+    background-color: #1f1f1f;
+    border: 1px solid #3c3c3c;
+    border-radius: 6px;
+    padding: 4px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .iwp-settings-menu button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    background: transparent;
+    border: none;
+    color: #cccccc;
+    font-size: 13px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .iwp-settings-menu button:hover {
+    background-color: #094771;
+    color: #ffffff;
+  }
+
+  .iwp-settings-menu button span:last-child {
+    color: #8a8a8a;
+    font-size: 12px;
+  }
+
+  .iwp-settings-menu button:hover span:last-child {
+    color: #d6d6d6;
+  }
+
+  .iwp-agents-btn {
+    height: 22px;
+    margin-left: 8px;
+    padding: 0 8px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 6px;
+    background: transparent;
+    color: #cccccc;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .iwp-agents-btn:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+  
+  .iwp-win-controls {
+    display: flex;
+    height: 34px;
+  }
+  
+  .iwp-win-controls button {
+    width: 40px;
+    height: 100%;
+    border: none;
+    background: transparent;
+    color: #bdbdbd;
+    cursor: pointer;
+  }
+  
+  .iwp-win-controls button:hover {
+    background-color: #262626;
+    color: #ffffff;
+  }
+  
+  .iwp-win-controls button.is-close:hover {
+    background-color: #c42b1c;
+  }
+  
+  /* Body 3-Column Split */
+  .iwp-body {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+  
+  /* Left Explorer */
+  .iwp-explorer {
+    width: 220px;
+    background-color: #111111;
+    border-right: 1px solid #222222;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+  
+  .iwp-explorer__header {
+    padding: 8px 12px 6px;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    color: #8a8a8a;
+  }
+  
+  .iwp-explorer__folder-title {
+    padding: 5px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #d4d4d4;
+  }
+  
+  .iwp-explorer__tree {
+    flex: 1;
+    overflow-y: auto;
+    padding: 2px 4px;
+  }
+  
+  .iwp-tree-row {
+    width: 100%;
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    padding: 4px 8px;
+    color: #cccccc;
+    font-family: inherit;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    text-align: left;
+  }
+  
+  .iwp-tree-row:hover,
+  .iwp-tree-row.is-selected {
+    background-color: #232323;
+    color: #ffffff;
+  }
+  
+  .iwp-tree-caret {
+    color: #777777;
+    font-size: 11px;
+  }
+  
+  .iwp-explorer__sections {
+    border-top: 1px solid #222222;
+  }
+  
+  .iwp-section-row {
+    padding: 6px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #9a9a9a;
+    border-bottom: 1px solid #1e1e1e;
+  }
+  
+  /* Center Column */
+  .iwp-center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  
+  .iwp-editor-stage {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    background-color: #141414;
+  }
+  
+  .iwp-welcome {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+  }
+  
+  .iwp-shortcuts {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 240px;
+  }
+  
+  .iwp-shortcuts > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #8a8a8a;
+  }
+  
+  .iwp-shortcuts kbd {
+    background-color: #1f1f1f;
+    border: 1px solid #2e2e2e;
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 11px;
+    color: #cccccc;
+    font-family: inherit;
+  }
+  
+  .iwp-code-editor {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  
+  .iwp-editor-tabbar {
+    height: 32px;
+    background-color: #111111;
+    border-bottom: 1px solid #222222;
+    display: flex;
+    align-items: center;
+  }
+  
+  .iwp-editor-tab {
+    height: 100%;
+    padding: 0 12px;
+    background-color: #141414;
+    border-right: 1px solid #222222;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+  
+  .iwp-editor-tab button {
+    background: none;
+    border: none;
+    color: #8a8a8a;
+    cursor: pointer;
+  }
+  
+  .iwp-textarea {
+    flex: 1;
+    background-color: #141414;
+    color: #e5e5e5;
+    border: none;
+    outline: none;
+    resize: none;
+    padding: 14px;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 13px;
+    line-height: 1.55;
+    white-space: pre;
+    user-select: text;
+  }
+  
+  .iwp-textarea.is-wrap {
+    white-space: pre-wrap;
+  }
+  
+  /* Bottom Terminal Panel */
+  .iwp-bottom-panel {
+    height: 220px;
+    border-top: 1px solid #242424;
+    background-color: #121212;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+  
+  .iwp-bottom-panel__header {
+    height: 32px;
+    padding: 0 10px;
+    border-bottom: 1px solid #1e1e1e;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  
+  .iwp-bottom-tabs {
+    display: flex;
+    gap: 14px;
+  }
+  
+  .iwp-bottom-tabs button {
+    background: none;
+    border: none;
+    border-bottom: 1.5px solid transparent;
+    color: #8a8a8a;
+    font-size: 12px;
+    padding: 6px 0;
+    cursor: pointer;
+  }
+  
+  .iwp-bottom-tabs button.is-active {
+    color: #ffffff;
+    border-bottom-color: #e5e5e5;
+  }
+  
+  .iwp-bottom-actions {
+    display: flex;
+    gap: 6px;
+  }
+  
+  .iwp-bottom-actions button {
+    background: none;
+    border: none;
+    color: #9a9a9a;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  
+  .iwp-terminal-body {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+  
+  .iwp-terminal-output {
+    flex: 1;
+    padding: 10px 12px;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 12px;
+    overflow-y: auto;
+    user-select: text;
+  }
+  
+  .iwp-term-line {
+    margin-bottom: 4px;
+    color: #d4d4d4;
+  }
+  
+  .iwp-term-form {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  
+  .iwp-term-form input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 12px;
+  }
+  
+  .iwp-term-muted {
+    color: #777777;
+  }
+  
+  .iwp-terminal-list {
+    width: 130px;
+    border-left: 1px solid #1e1e1e;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  
+  .iwp-terminal-list button {
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    padding: 5px 8px;
+    color: #9a9a9a;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+  
+  .iwp-terminal-list button.is-active {
+    background-color: #242424;
+    color: #ffffff;
+  }
+  
+  /* Right Agent Panel */
+  .iwp-agent-panel {
+    width: 310px;
+    background-color: #111111;
+    border-left: 1px solid #222222;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 10px;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  
+  .iwp-agent-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: #e5e5e5;
+  }
+  
+  .iwp-agent-header__actions {
+    display: flex;
+    gap: 6px;
+  }
+  
+  .iwp-agent-header__actions button {
+    background: none;
+    border: none;
+    color: #9a9a9a;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  
+  .iwp-agent-composer {
+    background-color: #191919;
+    border: 1px solid #2b2b2b;
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  
+  .iwp-agent-composer textarea {
+    width: 100%;
+    background: transparent;
+    border: none;
+    outline: none;
+    resize: none;
+    color: #f0f0f0;
+    font-family: inherit;
+    font-size: 12.5px;
+    user-select: text;
+  }
+  
+  .iwp-agent-composer__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  
+  .iwp-mini-pill {
+    background-color: #232323;
+    border: 1px solid #323232;
+    border-radius: 6px;
+    color: #cccccc;
+    font-size: 11.5px;
+    padding: 3px 8px;
+    cursor: pointer;
+  }
+  
+  .iwp-send-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: none;
+    background-color: #f5f5f5;
+    color: #111111;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  
+  .iwp-agent-messages {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  
+  .iwp-msg {
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    line-height: 1.45;
+    user-select: text;
+  }
+  
+  .iwp-msg--user {
+    background-color: #222222;
+    color: #ffffff;
+  }
+  
+  .iwp-msg--assistant {
+    background-color: #181818;
+    border: 1px solid #262626;
+    color: #cfcfcf;
+  }
+  
+  /* Status Bar */
+  .iwp-statusbar {
+    height: 22px;
+    background-color: #111111;
+    border-top: 1px solid #222222;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #8a8a8a;
+    flex-shrink: 0;
+  }
+  
+  .iwp-statusbar__right {
+    display: flex;
+    gap: 14px;
+  }
+  
+  .iwp-model-menu {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 6px);
+    min-width: 140px;
+    background-color: #1c1c1c;
+    border: 1px solid #3a3a3a;
+    border-radius: 8px;
+    padding: 4px;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .iwp-model-menu button {
+    background: transparent;
+    border: none;
+    color: #e5e5e5;
+    text-align: left;
+    padding: 6px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .iwp-model-menu button:hover {
+    background-color: #2a2a2a;
+  }
+
+  .iwp-toast {
+    position: fixed;
+    bottom: 32px;
+    right: 16px;
+    background-color: #242424;
+    border: 1px solid #383838;
+    color: #ffffff;
+    font-size: 12px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    z-index: 2000;
+  }
