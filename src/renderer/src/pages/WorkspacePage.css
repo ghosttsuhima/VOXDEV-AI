@@ -875,6 +875,16 @@
   box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.35);
 }
 
+.ide-mic-btn.is-transcribing {
+  color: #fbbf24;
+  background-color: rgba(251, 191, 36, 0.12);
+}
+
+.ide-mic-btn.is-speaking {
+  color: #34d399;
+  background-color: rgba(52, 211, 153, 0.12);
+}
+
 .ide-center-keyform__sep {
   border: none;
   border-top: 1px solid #333;

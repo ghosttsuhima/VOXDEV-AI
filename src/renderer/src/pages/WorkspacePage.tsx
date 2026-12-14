@@ -12,7 +12,8 @@ import {
   ensureMicrophoneAccess,
   speakAssistantReply,
   startVoiceDictation,
-  type VoiceListenHandle
+  type VoiceListenHandle,
+  type VoicePhase
 } from '../lib/voiceAssistant'
 
 type NavTab = 'new-chat' | 'automations' | 'customize'
@@ -74,6 +75,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [provider, setProvider] = useState<AgentProvider>('groq')
   const [selectedModel, setSelectedModel] = useState('Groq')
   const [isVoiceActive, setIsVoiceActive] = useState(false)
+  const [voicePhase, setVoicePhase] = useState<VoicePhase>('idle')
   const [hasVoiceKey, setHasVoiceKey] = useState(false)
   const [voiceKeyDraft, setVoiceKeyDraft] = useState('')
   const [voiceId, setVoiceId] = useState('nadine')
@@ -445,7 +447,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
   const speakReply = async (replyText: string): Promise<void> => {
     if (!settings.voiceChat || !voiceModeRef.current) return
+    setVoicePhase('speaking')
     const spoken = await speakAssistantReply(replyText, voiceId || settings.agentVoiceName)
+    setVoicePhase('idle')
     if (!spoken.ok) {
       setMessages((current) => [
         ...current,
@@ -529,12 +533,12 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   }
 
   const toggleVoiceMode = async (): Promise<void> => {
-    if (isVoiceActive) {
-      voiceModeRef.current = false
-      stopVoiceListen()
-      setIsVoiceActive(false)
+    // Second click while recording → stop & transcribe (cloud STT).
+    if (isVoiceActive && voicePhase === 'listening') {
+      voiceListenRef.current?.stop()
       return
     }
+    if (voicePhase === 'transcribing' || voicePhase === 'speaking') return
 
     const mic = await ensureMicrophoneAccess()
     if (!mic.ok) {
@@ -545,19 +549,44 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       return
     }
 
+    const sttStatus = await window.electronAPI?.aiSttStatus?.()
+    if (sttStatus && !sttStatus.hasGroqKey && !sttStatus.hasOpenRouterKey && !sttStatus.hasVoiceKey) {
+      setShowKeyForm(true)
+      setMessages((current) => [
+        ...current,
+        {
+          role: 'note',
+          text: 'Cloud speech needs a Groq or OpenRouter key (encrypted). Add one in API key, then try the mic again.'
+        }
+      ])
+      return
+    }
+
     voiceModeRef.current = true
     setIsVoiceActive(true)
+    setVoicePhase('listening')
     setMessages((current) => [
       ...current,
       {
         role: 'note',
-        text: `Listening… speak your question (${voiceProviderLabel} will read the reply).`
+        text: 'Listening… click the mic again when done (Groq Whisper / OpenRouter STT).'
       }
     ])
 
     const handle = startVoiceDictation({
-      lang: settings.voiceLanguage === 'Hindi' ? 'hi-IN' : 'en-IN',
-      onPartial: (partial) => setPrompt(partial),
+      lang: settings.voiceLanguage === 'Hindi' ? 'hi' : 'en',
+      onPhase: (phase) => {
+        setVoicePhase(phase)
+        if (phase === 'transcribing') {
+          setMessages((current) => [
+            ...current,
+            { role: 'note', text: 'Transcribing…' }
+          ])
+        }
+      },
+      onPartial: (partial) => {
+        if (partial && partial !== 'Transcribing…') setPrompt(partial)
+      },
       onFinal: (finalText) => {
         stopVoiceListen()
         setIsVoiceActive(false)
@@ -568,17 +597,20 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         stopVoiceListen()
         voiceModeRef.current = false
         setIsVoiceActive(false)
+        setVoicePhase('idle')
         setMessages((current) => [...current, { role: 'note', text: message }])
       },
       onEnd: () => {
         voiceListenRef.current = null
-        if (voiceModeRef.current) setIsVoiceActive(false)
+        setIsVoiceActive(false)
+        setVoicePhase((p) => (p === 'speaking' ? p : 'idle'))
       }
     })
 
     if ('error' in handle) {
       voiceModeRef.current = false
       setIsVoiceActive(false)
+      setVoicePhase('idle')
       setMessages((current) => [...current, { role: 'note', text: handle.error }])
       return
     }
@@ -1509,13 +1541,26 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       {/* Mic Icon */}
                       <button
                         type="button"
-                        className={`ide-mic-btn ${isVoiceActive ? 'is-listening' : ''}`}
+                        className={`ide-mic-btn ${
+                          voicePhase === 'listening'
+                            ? 'is-listening'
+                            : voicePhase === 'transcribing'
+                              ? 'is-transcribing'
+                              : voicePhase === 'speaking'
+                                ? 'is-speaking'
+                                : ''
+                        }`}
                         title={
-                          isVoiceActive
-                            ? 'Stop listening'
-                            : `Voice assistant (${voiceProviderLabel})`
+                          voicePhase === 'listening'
+                            ? 'Stop & transcribe'
+                            : voicePhase === 'transcribing'
+                              ? 'Transcribing…'
+                              : voicePhase === 'speaking'
+                                ? 'Speaking…'
+                                : `Voice assistant (${voiceProviderLabel})`
                         }
                         aria-pressed={isVoiceActive}
+                        disabled={voicePhase === 'transcribing' || voicePhase === 'speaking'}
                         onClick={() => void toggleVoiceMode()}
                       >
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none">

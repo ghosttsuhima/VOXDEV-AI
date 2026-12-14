@@ -238,6 +238,27 @@ const authAPI = {
     errors: Partial<Record<'groq' | 'google' | 'openrouter', string>>
   }> => ipcRenderer.invoke('ai:list-models'),
   aiClearHistory: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('ai:clear-history'),
+  aiStt: (payload: {
+    audioBase64: string
+    format?: string
+    language?: string
+  }): Promise<
+    | {
+        ok: true
+        text: string
+        backend: 'groq' | 'openrouter'
+        model: string
+        providerLabel: string
+      }
+    | { ok: false; error: string; status?: number; backend?: 'groq' | 'openrouter' }
+  > => ipcRenderer.invoke('ai:stt', payload),
+  aiSttStatus: (): Promise<{
+    ok: true
+    hasGroqKey: boolean
+    hasOpenRouterKey: boolean
+    hasVoiceKey: boolean
+    preferredBackend: 'groq' | 'openrouter' | null
+  }> => ipcRenderer.invoke('ai:stt-status'),
   aiTts: (payload: {
     text: string
     voice?: string

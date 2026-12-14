@@ -22,7 +22,8 @@ import {
   ensureMicrophoneAccess,
   speakAssistantReply,
   startVoiceDictation,
-  type VoiceListenHandle
+  type VoiceListenHandle,
+  type VoicePhase
 } from '../lib/voiceAssistant'
 
 interface IdeWindowPageProps {
@@ -240,6 +241,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     'HeyGen Voice Turbo (via OpenRouter)'
   )
   const [isVoiceActive, setIsVoiceActive] = useState(false)
+  const [voicePhase, setVoicePhase] = useState<VoicePhase>('idle')
   const [showKeyForm, setShowKeyForm] = useState(false)
   const [keyFormProvider, setKeyFormProvider] = useState<AgentProvider>('groq')
   const [keyDraft, setKeyDraft] = useState('')
@@ -1159,7 +1161,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       setMessages((current) => [...current, ...next])
 
       if (voiceModeRef.current && result.text) {
+        setVoicePhase('speaking')
         const spoken = await speakAssistantReply(result.text, voiceId)
+        setVoicePhase('idle')
         if (!spoken.ok) {
           setMessages((current) => [
             ...current,
@@ -1179,12 +1183,11 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   }
 
   const toggleVoiceMode = async (): Promise<void> => {
-    if (isVoiceActive) {
-      voiceModeRef.current = false
-      stopVoiceListen()
-      setIsVoiceActive(false)
+    if (isVoiceActive && voicePhase === 'listening') {
+      voiceListenRef.current?.stop()
       return
     }
+    if (voicePhase === 'transcribing' || voicePhase === 'speaking') return
 
     const mic = await ensureMicrophoneAccess()
     if (!mic.ok) {
@@ -1195,19 +1198,41 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       return
     }
 
+    const sttStatus = await window.electronAPI?.aiSttStatus?.()
+    if (sttStatus && !sttStatus.hasGroqKey && !sttStatus.hasOpenRouterKey && !sttStatus.hasVoiceKey) {
+      setShowKeyForm(true)
+      setMessages((current) => [
+        ...current,
+        {
+          role: 'note',
+          text: 'Cloud speech needs a Groq or OpenRouter key. Add one via API Key, then try again.'
+        }
+      ])
+      return
+    }
+
     voiceModeRef.current = true
     setIsVoiceActive(true)
+    setVoicePhase('listening')
     setMessages((current) => [
       ...current,
       {
         role: 'note',
-        text: `Listening… (${voiceProviderLabel} will speak the reply)`
+        text: 'Listening… click mic again when done (Groq Whisper STT → HeyGen TTS).'
       }
     ])
 
     const handle = startVoiceDictation({
-      lang: 'en-IN',
-      onPartial: (partial) => setAgentDraft(partial),
+      lang: 'en',
+      onPhase: (phase) => {
+        setVoicePhase(phase)
+        if (phase === 'transcribing') {
+          setMessages((current) => [...current, { role: 'note', text: 'Transcribing…' }])
+        }
+      },
+      onPartial: (partial) => {
+        if (partial && partial !== 'Transcribing…') setAgentDraft(partial)
+      },
       onFinal: (finalText) => {
         stopVoiceListen()
         setIsVoiceActive(false)
@@ -1218,17 +1243,20 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         stopVoiceListen()
         voiceModeRef.current = false
         setIsVoiceActive(false)
+        setVoicePhase('idle')
         setMessages((current) => [...current, { role: 'note', text: message }])
       },
       onEnd: () => {
         voiceListenRef.current = null
-        if (voiceModeRef.current) setIsVoiceActive(false)
+        setIsVoiceActive(false)
+        setVoicePhase((p) => (p === 'speaking' ? p : 'idle'))
       }
     })
 
     if ('error' in handle) {
       voiceModeRef.current = false
       setIsVoiceActive(false)
+      setVoicePhase('idle')
       setMessages((current) => [...current, { role: 'note', text: handle.error }])
       return
     }
@@ -2342,15 +2370,29 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                 <div className="iwp-agent-composer__right">
                   <button
                     type="button"
-                    className={`iwp-mic-btn ${isVoiceActive ? 'is-listening' : ''}`}
+                    className={`iwp-mic-btn ${
+                      voicePhase === 'listening'
+                        ? 'is-listening'
+                        : voicePhase === 'transcribing'
+                          ? 'is-transcribing'
+                          : voicePhase === 'speaking'
+                            ? 'is-speaking'
+                            : ''
+                    }`}
                     title={
-                      isVoiceActive
-                        ? 'Stop listening'
-                        : `Voice assistant — ${voiceProviderLabel}`
+                      voicePhase === 'listening'
+                        ? 'Stop & transcribe'
+                        : voicePhase === 'transcribing'
+                          ? 'Transcribing…'
+                          : voicePhase === 'speaking'
+                            ? 'Speaking…'
+                            : `Voice assistant — ${voiceProviderLabel}`
                     }
                     aria-label="Voice assistant"
                     aria-pressed={isVoiceActive}
-                    disabled={agentBusy}
+                    disabled={
+                      agentBusy || voicePhase === 'transcribing' || voicePhase === 'speaking'
+                    }
                     onClick={() => void toggleVoiceMode()}
                   >
                     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">

@@ -198,6 +198,27 @@ export interface ElectronAPI {
     | { ok: false; error: string }
   >
   aiClearHistory?: () => Promise<{ ok: boolean }>
+  aiStt?: (payload: {
+    audioBase64: string
+    format?: string
+    language?: string
+  }) => Promise<
+    | {
+        ok: true
+        text: string
+        backend: 'groq' | 'openrouter'
+        model: string
+        providerLabel: string
+      }
+    | { ok: false; error: string; status?: number; backend?: 'groq' | 'openrouter' }
+  >
+  aiSttStatus?: () => Promise<{
+    ok: true
+    hasGroqKey: boolean
+    hasOpenRouterKey: boolean
+    hasVoiceKey: boolean
+    preferredBackend: 'groq' | 'openrouter' | null
+  }>
   aiTts?: (payload: {
     text: string
     voice?: string

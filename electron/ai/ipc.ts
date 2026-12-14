@@ -15,6 +15,7 @@ import {
   getActiveAgent,
   getDefaultModel,
   getProviderApiKey,
+  getVoiceApiKey,
   getVoiceSettings,
   getVoiceTtsApiKey,
   hasVoiceApiKey,
@@ -31,6 +32,7 @@ import {
   synthesizeHeygenVoiceTurbo,
   type TtsResult
 } from './tts'
+import { transcribeSpeech, type SttResult } from './stt'
 import {
   assertKeyMatchesProvider,
   coerceProviderForKey,
@@ -165,6 +167,46 @@ export function registerAiIpc(): void {
   })
 
   ipcMain.handle('ai:list-models', async () => listConfiguredProviderModels())
+
+  ipcMain.handle(
+    'ai:stt',
+    async (
+      _event,
+      payload: { audioBase64?: string; format?: string; language?: string }
+    ): Promise<SttResult> => {
+      const audioBase64 = typeof payload?.audioBase64 === 'string' ? payload.audioBase64 : ''
+      const format = typeof payload?.format === 'string' ? payload.format : 'webm'
+      const language = typeof payload?.language === 'string' ? payload.language : undefined
+      const groqApiKey = getProviderApiKey('groq')
+      const openRouterApiKey = getVoiceApiKey() || getProviderApiKey('openrouter')
+      return transcribeSpeech({
+        audioBase64,
+        format,
+        language,
+        groqApiKey,
+        openRouterApiKey
+      })
+    }
+  )
+
+  ipcMain.handle('ai:stt-status', (): {
+    ok: true
+    hasGroqKey: boolean
+    hasOpenRouterKey: boolean
+    hasVoiceKey: boolean
+    preferredBackend: 'groq' | 'openrouter' | null
+  } => {
+    const hasGroqKey = Boolean(getProviderApiKey('groq'))
+    const hasVoiceKey = Boolean(getVoiceApiKey())
+    const hasOpenRouterKey = Boolean(getProviderApiKey('openrouter'))
+    return {
+      ok: true,
+      hasGroqKey,
+      hasOpenRouterKey,
+      hasVoiceKey,
+      preferredBackend: hasGroqKey ? 'groq' : hasVoiceKey || hasOpenRouterKey ? 'openrouter' : null
+    }
+  })
 
   ipcMain.handle(
     'ai:tts',

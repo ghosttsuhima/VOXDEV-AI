@@ -1,40 +1,46 @@
-/** Browser / Electron Chromium speech recognition (Windows-friendly, no extra deps). */
-type SpeechRecognitionCtor = new () => SpeechRecognitionLike
+/** Cloud STT via MediaRecorder + Groq Whisper / OpenRouter (not Chromium Web Speech). */
 
-type SpeechRecognitionLike = {
-  continuous: boolean
-  interimResults: boolean
-  lang: string
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null
-  onerror: ((event: { error?: string }) => void) | null
-  onend: (() => void) | null
-  start: () => void
-  stop: () => void
-  abort: () => void
-}
-
-type SpeechRecognitionEventLike = {
-  resultIndex: number
-  results: ArrayLike<{
-    isFinal: boolean
-    0: { transcript: string }
-  }>
-}
+export type VoicePhase = 'idle' | 'listening' | 'transcribing' | 'speaking'
 
 export type VoiceListenHandle = {
   stop: () => void
 }
 
-export function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
-  const w = window as Window & {
-    SpeechRecognition?: SpeechRecognitionCtor
-    webkitSpeechRecognition?: SpeechRecognitionCtor
+function pickRecorderMimeType(): string {
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/ogg;codecs=opus',
+    'audio/mp4'
+  ]
+  for (const type of candidates) {
+    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported?.(type)) {
+      return type
+    }
   }
-  return w.SpeechRecognition || w.webkitSpeechRecognition || null
+  return 'audio/webm'
 }
 
-export function isSpeechRecognitionSupported(): boolean {
-  return Boolean(getSpeechRecognitionCtor())
+function formatFromMime(mime: string): string {
+  const lower = mime.toLowerCase()
+  if (lower.includes('wav')) return 'wav'
+  if (lower.includes('mpeg') || lower.includes('mp3')) return 'mp3'
+  if (lower.includes('ogg')) return 'ogg'
+  if (lower.includes('mp4') || lower.includes('m4a')) return 'm4a'
+  return 'webm'
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('Failed to read audio'))
+    reader.onload = () => {
+      const result = String(reader.result || '')
+      const comma = result.indexOf(',')
+      resolve(comma >= 0 ? result.slice(comma + 1) : result)
+    }
+    reader.readAsDataURL(blob)
+  })
 }
 
 export async function ensureMicrophoneAccess(): Promise<{ ok: boolean; error?: string }> {
@@ -57,72 +63,175 @@ export async function ensureMicrophoneAccess(): Promise<{ ok: boolean; error?: s
   }
 }
 
+export async function transcribeAudioBlob(
+  blob: Blob,
+  language?: string
+): Promise<{ ok: true; text: string; providerLabel: string } | { ok: false; error: string }> {
+  if (!window.electronAPI?.aiStt) {
+    return { ok: false, error: 'STT IPC unavailable — rebuild/restart Electron.' }
+  }
+  if (!blob.size) return { ok: false, error: 'Empty recording' }
+  const audioBase64 = await blobToBase64(blob)
+  const format = formatFromMime(blob.type || 'audio/webm')
+  const result = await window.electronAPI.aiStt({
+    audioBase64,
+    format,
+    ...(language && language !== 'Auto' ? { language } : {})
+  })
+  if (!result.ok) return { ok: false, error: result.error }
+  return { ok: true, text: result.text, providerLabel: result.providerLabel }
+}
+
+/**
+ * Record from the mic, then transcribe with Groq Whisper / OpenRouter.
+ * Click stop (or auto maxMs) to end listening and start transcription.
+ * Does not use webkitSpeechRecognition (fails with "network" in Electron).
+ */
 export function startVoiceDictation(options: {
   lang?: string
+  maxMs?: number
+  onPhase?: (phase: Exclude<VoicePhase, 'idle' | 'speaking'>) => void
   onPartial?: (text: string) => void
   onFinal: (text: string) => void
   onError?: (message: string) => void
   onEnd?: () => void
 }): VoiceListenHandle | { error: string } {
-  const Ctor = getSpeechRecognitionCtor()
-  if (!Ctor) {
-    return {
-      error:
-        'Speech recognition is not available in this Chromium build. Type your message, or enable Web Speech.'
+  if (typeof MediaRecorder === 'undefined') {
+    return { error: 'MediaRecorder unavailable — cannot capture mic audio.' }
+  }
+  if (!window.electronAPI?.aiStt) {
+    return { error: 'Cloud STT unavailable — rebuild/restart Electron.' }
+  }
+
+  let stopped = false
+  let mediaRecorder: MediaRecorder | null = null
+  let stream: MediaStream | null = null
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const chunks: BlobPart[] = []
+
+  const cleanupStream = (): void => {
+    if (timer) {
+      clearTimeout(timer)
+      timer = null
+    }
+    if (stream) {
+      for (const track of stream.getTracks()) track.stop()
+      stream = null
     }
   }
 
-  const recognition = new Ctor()
-  recognition.continuous = false
-  recognition.interimResults = true
-  recognition.lang = options.lang && options.lang !== 'Auto' ? options.lang : 'en-IN'
-
-  recognition.onresult = (event) => {
-    let interim = ''
-    let finalText = ''
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      const piece = event.results[i][0]?.transcript || ''
-      if (event.results[i].isFinal) finalText += piece
-      else interim += piece
+  const finish = async (recorder: MediaRecorder): Promise<void> => {
+    if (stopped) return
+    stopped = true
+    if (timer) {
+      clearTimeout(timer)
+      timer = null
     }
-    if (interim && options.onPartial) options.onPartial(interim.trim())
-    if (finalText.trim()) options.onFinal(finalText.trim())
-  }
+    options.onPhase?.('transcribing')
+    options.onPartial?.('Transcribing…')
 
-  recognition.onerror = (event) => {
-    const code = event.error || 'speech-error'
-    if (code === 'aborted' || code === 'no-speech') {
+    const mime = recorder.mimeType || 'audio/webm'
+    const blob = new Blob(chunks, { type: mime })
+    cleanupStream()
+
+    try {
+      const lang =
+        options.lang === 'Hindi' || options.lang === 'hi-IN'
+          ? 'hi'
+          : options.lang && options.lang !== 'Auto' && options.lang !== 'en-IN'
+            ? options.lang.slice(0, 2).toLowerCase()
+            : 'en'
+      const result = await transcribeAudioBlob(blob, lang)
+      if (!result.ok) {
+        options.onError?.(result.error)
+        options.onEnd?.()
+        return
+      }
+      if (!result.text.trim()) {
+        options.onError?.('Heard nothing — try again and speak clearly.')
+        options.onEnd?.()
+        return
+      }
+      options.onPartial?.(result.text)
+      options.onFinal(result.text.trim())
       options.onEnd?.()
-      return
+    } catch (error) {
+      options.onError?.(error instanceof Error ? error.message : String(error))
+      options.onEnd?.()
     }
-    options.onError?.(
-      code === 'not-allowed'
-        ? 'Microphone permission denied for speech recognition.'
-        : `Speech recognition error: ${code}`
-    )
   }
 
-  recognition.onend = () => {
-    options.onEnd?.()
+  const startRecording = async (): Promise<void> => {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          channelCount: 1
+        }
+      })
+      const mimeType = pickRecorderMimeType()
+      mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+      mediaRecorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) chunks.push(event.data)
+      }
+      mediaRecorder.onerror = () => {
+        if (!stopped) {
+          stopped = true
+          cleanupStream()
+          options.onError?.('Microphone recording failed.')
+          options.onEnd?.()
+        }
+      }
+      mediaRecorder.onstop = () => {
+        if (mediaRecorder) void finish(mediaRecorder)
+      }
+
+      options.onPhase?.('listening')
+      options.onPartial?.('')
+      mediaRecorder.start(250)
+
+      const maxMs = options.maxMs ?? 12000
+      timer = setTimeout(() => {
+        if (mediaRecorder && mediaRecorder.state === 'recording') {
+          try {
+            mediaRecorder.stop()
+          } catch {
+            /* ignore */
+          }
+        }
+      }, maxMs)
+    } catch (error) {
+      stopped = true
+      cleanupStream()
+      const msg = error instanceof Error ? error.message : String(error)
+      options.onError?.(
+        /Permission|NotAllowed|denied/i.test(msg)
+          ? 'Microphone permission denied.'
+          : msg
+      )
+      options.onEnd?.()
+    }
   }
 
-  try {
-    recognition.start()
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) }
-  }
+  void startRecording()
 
   return {
     stop: () => {
-      try {
-        recognition.stop()
-      } catch {
+      if (stopped) return
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
         try {
-          recognition.abort()
+          mediaRecorder.stop()
         } catch {
-          /* ignore */
+          stopped = true
+          cleanupStream()
+          options.onEnd?.()
         }
+        return
       }
+      stopped = true
+      cleanupStream()
+      options.onEnd?.()
     }
   }
 }
@@ -136,7 +245,6 @@ export async function playPcmBase64(
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
 
-  // Ensure even length for Int16 samples.
   const usable = bytes.byteLength - (bytes.byteLength % 2)
   const samples = new Int16Array(bytes.buffer, bytes.byteOffset, usable / 2)
   const audioCtx = new AudioContext({ sampleRate })
