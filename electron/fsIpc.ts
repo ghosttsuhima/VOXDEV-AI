@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { promises as fs } from 'fs'
 import { basename, dirname, join, relative, resolve, sep } from 'path'
+import { registerProjectSecretsRoot } from './ai-settings/store'
 
 export interface DirEntry {
   name: string
@@ -101,6 +102,20 @@ export function registerFsIpc(): void {
       _event,
       payload: { folderName?: string; folderPath?: string }
     ): Promise<{ folderName: string; folderPath: string; created: boolean; fallback: boolean }> => {
+      const finish = (result: {
+        folderName: string
+        folderPath: string
+        created: boolean
+        fallback: boolean
+      }) => {
+        try {
+          registerProjectSecretsRoot(result.folderPath)
+        } catch {
+          /* ignore */
+        }
+        return result
+      }
+
       const projectsRoot = resolve(process.env.USERPROFILE || 'C:\\', 'Projects')
       // Prefer C:\Projects on this machine layout when present.
       const preferredRoot = resolve('C:\\Projects')
@@ -129,18 +144,18 @@ export function registerFsIpc(): void {
             'utf8'
           )
         }
-        return { folderName: name, folderPath: dir, created, fallback }
+        return finish({ folderName: name, folderPath: dir, created, fallback })
       }
 
       try {
         const stat = await fs.stat(requestedPath)
         if (stat.isDirectory()) {
-          return {
+          return finish({
             folderName: requestedName || basename(requestedPath),
             folderPath: requestedPath,
             created: false,
             fallback: false
-          }
+          })
         }
       } catch {
         // missing — create below
@@ -165,12 +180,12 @@ export function registerFsIpc(): void {
         try {
           const stat = await fs.stat(candidate)
           if (stat.isDirectory()) {
-            return {
+            return finish({
               folderName: basename(candidate),
               folderPath: candidate,
               created: false,
               fallback: true
-            }
+            })
           }
         } catch {
           /* try next */

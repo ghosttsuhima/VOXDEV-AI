@@ -77,6 +77,20 @@ export interface ElectronAPI {
     provider: 'groq' | 'google'
     model: string
     settingsDir: string
+    projectSecretsDir: string | null
+    projectRoot: string | null
+    defaultModel: string
+    defaultProvider: 'groq' | 'google'
+    hasApiKey: boolean
+    hasGroqKey: boolean
+    hasGoogleKey: boolean
+  }>
+  aiSettingsRegisterProject?: (payload: { folderPath: string }) => Promise<{
+    provider: 'groq' | 'google'
+    model: string
+    settingsDir: string
+    projectSecretsDir: string | null
+    projectRoot: string | null
     defaultModel: string
     defaultProvider: 'groq' | 'google'
     hasApiKey: boolean
@@ -87,6 +101,8 @@ export interface ElectronAPI {
     provider: 'groq' | 'google'
     model: string
     settingsDir: string
+    projectSecretsDir: string | null
+    projectRoot: string | null
     defaultModel: string
     defaultProvider: 'groq' | 'google'
     hasApiKey: boolean
@@ -96,10 +112,22 @@ export interface ElectronAPI {
   aiSettingsSetKey?: (payload: {
     key: string
     provider?: 'groq' | 'google'
-  }) => Promise<{ ok: boolean; hasApiKey?: boolean; provider?: 'groq' | 'google'; error?: string }>
+  }) => Promise<{
+    ok: boolean
+    hasApiKey?: boolean
+    hasGroqKey?: boolean
+    hasGoogleKey?: boolean
+    provider?: 'groq' | 'google'
+    error?: string
+  }>
   aiSettingsClearKey?: (payload?: {
     provider?: 'groq' | 'google'
-  }) => Promise<{ ok: boolean; error?: string }>
+  }) => Promise<{
+    ok: boolean
+    hasGroqKey?: boolean
+    hasGoogleKey?: boolean
+    error?: string
+  }>
   aiSettingsSetModel?: (payload: { model: string }) => Promise<{
     provider: 'groq' | 'google'
     model: string
@@ -109,6 +137,18 @@ export interface ElectronAPI {
     hasApiKey: boolean
     hasGroqKey: boolean
     hasGoogleKey: boolean
+  }>
+  aiListModels?: () => Promise<{
+    ok: true
+    models: Array<{
+      id: string
+      label: string
+      provider: 'groq' | 'google'
+      source: 'api' | 'fallback'
+    }>
+    hasGroqKey: boolean
+    hasGoogleKey: boolean
+    errors: Partial<Record<'groq' | 'google', string>>
   }>
   aiAsk?: (payload: {
     question: string

@@ -108,16 +108,32 @@ const authAPI = {
     provider: 'groq' | 'google'
     model: string
     settingsDir: string
+    projectSecretsDir: string | null
+    projectRoot: string | null
     defaultModel: string
     defaultProvider: 'groq' | 'google'
     hasApiKey: boolean
     hasGroqKey: boolean
     hasGoogleKey: boolean
   }> => ipcRenderer.invoke('ai-settings:get'),
+  aiSettingsRegisterProject: (payload: { folderPath: string }): Promise<{
+    provider: 'groq' | 'google'
+    model: string
+    settingsDir: string
+    projectSecretsDir: string | null
+    projectRoot: string | null
+    defaultModel: string
+    defaultProvider: 'groq' | 'google'
+    hasApiKey: boolean
+    hasGroqKey: boolean
+    hasGoogleKey: boolean
+  }> => ipcRenderer.invoke('ai-settings:register-project', payload),
   aiSettingsSetProvider: (payload: { provider: 'groq' | 'google' }): Promise<{
     provider: 'groq' | 'google'
     model: string
     settingsDir: string
+    projectSecretsDir: string | null
+    projectRoot: string | null
     defaultModel: string
     defaultProvider: 'groq' | 'google'
     hasApiKey: boolean
@@ -127,11 +143,22 @@ const authAPI = {
   aiSettingsSetKey: (payload: {
     key: string
     provider?: 'groq' | 'google'
-  }): Promise<{ ok: boolean; hasApiKey?: boolean; provider?: 'groq' | 'google'; error?: string }> =>
-    ipcRenderer.invoke('ai-settings:set-key', payload),
+  }): Promise<{
+    ok: boolean
+    hasApiKey?: boolean
+    hasGroqKey?: boolean
+    hasGoogleKey?: boolean
+    provider?: 'groq' | 'google'
+    error?: string
+  }> => ipcRenderer.invoke('ai-settings:set-key', payload),
   aiSettingsClearKey: (payload?: {
     provider?: 'groq' | 'google'
-  }): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('ai-settings:clear-key', payload),
+  }): Promise<{
+    ok: boolean
+    hasGroqKey?: boolean
+    hasGoogleKey?: boolean
+    error?: string
+  }> => ipcRenderer.invoke('ai-settings:clear-key', payload),
   aiSettingsSetModel: (payload: { model: string }): Promise<{
     provider: 'groq' | 'google'
     model: string
@@ -164,6 +191,18 @@ const authAPI = {
       }
     | { ok: false; error: string }
   > => ipcRenderer.invoke('ai:ask', payload),
+  aiListModels: (): Promise<{
+    ok: true
+    models: Array<{
+      id: string
+      label: string
+      provider: 'groq' | 'google'
+      source: 'api' | 'fallback'
+    }>
+    hasGroqKey: boolean
+    hasGoogleKey: boolean
+    errors: Partial<Record<'groq' | 'google', string>>
+  }> => ipcRenderer.invoke('ai:list-models'),
   aiClearHistory: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('ai:clear-history')
 }
 

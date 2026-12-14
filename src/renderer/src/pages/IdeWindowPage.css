@@ -1062,6 +1062,57 @@
     font-size: 10px;
     color: #777777;
   }
+
+  .iwp-agent-keyform__providers {
+    display: flex;
+    gap: 6px;
+  }
+
+  .iwp-agent-keyform__providers button {
+    border: 1px solid #3a3428;
+    background: #1a1814;
+    color: #cfcfcf;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .iwp-agent-keyform__providers button.is-active {
+    background: #d4b46a;
+    color: #0a0f1c;
+    border-color: #d4b46a;
+    font-weight: 600;
+  }
+
+  .iwp-provider-switch {
+    display: flex;
+    gap: 4px;
+    padding: 8px 10px;
+    border-bottom: 1px solid #2a2a2a;
+    flex-shrink: 0;
+  }
+
+  .iwp-provider-switch__btn {
+    flex: 1;
+    border: 1px solid #333;
+    background: #161616;
+    color: #9a9a9a;
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .iwp-provider-switch__btn.is-configured {
+    color: #d8d8d8;
+  }
+
+  .iwp-provider-switch__btn.is-active {
+    background: #2a2a2a;
+    color: #f0f0f0;
+    border-color: #4a4a4a;
+  }
   
   /* Status Bar */
   .iwp-statusbar {
@@ -1096,6 +1147,42 @@
     flex-direction: column;
   }
 
+  .iwp-model-menu--wide {
+    min-width: 260px;
+    max-width: 360px;
+    max-height: 320px;
+    overflow: auto;
+  }
+
+  .iwp-model-menu__group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-bottom: 4px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid #2e2e2e;
+  }
+
+  .iwp-model-menu__group:last-child {
+    border-bottom: none;
+    margin-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  .iwp-model-menu__label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #8a8a8a;
+    padding: 4px 8px 2px;
+  }
+
+  .iwp-model-menu__hint {
+    font-size: 10px;
+    color: #888;
+    padding: 6px 8px;
+  }
+
   .iwp-model-menu button {
     background: transparent;
     border: none;
@@ -1104,6 +1191,11 @@
     padding: 6px 8px;
     border-radius: 6px;
     cursor: pointer;
+    font-size: 11px;
+  }
+
+  .iwp-model-menu button.is-selected {
+    background-color: #333333;
   }
 
   .iwp-model-menu button:hover {

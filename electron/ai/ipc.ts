@@ -5,12 +5,14 @@ import {
   DEFAULT_GROQ_MODEL,
   type AiProvider
 } from './askAI'
+import { listConfiguredProviderModels } from './listModels'
 import { appendTurn, clearHistory, getHistory } from './history'
 import { buildUserPrompt, createProposedEdit, isSecretFileName, previewDiff } from './edits'
 import {
   getDefaultModel,
   getProviderApiKey,
-  readAiConfig
+  readAiConfig,
+  writeAiConfig
 } from '../ai-settings/store'
 
 export type AiAskFile = {
@@ -51,9 +53,30 @@ const UI_MODEL_MAP: Record<string, { provider: AiProvider; model: string }> = {
   'llama-3.3-70b-versatile': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
   [DEFAULT_GROQ_MODEL]: { provider: 'groq', model: DEFAULT_GROQ_MODEL },
   'Gemini 3.8 Flash': { provider: 'google', model: DEFAULT_GEMINI_MODEL },
-  'Gemini 2.5 Flash': { provider: 'google', model: 'gemini-2.5-flash' },
+  'Gemini 3.5 Flash-Lite': { provider: 'google', model: DEFAULT_GEMINI_MODEL },
+  'Gemini 2.5 Flash': { provider: 'google', model: DEFAULT_GEMINI_MODEL },
   'Gemini 2.5 Pro': { provider: 'google', model: 'gemini-2.5-pro' },
+  'gemini-3.8-flash': { provider: 'google', model: DEFAULT_GEMINI_MODEL },
+  'gemini-2.5-flash': { provider: 'google', model: DEFAULT_GEMINI_MODEL },
   [DEFAULT_GEMINI_MODEL]: { provider: 'google', model: DEFAULT_GEMINI_MODEL }
+}
+
+function inferProviderFromModelId(modelId: string): AiProvider | null {
+  const id = modelId.trim().toLowerCase()
+  if (!id) return null
+  if (id.startsWith('gemini') || id.startsWith('models/gemini')) return 'google'
+  if (
+    id.includes('/') ||
+    id.includes('llama') ||
+    id.includes('groq') ||
+    id.includes('gpt-oss') ||
+    id.includes('qwen') ||
+    id.includes('mixtral') ||
+    id.includes('gemma')
+  ) {
+    return 'groq'
+  }
+  return null
 }
 
 function resolveProviderAndModel(
@@ -63,9 +86,15 @@ function resolveProviderAndModel(
   const config = readAiConfig()
   const fromUi = requestedModel?.trim()
   if (fromUi && UI_MODEL_MAP[fromUi]) return UI_MODEL_MAP[fromUi]
-  if (fromUi?.startsWith('gemini-')) return { provider: 'google', model: fromUi }
-  if (fromUi && (fromUi.includes('llama') || fromUi.includes('groq') || fromUi.includes('/'))) {
-    return { provider: requestedProvider || 'groq', model: fromUi }
+  if (fromUi?.startsWith('gemini-') || fromUi?.startsWith('models/gemini')) {
+    return { provider: 'google', model: fromUi.replace(/^models\//, '') }
+  }
+  const inferred = fromUi ? inferProviderFromModelId(fromUi) : null
+  if (fromUi && inferred) {
+    return { provider: requestedProvider || inferred, model: fromUi }
+  }
+  if (fromUi && requestedProvider) {
+    return { provider: requestedProvider, model: fromUi }
   }
   const provider = requestedProvider || config.provider
   const model = fromUi || config.model || getDefaultModel()
@@ -79,6 +108,8 @@ export function registerAiIpc(): void {
     return { ok: true }
   })
 
+  ipcMain.handle('ai:list-models', async () => listConfiguredProviderModels())
+
   ipcMain.handle('ai:ask', async (event, payload: AiAskPayload): Promise<AiAskResult> => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (!win) return { ok: false, error: 'No window' }
@@ -87,6 +118,8 @@ export function registerAiIpc(): void {
     if (!question) return { ok: false, error: 'Empty question' }
 
     const { provider, model } = resolveProviderAndModel(payload.model, payload.provider)
+    // Persist last choice so Home/Agents stay in sync.
+    writeAiConfig({ provider, model })
     const apiKey = getProviderApiKey(provider)
     if (!apiKey) {
       return {

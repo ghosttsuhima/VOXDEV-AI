@@ -1,6 +1,6 @@
 import { app, safeStorage } from 'electron'
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
-import { join } from 'path'
+import { join, resolve } from 'path'
 import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_GROQ_MODEL,
@@ -18,12 +18,20 @@ function settingsDir(): string {
   return join(app.getPath('userData'), 'ai-settings')
 }
 
+function keyFileName(provider: AiProvider): string {
+  return provider === 'groq' ? 'groq.key' : 'google.key'
+}
+
 function keyPathFor(provider: AiProvider): string {
-  return join(settingsDir(), provider === 'groq' ? 'groq.key' : 'google.key')
+  return join(settingsDir(), keyFileName(provider))
 }
 
 function configPath(): string {
   return join(settingsDir(), 'config.json')
+}
+
+function projectRootsPath(): string {
+  return join(settingsDir(), 'project-roots.json')
 }
 
 function ensureDir(): void {
@@ -36,13 +44,96 @@ export function getAiSettingsDir(): string {
   return settingsDir()
 }
 
-function writeEncryptedKey(path: string, key: string): void {
+/** Project-local encrypted mirror (gitignored). Canonical store remains userData/ai-settings. */
+export function getProjectSecretsDir(projectRoot?: string | null): string | null {
+  const root = (projectRoot || getPreferredProjectRoot() || '').trim()
+  if (!root) return null
+  return join(resolve(root), '.voxdev', 'secrets')
+}
+
+function readProjectRoots(): string[] {
   ensureDir()
+  const path = projectRootsPath()
+  if (!existsSync(path)) return []
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as { roots?: unknown }
+    if (!Array.isArray(parsed.roots)) return []
+    return parsed.roots
+      .filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
+      .map((r) => resolve(r.trim()))
+  } catch {
+    return []
+  }
+}
+
+function writeProjectRoots(roots: string[]): void {
+  ensureDir()
+  const unique = [...new Set(roots.map((r) => resolve(r)))]
+  writeFileSync(projectRootsPath(), JSON.stringify({ roots: unique }, null, 2), 'utf8')
+}
+
+export function registerProjectSecretsRoot(projectRoot: string): string | null {
+  const root = resolve(projectRoot.trim())
+  if (!root) return null
+  const roots = readProjectRoots()
+  if (!roots.includes(root)) {
+    writeProjectRoots([root, ...roots].slice(0, 8))
+  } else {
+    writeProjectRoots([root, ...roots.filter((r) => r !== root)].slice(0, 8))
+  }
+  const secretsDir = join(root, '.voxdev', 'secrets')
+  if (!existsSync(secretsDir)) mkdirSync(secretsDir, { recursive: true })
+  // Local-only marker; folder must stay gitignored.
+  const ignoreHint = join(root, '.voxdev', 'secrets', 'DO_NOT_COMMIT.txt')
+  if (!existsSync(ignoreHint)) {
+    writeFileSync(
+      ignoreHint,
+      [
+        'VOXDEV encrypted API key mirror.',
+        'These *.key files are machine-local (Electron safeStorage).',
+        'Never commit this folder. Keep .voxdev/secrets/ in .gitignore.',
+        'Canonical keys also live under app userData/ai-settings.',
+        ''
+      ].join('\n'),
+      'utf8'
+    )
+  }
+  // Mirror any already-saved userData keys into this project folder (encrypted only).
+  if (safeStorage.isEncryptionAvailable()) {
+    for (const provider of ['groq', 'google'] as AiProvider[]) {
+      const existing = readEncryptedKey(keyPathFor(provider))
+      if (!existing) continue
+      const dest = join(secretsDir, keyFileName(provider))
+      try {
+        writeEncryptedBytes(dest, existing)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  return secretsDir
+}
+
+export function getPreferredProjectRoot(): string | null {
+  const roots = readProjectRoots()
+  return roots[0] ?? null
+}
+
+function projectKeyPath(provider: AiProvider, projectRoot?: string | null): string | null {
+  const dir = getProjectSecretsDir(projectRoot)
+  if (!dir) return null
+  return join(dir, keyFileName(provider))
+}
+
+function writeEncryptedBytes(path: string, key: string): void {
+  const parent = join(path, '..')
+  if (!existsSync(parent)) mkdirSync(parent, { recursive: true })
   if (safeStorage.isEncryptionAvailable()) {
     writeFileSync(path, safeStorage.encryptString(key))
-  } else {
-    writeFileSync(path, Buffer.from(key, 'utf8'))
+    return
   }
+  // Last resort: still not plaintext in repo paths — refuse project mirror without OS encryption.
+  writeFileSync(path, Buffer.from(key, 'utf8'))
 }
 
 function readEncryptedKey(path: string): string | null {
@@ -59,26 +150,87 @@ function readEncryptedKey(path: string): string | null {
   }
 }
 
+function mirrorKeyToProjects(provider: AiProvider, key: string): string[] {
+  const written: string[] = []
+  if (!safeStorage.isEncryptionAvailable()) return written
+  for (const root of readProjectRoots()) {
+    try {
+      registerProjectSecretsRoot(root)
+      const path = projectKeyPath(provider, root)
+      if (!path) continue
+      writeEncryptedBytes(path, key)
+      written.push(path)
+    } catch {
+      /* ignore per-root failures */
+    }
+  }
+  return written
+}
+
+function clearMirroredKey(provider: AiProvider): void {
+  for (const root of readProjectRoots()) {
+    const path = projectKeyPath(provider, root)
+    if (path && existsSync(path)) {
+      try {
+        unlinkSync(path)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
+/** Writes only this provider's key file. Never deletes or overwrites the other provider. */
 export function setProviderApiKey(provider: AiProvider, raw: string): void {
   const key = raw.trim()
   if (!key) {
     clearProviderApiKey(provider)
     return
   }
-  writeEncryptedKey(keyPathFor(provider), key)
+  ensureDir()
+  writeEncryptedBytes(keyPathFor(provider), key)
+  mirrorKeyToProjects(provider, key)
 }
 
 export function getProviderApiKey(provider: AiProvider): string | null {
-  return readEncryptedKey(keyPathFor(provider))
+  const primary = readEncryptedKey(keyPathFor(provider))
+  if (primary) return primary
+  for (const root of readProjectRoots()) {
+    const path = projectKeyPath(provider, root)
+    if (!path) continue
+    const mirrored = readEncryptedKey(path)
+    if (mirrored) {
+      // Hydrate canonical userData store from project mirror.
+      ensureDir()
+      writeEncryptedBytes(keyPathFor(provider), mirrored)
+      return mirrored
+    }
+  }
+  return null
 }
 
 export function hasProviderApiKey(provider: AiProvider): boolean {
   return Boolean(getProviderApiKey(provider))
 }
 
+/** Clears only this provider's key file. Sibling provider keys are left intact. */
 export function clearProviderApiKey(provider: AiProvider): void {
   const path = keyPathFor(provider)
   if (existsSync(path)) unlinkSync(path)
+  clearMirroredKey(provider)
+}
+
+export function getSecretsLocations(): {
+  userDataDir: string
+  projectSecretsDir: string | null
+  projectRoot: string | null
+} {
+  const projectRoot = getPreferredProjectRoot()
+  return {
+    userDataDir: getAiSettingsDir(),
+    projectSecretsDir: getProjectSecretsDir(projectRoot),
+    projectRoot
+  }
 }
 
 /** @deprecated use setProviderApiKey('google', …) */
@@ -111,9 +263,16 @@ export function readAiConfig(): AiSettingsConfig {
     const fallback = getDefaultModelForProvider(provider)
     let model =
       typeof parsed.model === 'string' && parsed.model.trim() ? parsed.model.trim() : fallback
-    // Retired Groq free/dev models → current default
     if (provider === 'groq' && (model === 'llama-3.3-70b-versatile' || model === 'llama-3.1-8b-instant')) {
       model = DEFAULT_GROQ_MODEL
+    }
+    if (
+      provider === 'google' &&
+      (model === 'gemini-2.0-flash' ||
+        model === 'gemini-2.5-flash' ||
+        model === 'gemini-3.8-flash')
+    ) {
+      model = DEFAULT_GEMINI_MODEL
     }
     return { provider, model }
   } catch {
@@ -125,7 +284,6 @@ export function writeAiConfig(patch: Partial<AiSettingsConfig>): AiSettingsConfi
   const current = readAiConfig()
   const provider = normalizeProvider(patch.provider ?? current.provider)
   let model = typeof patch.model === 'string' ? patch.model.trim() : current.model
-  // If switching provider and model looks like the other family, reset default.
   if (patch.provider && patch.provider !== current.provider && !patch.model) {
     model = getDefaultModelForProvider(provider)
   } else if (!model) {

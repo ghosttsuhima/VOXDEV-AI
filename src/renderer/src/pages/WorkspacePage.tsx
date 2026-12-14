@@ -58,7 +58,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [chatBusy, setChatBusy] = useState(false)
   const [hasGroqKey, setHasGroqKey] = useState(false)
   const [hasGoogleKey, setHasGoogleKey] = useState(false)
-  const [showKeyForm, setShowKeyForm] = useState(true)
+  const [showKeyForm, setShowKeyForm] = useState(false)
   const [keyDraft, setKeyDraft] = useState('')
   const [keySaveBusy, setKeySaveBusy] = useState(false)
   const keyInputRef = useRef<HTMLInputElement | null>(null)
@@ -72,44 +72,135 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const projects = ['inventory-management', 'VOXDEV-AI', 'backend-api']
   const branches = ['main', 'develop', 'feat/ui-panel']
   const targets = ['This Computer', 'Remote SSH', 'Cloud Sandbox']
-  const groqModels = ['GPT OSS 120B', 'Auto']
-  const googleModels = ['Gemini 3.8 Flash', 'Gemini 2.5 Flash', 'Gemini 2.5 Pro', 'Auto']
-  const models = provider === 'groq' ? groqModels : googleModels
+  const [remoteModels, setRemoteModels] = useState<
+    Array<{ id: string; label: string; provider: 'groq' | 'google' }>
+  >([])
   const hasActiveKey = provider === 'groq' ? hasGroqKey : hasGoogleKey
 
+  const fallbackCatalog: Array<{ id: string; label: string; provider: 'groq' | 'google' }> = [
+    ...(hasGroqKey
+      ? [
+          {
+            id: 'openai/gpt-oss-120b',
+            label: 'openai/gpt-oss-120b',
+            provider: 'groq' as const
+          },
+          {
+            id: 'openai/gpt-oss-20b',
+            label: 'openai/gpt-oss-20b',
+            provider: 'groq' as const
+          }
+        ]
+      : []),
+    ...(hasGoogleKey
+      ? [
+          {
+            id: 'gemini-3.5-flash-lite',
+            label: 'gemini-3.5-flash-lite',
+            provider: 'google' as const
+          },
+          {
+            id: 'gemini-3.1-flash-lite',
+            label: 'gemini-3.1-flash-lite',
+            provider: 'google' as const
+          },
+          {
+            id: 'gemini-3-flash-preview',
+            label: 'gemini-3-flash-preview',
+            provider: 'google' as const
+          }
+        ]
+      : [])
+  ]
+
+  // Same composer dropdown: every model from every saved provider API.
+  const modelCatalog =
+    remoteModels.filter((m) => (m.provider === 'groq' ? hasGroqKey : hasGoogleKey)).length > 0
+      ? remoteModels.filter((m) => (m.provider === 'groq' ? hasGroqKey : hasGoogleKey))
+      : fallbackCatalog
+
+  const groqCatalog = modelCatalog.filter((m) => m.provider === 'groq')
+  const googleCatalog = modelCatalog.filter((m) => m.provider === 'google')
+
+  const selectedModelLabel = (() => {
+    const hit = modelCatalog.find((m) => m.id === selectedModel && m.provider === provider)
+    if (hit) return `${provider === 'groq' ? 'Groq' : 'Google'} · ${hit.label}`
+    return selectedModel
+  })()
+
+  const refreshHomeModels = async (): Promise<void> => {
+    if (!window.electronAPI?.aiListModels) return
+    try {
+      const listed = await window.electronAPI.aiListModels()
+      setRemoteModels(listed.models ?? [])
+      setHasGroqKey(listed.hasGroqKey)
+      setHasGoogleKey(listed.hasGoogleKey)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const pickModel = async (item: {
+    id: string
+    label: string
+    provider: 'groq' | 'google'
+  }): Promise<void> => {
+    setProvider(item.provider)
+    setSelectedModel(item.id)
+    setOpenDropdown(null)
+    const nextHasKey = item.provider === 'groq' ? hasGroqKey : hasGoogleKey
+    setShowKeyForm(!nextHasKey)
+    if (window.electronAPI?.aiSettingsSetProvider) {
+      const snap = await window.electronAPI.aiSettingsSetProvider({ provider: item.provider })
+      setHasGroqKey(snap.hasGroqKey)
+      setHasGoogleKey(snap.hasGoogleKey)
+    }
+    void window.electronAPI?.aiSettingsSetModel?.({ model: item.id })
+  }
+
   const resolveChatModel = (label: string): string => {
-    if (provider === 'groq') {
-      if (
-        label === 'GPT OSS 120B' ||
-        label === 'Llama 3.3 70B' ||
-        label === 'Auto' ||
-        label === 'Groq Llama 3.3'
-      ) {
-        return 'openai/gpt-oss-120b'
-      }
-      if (label === 'llama-3.3-70b-versatile') return 'openai/gpt-oss-120b'
-      return label
+    if (label.includes('/') || label.startsWith('gemini-')) return label
+    if (
+      label === 'GPT OSS 120B' ||
+      label === 'Llama 3.3 70B' ||
+      label === 'Auto' ||
+      label === 'Groq Llama 3.3' ||
+      label === 'llama-3.3-70b-versatile'
+    ) {
+      return 'openai/gpt-oss-120b'
     }
-    if (label === 'Gemini 3.8 Flash' || label === 'Gemini 2.0 Flash' || label === 'Auto') {
-      return 'gemini-3.8-flash'
+    if (
+      label === 'Gemini 3.8 Flash' ||
+      label === 'Gemini 2.0 Flash' ||
+      label === 'Gemini 2.5 Flash' ||
+      label === 'Gemini 3.5 Flash-Lite'
+    ) {
+      return 'gemini-3.5-flash-lite'
     }
-    if (label === 'Gemini 2.5 Flash') return 'gemini-2.5-flash'
     if (label === 'Gemini 2.5 Pro') return 'gemini-2.5-pro'
     return label
   }
 
-  const applySnapshot = (snap: {
-    provider: 'groq' | 'google'
-    model: string
-    hasApiKey: boolean
-    hasGroqKey: boolean
-    hasGoogleKey: boolean
-  }): void => {
+  const applySnapshot = (
+    snap: {
+      provider: 'groq' | 'google'
+      model: string
+      hasApiKey: boolean
+      hasGroqKey: boolean
+      hasGoogleKey: boolean
+    },
+    opts?: { revealKeyForm?: boolean }
+  ): void => {
     setProvider(snap.provider)
     setHasGroqKey(snap.hasGroqKey)
     setHasGoogleKey(snap.hasGoogleKey)
-    setShowKeyForm(!(snap.provider === 'groq' ? snap.hasGroqKey : snap.hasGoogleKey))
-    if (snap.provider === 'groq') setSelectedModel('GPT OSS 120B')
+    const activeHasKey = snap.provider === 'groq' ? snap.hasGroqKey : snap.hasGoogleKey
+    // Daily use: keep key form hidden once a key exists; only auto-open when missing.
+    if (opts?.revealKeyForm) setShowKeyForm(true)
+    else setShowKeyForm(!activeHasKey)
+    if (snap.model?.includes('/') || snap.model?.startsWith('gemini')) {
+      setSelectedModel(snap.model)
+    } else if (snap.provider === 'groq') setSelectedModel('GPT OSS 120B')
     else if (snap.model.includes('2.5-pro')) setSelectedModel('Gemini 2.5 Pro')
     else if (snap.model.includes('2.5')) setSelectedModel('Gemini 2.5 Flash')
     else setSelectedModel('Gemini 3.8 Flash')
@@ -123,6 +214,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         const snap = await window.electronAPI.aiSettingsGet()
         if (cancelled) return
         applySnapshot(snap)
+        if (!cancelled) void refreshHomeModels()
       } catch {
         /* ignore */
       }
@@ -133,19 +225,28 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     }
   }, [])
 
-  const selectProvider = async (next: 'groq' | 'google'): Promise<void> => {
+  const selectProvider = async (
+    next: 'groq' | 'google',
+    opts?: { fromKeyForm?: boolean }
+  ): Promise<void> => {
     setProvider(next)
     setSelectedModel(next === 'groq' ? 'GPT OSS 120B' : 'Gemini 3.8 Flash')
     setKeyDraft('')
     if (keyInputRef.current) keyInputRef.current.value = ''
-    // Keep the home key form open when switching tabs (user may be updating a key).
-    setShowKeyForm(true)
+    const nextHasKey = next === 'groq' ? hasGroqKey : hasGoogleKey
+    // Key form tabs: stay open while adding. Composer switcher: only open if no key yet.
+    if (opts?.fromKeyForm) setShowKeyForm(true)
+    else setShowKeyForm(!nextHasKey)
     if (window.electronAPI?.aiSettingsSetProvider) {
       const snap = await window.electronAPI.aiSettingsSetProvider({ provider: next })
-      // Preserve open form; applySnapshot would collapse it when a key already exists.
       setProvider(snap.provider)
       setHasGroqKey(snap.hasGroqKey)
       setHasGoogleKey(snap.hasGoogleKey)
+      if (opts?.fromKeyForm) setShowKeyForm(true)
+      else {
+        const activeHas = snap.provider === 'groq' ? snap.hasGroqKey : snap.hasGoogleKey
+        setShowKeyForm(!activeHas)
+      }
       if (snap.provider === 'groq') setSelectedModel('GPT OSS 120B')
       else if (snap.model.includes('2.5-pro')) setSelectedModel('Gemini 2.5 Pro')
       else if (snap.model.includes('2.5')) setSelectedModel('Gemini 2.5 Flash')
@@ -189,19 +290,34 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         return
       }
       const snap = await window.electronAPI.aiSettingsGet?.()
-      if (snap) applySnapshot(snap)
-      else {
-        if (provider === 'groq') setHasGroqKey(true)
-        else setHasGoogleKey(true)
-        setShowKeyForm(false)
+      const groqSaved = result.hasGroqKey ?? snap?.hasGroqKey ?? (provider === 'groq')
+      const googleSaved = result.hasGoogleKey ?? snap?.hasGoogleKey ?? (provider === 'google')
+      setHasGroqKey(!!groqSaved)
+      setHasGoogleKey(!!googleSaved)
+      if (snap) {
+        setProvider(snap.provider)
+        if (snap.provider === 'groq') setSelectedModel('GPT OSS 120B')
+        else if (snap.model.includes('2.5-pro')) setSelectedModel('Gemini 2.5 Pro')
+        else if (snap.model.includes('2.5')) setSelectedModel('Gemini 2.5 Flash')
+        else setSelectedModel('Gemini 3.8 Flash')
       }
+      setShowKeyForm(false)
       setKeyDraft('')
       if (keyInputRef.current) keyInputRef.current.value = ''
+      const savedLabel = provider === 'groq' ? 'Groq' : 'Google'
+      const otherKept =
+        provider === 'groq'
+          ? googleSaved
+            ? ' Google key kept.'
+            : ''
+          : groqSaved
+            ? ' Groq key kept.'
+            : ''
       setMessages((current) => [
         ...current,
         {
           role: 'note',
-          text: `${provider === 'groq' ? 'Groq' : 'Google'} API key saved encrypted locally. You can chat now.`
+          text: `${savedLabel} API key saved encrypted locally.${otherKept} Switch providers anytime below.`
         }
       ])
     } catch (error) {
@@ -220,12 +336,25 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const clearProviderKey = async (): Promise<void> => {
     if (!window.electronAPI?.aiSettingsClearKey) return
     try {
-      await window.electronAPI.aiSettingsClearKey({ provider })
-      if (provider === 'groq') setHasGroqKey(false)
-      else setHasGoogleKey(false)
+      const result = await window.electronAPI.aiSettingsClearKey({ provider })
+      setHasGroqKey(provider === 'groq' ? false : !!result?.hasGroqKey)
+      setHasGoogleKey(provider === 'google' ? false : !!result?.hasGoogleKey)
       setShowKeyForm(true)
       setKeyDraft('')
       if (keyInputRef.current) keyInputRef.current.value = ''
+      const cleared = provider === 'groq' ? 'Groq' : 'Google'
+      const kept =
+        provider === 'groq'
+          ? result?.hasGoogleKey
+            ? ' Google key still saved.'
+            : ''
+          : result?.hasGroqKey
+            ? ' Groq key still saved.'
+            : ''
+      setMessages((current) => [
+        ...current,
+        { role: 'note', text: `${cleared} API key cleared.${kept}` }
+      ])
     } catch (error) {
       setMessages((current) => [
         ...current,
@@ -806,21 +935,23 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     <div className="ide-center-keyform" role="region" aria-label="Add API key">
                       <strong>Add API key</strong>
                       <p>
-                        Paste your key <em>here on the home chat</em> (not in coordinator chat). Encrypted in
-                        userData/ai-settings. Groq keys: console.groq.com/keys · Google: aistudio.google.com/api-keys
+                        Paste your key <em>here on the home chat</em> (not in coordinator chat). Saving one
+                        provider never removes the other. Encrypted in userData/ai-settings and mirrored to
+                        gitignored <code>.voxdev/secrets</code>. Groq: console.groq.com/keys · Google:
+                        aistudio.google.com/api-keys
                       </p>
                       <div className="ide-center-keyform__providers">
                         <button
                           type="button"
                           className={provider === 'groq' ? 'is-active' : ''}
-                          onClick={() => void selectProvider('groq')}
+                          onClick={() => void selectProvider('groq', { fromKeyForm: true })}
                         >
                           Groq {hasGroqKey ? '✓' : ''}
                         </button>
                         <button
                           type="button"
                           className={provider === 'google' ? 'is-active' : ''}
-                          onClick={() => void selectProvider('google')}
+                          onClick={() => void selectProvider('google', { fromKeyForm: true })}
                         >
                           Google {hasGoogleKey ? '✓' : ''}
                         </button>
@@ -880,8 +1011,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       className="ide-center-key-toggle"
                       onClick={() => setShowKeyForm(true)}
                     >
-                      Add API key ({provider === 'groq' ? 'Groq' : 'Google'}
-                      {hasActiveKey ? ' · saved' : ''})
+                      {hasGroqKey || hasGoogleKey
+                        ? `Add / update API key${hasGroqKey && hasGoogleKey ? ' · both saved' : hasActiveKey ? ' · saved' : ''}`
+                        : 'Add API key'}
                     </button>
                   )}
                   {messages.length === 0 && !chatBusy && (
@@ -1057,14 +1189,18 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     </button>
 
                     <div className="ide-prompt-actions__right" onClick={(e) => e.stopPropagation()}>
-                      {/* Model Selector */}
+                      {/* Unified provider+model picker — same dropdown lists every saved API’s models */}
                       <div className="ide-dropdown">
                         <button
                           type="button"
                           className="ide-model-btn"
-                          onClick={() => toggleDropdown('model')}
+                          title="Pick any Groq or Google model (switches provider)"
+                          onClick={() => {
+                            void refreshHomeModels()
+                            toggleDropdown('model')
+                          }}
                         >
-                          <span>{selectedModel}</span>
+                          <span>{selectedModelLabel}</span>
                           <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
                             <rect
                               x="4"
@@ -1083,20 +1219,60 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           </svg>
                         </button>
                         {openDropdown === 'model' && (
-                          <div className="ide-dropdown__menu ide-dropdown__menu--right">
-                            {models.map((m) => (
-                              <button
-                                key={m}
-                                type="button"
-                                className={m === selectedModel ? 'is-selected' : ''}
-                                onClick={() => {
-                                  setSelectedModel(m)
-                                  setOpenDropdown(null)
-                                }}
-                              >
-                                {m}
-                              </button>
-                            ))}
+                          <div
+                            className="ide-dropdown__menu ide-dropdown__menu--right ide-dropdown__menu--models"
+                            role="listbox"
+                            aria-label="Models from saved providers"
+                          >
+                            {!hasGroqKey && !hasGoogleKey && (
+                              <div className="ide-model-menu__hint">
+                                Add a Groq or Google API key to list models here.
+                              </div>
+                            )}
+                            {groqCatalog.length > 0 && (
+                              <div className="ide-model-menu__group">
+                                <div className="ide-model-menu__label">Groq</div>
+                                {groqCatalog.map((item) => (
+                                  <button
+                                    key={`groq-${item.id}`}
+                                    type="button"
+                                    className={
+                                      selectedModel === item.id && provider === 'groq'
+                                        ? 'is-selected'
+                                        : ''
+                                    }
+                                    onClick={() => void pickModel(item)}
+                                  >
+                                    {item.label}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            {googleCatalog.length > 0 && (
+                              <div className="ide-model-menu__group">
+                                <div className="ide-model-menu__label">Google Gemini</div>
+                                {googleCatalog.map((item) => (
+                                  <button
+                                    key={`google-${item.id}`}
+                                    type="button"
+                                    className={
+                                      selectedModel === item.id && provider === 'google'
+                                        ? 'is-selected'
+                                        : ''
+                                    }
+                                    onClick={() => void pickModel(item)}
+                                  >
+                                    {item.label}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            {hasGroqKey && groqCatalog.length === 0 && (
+                              <div className="ide-model-menu__hint">Loading Groq models…</div>
+                            )}
+                            {hasGoogleKey && googleCatalog.length === 0 && (
+                              <div className="ide-model-menu__hint">Loading Google models…</div>
+                            )}
                           </div>
                         )}
                       </div>

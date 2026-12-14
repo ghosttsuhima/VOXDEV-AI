@@ -92,7 +92,8 @@ function LayoutIcon({
   )
 }
 
-const MODELS = ['Gemini 3.8 Flash', 'Gemini 2.5 Flash', 'Auto']
+const GROQ_MODELS = ['GPT OSS 120B', 'Auto']
+const GOOGLE_MODELS = ['Gemini 3.8 Flash', 'Gemini 2.5 Flash', 'Auto']
 
 function joinPath(root: string, name: string): string {
   const left = root.replace(/[/\\]+$/, '')
@@ -181,15 +182,55 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [panelTab, setPanelTab] = useState<PanelTab>('terminal')
   const [editorSplit, setEditorSplit] = useState<'single' | 'right' | 'down'>('single')
   const [agentMode, setAgentMode] = useState<AgentMode>('Agent')
-  const [model, setModel] = useState(MODELS[0])
+  const [provider, setProvider] = useState<'groq' | 'google'>('groq')
+  const [model, setModel] = useState(GROQ_MODELS[0])
   const [modelMenu, setModelMenu] = useState(false)
   const [agentDraft, setAgentDraft] = useState('')
   const [messages, setMessages] = useState<AgentMessage[]>([])
   const [agentBusy, setAgentBusy] = useState(false)
+  const [hasGroqKey, setHasGroqKey] = useState(false)
   const [hasGoogleKey, setHasGoogleKey] = useState(false)
-  const [showGoogleKeyForm, setShowGoogleKeyForm] = useState(false)
-  const [googleKeyDraft, setGoogleKeyDraft] = useState('')
+  const [showKeyForm, setShowKeyForm] = useState(false)
+  const [keyFormProvider, setKeyFormProvider] = useState<'groq' | 'google'>('groq')
+  const [keyDraft, setKeyDraft] = useState('')
+  const [remoteModels, setRemoteModels] = useState<
+    Array<{ id: string; label: string; provider: 'groq' | 'google'; source: 'api' | 'fallback' }>
+  >([])
+  const [modelListErrors, setModelListErrors] = useState<Partial<Record<'groq' | 'google', string>>>(
+    {}
+  )
   const agentBusyRef = useRef(false)
+  const keyInputRef = useRef<HTMLInputElement | null>(null)
+  const hasActiveKey = provider === 'groq' ? hasGroqKey : hasGoogleKey
+  const catalogModels = remoteModels.filter((m) =>
+    m.provider === 'groq' ? hasGroqKey : hasGoogleKey
+  )
+  const modelMenuItems =
+    catalogModels.length > 0
+      ? catalogModels
+      : [
+          ...(hasGroqKey
+            ? GROQ_MODELS.filter((id) => id !== 'Auto').map((id) => ({
+                id: id === 'GPT OSS 120B' ? 'openai/gpt-oss-120b' : id,
+                label: `Groq · ${id}`,
+                provider: 'groq' as const,
+                source: 'fallback' as const
+              }))
+            : []),
+          ...(hasGoogleKey
+            ? GOOGLE_MODELS.filter((id) => id !== 'Auto').map((id) => ({
+                id:
+                  id === 'Gemini 3.8 Flash'
+                    ? 'gemini-3.8-flash'
+                    : id === 'Gemini 2.5 Flash'
+                      ? 'gemini-2.5-flash'
+                      : id,
+                label: `Google · ${id}`,
+                provider: 'google' as const,
+                source: 'fallback' as const
+              }))
+            : [])
+        ]
   const [termTabs, setTermTabs] = useState<TermTab[]>([{ key: 'term-1', title: 'powershell' }])
   const [activeTermKey, setActiveTermKey] = useState('term-1')
   const [pendingRun, setPendingRun] = useState<{
@@ -233,10 +274,22 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       try {
         const snap = await window.electronAPI.aiSettingsGet()
         if (cancelled) return
-        setHasGoogleKey(snap.hasApiKey)
-        setShowGoogleKeyForm(!snap.hasApiKey)
-        if (snap.model?.includes('2.5')) setModel('Gemini 2.5 Flash')
-        else setModel('Gemini 3.8 Flash')
+        setProvider(snap.provider)
+        setHasGroqKey(snap.hasGroqKey)
+        setHasGoogleKey(snap.hasGoogleKey)
+        const activeHasKey = snap.provider === 'groq' ? snap.hasGroqKey : snap.hasGoogleKey
+        // Hide key form for daily use once the active provider has a key.
+        setShowKeyForm(!activeHasKey)
+        setKeyFormProvider(snap.provider)
+        if (snap.model?.trim()) setModel(snap.model.trim())
+        else if (snap.provider === 'groq') setModel('openai/gpt-oss-120b')
+        else setModel('gemini-3.5-flash-lite')
+        if (!cancelled && window.electronAPI?.aiListModels) {
+          const listed = await window.electronAPI.aiListModels()
+          if (cancelled) return
+          setRemoteModels(listed.models ?? [])
+          setModelListErrors(listed.errors ?? {})
+        }
       } catch {
         /* ignore */
       }
@@ -811,9 +864,46 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     })
   }
 
-  const saveGoogleKey = async (): Promise<void> => {
-    const input = document.getElementById('iwp-google-key') as HTMLInputElement | null
-    const key = (input?.value || googleKeyDraft).trim()
+  const refreshModelCatalog = async (): Promise<void> => {
+    if (!window.electronAPI?.aiListModels) return
+    try {
+      const result = await window.electronAPI.aiListModels()
+      setRemoteModels(result.models ?? [])
+      setHasGroqKey(result.hasGroqKey)
+      setHasGoogleKey(result.hasGoogleKey)
+      setModelListErrors(result.errors ?? {})
+    } catch (error) {
+      setModelListErrors({
+        groq: error instanceof Error ? error.message : String(error)
+      })
+    }
+  }
+
+  const selectAgentProvider = async (next: 'groq' | 'google'): Promise<void> => {
+    setProvider(next)
+    setKeyFormProvider(next)
+    const defaultModel = next === 'groq' ? 'openai/gpt-oss-120b' : 'gemini-3.5-flash-lite'
+    const preferred =
+      remoteModels.find((m) => m.provider === next)?.id ??
+      (next === 'groq' ? GROQ_MODELS[0] : GOOGLE_MODELS[0])
+    const nextModel =
+      remoteModels.some((m) => m.provider === next && m.id === model) ? model : preferred || defaultModel
+    setModel(nextModel)
+    const hasKey = next === 'groq' ? hasGroqKey : hasGoogleKey
+    // Only surface the key form when this provider still needs a key.
+    setShowKeyForm(!hasKey)
+    if (window.electronAPI?.aiSettingsSetProvider) {
+      const snap = await window.electronAPI.aiSettingsSetProvider({ provider: next })
+      setHasGroqKey(snap.hasGroqKey)
+      setHasGoogleKey(snap.hasGoogleKey)
+    }
+    void window.electronAPI?.aiSettingsSetModel?.({ model: nextModel })
+    void refreshModelCatalog()
+  }
+
+  const saveProviderKey = async (): Promise<void> => {
+    const input = keyInputRef.current ?? (document.getElementById('iwp-api-key') as HTMLInputElement | null)
+    const key = (input?.value || keyDraft).trim()
     if (!window.electronAPI?.aiSettingsSetKey) {
       showToast('Cannot save key: Electron API missing.')
       return
@@ -824,29 +914,56 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       return
     }
     try {
-      const result = await window.electronAPI.aiSettingsSetKey({ key })
+      const result = await window.electronAPI.aiSettingsSetKey({
+        key,
+        provider: keyFormProvider
+      })
       if (!result?.ok) {
-        showToast('Save failed — try again.')
+        showToast(`Save failed${result?.error ? `: ${result.error}` : ''}.`)
         return
       }
-      setGoogleKeyDraft('')
+      setKeyDraft('')
       if (input) input.value = ''
-      setHasGoogleKey(true)
-      setShowGoogleKeyForm(false)
-      showToast('Google API key saved (encrypted in ai-settings).')
+      setHasGroqKey(!!result.hasGroqKey)
+      setHasGoogleKey(!!result.hasGoogleKey)
+      setProvider(keyFormProvider)
+      setShowKeyForm(false)
+      const saved = keyFormProvider === 'groq' ? 'Groq' : 'Google'
+      const kept =
+        keyFormProvider === 'groq'
+          ? result.hasGoogleKey
+            ? ' Google key kept.'
+            : ''
+          : result.hasGroqKey
+            ? ' Groq key kept.'
+            : ''
+      showToast(`${saved} API key saved (encrypted).${kept}`)
+      void refreshModelCatalog()
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Save failed')
     }
   }
 
-  const clearGoogleKey = async (): Promise<void> => {
+  const clearProviderKey = async (): Promise<void> => {
     if (!window.electronAPI?.aiSettingsClearKey) return
     try {
-      await window.electronAPI.aiSettingsClearKey()
-      setHasGoogleKey(false)
-      setShowGoogleKeyForm(true)
-      setGoogleKeyDraft('')
-      showToast('Google API key cleared.')
+      const result = await window.electronAPI.aiSettingsClearKey({ provider: keyFormProvider })
+      setHasGroqKey(keyFormProvider === 'groq' ? false : !!result?.hasGroqKey)
+      setHasGoogleKey(keyFormProvider === 'google' ? false : !!result?.hasGoogleKey)
+      setShowKeyForm(true)
+      setKeyDraft('')
+      if (keyInputRef.current) keyInputRef.current.value = ''
+      const cleared = keyFormProvider === 'groq' ? 'Groq' : 'Google'
+      const kept =
+        keyFormProvider === 'groq'
+          ? result?.hasGoogleKey
+            ? ' Google key still saved.'
+            : ''
+          : result?.hasGroqKey
+            ? ' Groq key still saved.'
+            : ''
+      showToast(`${cleared} API key cleared.${kept}`)
+      void refreshModelCatalog()
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Clear failed')
     }
@@ -929,6 +1046,19 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       return
     }
 
+    if (!hasActiveKey) {
+      setKeyFormProvider(provider)
+      setShowKeyForm(true)
+      setMessages((current) => [
+        ...current,
+        {
+          role: 'note',
+          text: `Paste your ${provider === 'groq' ? 'Groq' : 'Google'} API key via API Key (in-app only), then Save. Other provider keys are kept.`
+        }
+      ])
+      return
+    }
+
     agentBusyRef.current = true
     setAgentBusy(true)
     try {
@@ -945,11 +1075,15 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       const result = await window.electronAPI.aiAsk({
         question: text,
         file: attach,
-        model
+        model,
+        provider
       })
 
       if (!result.ok) {
-        if (/api key|Gemini auth/i.test(result.error)) setShowGoogleKeyForm(true)
+        if (/api key|auth failed/i.test(result.error)) {
+          setKeyFormProvider(provider)
+          setShowKeyForm(true)
+        }
         setMessages((current) => [...current, { role: 'note', text: result.error }])
         return
       }
@@ -1736,10 +1870,13 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               <div className="iwp-agent-header__actions">
                 <button
                   type="button"
-                  className={`iwp-agent-key-btn ${hasGoogleKey ? 'is-set' : 'is-needed'}`}
-                  title={hasGoogleKey ? 'Update Google API key' : 'Set Google API key'}
-                  aria-label={hasGoogleKey ? 'Update Google API key' : 'Set Google API key'}
-                  onClick={() => setShowGoogleKeyForm((open) => !open)}
+                  className={`iwp-agent-key-btn ${hasGroqKey || hasGoogleKey ? 'is-set' : 'is-needed'}`}
+                  title="Add or update API keys (Groq and Google are saved side-by-side)"
+                  aria-label="Add or update API keys"
+                  onClick={() => {
+                    setKeyFormProvider(provider)
+                    setShowKeyForm((open) => !open)
+                  }}
                 >
                   API Key
                 </button>
@@ -1762,30 +1899,67 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                 </button>
               </div>
             </div>
-            {showGoogleKeyForm && (
-              <div className="iwp-agent-keyform" role="region" aria-label="Google API key">
-                <strong className="iwp-agent-keyform__title">Google Gemini API key</strong>
-                <label htmlFor="iwp-google-key">Paste in the app only (not in chat)</label>
+            <div className="iwp-provider-switch" role="group" aria-label="Switch AI provider">
+              <button
+                type="button"
+                className={`iwp-provider-switch__btn ${provider === 'groq' ? 'is-active' : ''} ${hasGroqKey ? 'is-configured' : ''}`}
+                onClick={() => void selectAgentProvider('groq')}
+              >
+                Groq{hasGroqKey ? ' ✓' : ''}
+              </button>
+              <button
+                type="button"
+                className={`iwp-provider-switch__btn ${provider === 'google' ? 'is-active' : ''} ${hasGoogleKey ? 'is-configured' : ''}`}
+                onClick={() => void selectAgentProvider('google')}
+              >
+                Google{hasGoogleKey ? ' ✓' : ''}
+              </button>
+            </div>
+            {showKeyForm && (
+              <div className="iwp-agent-keyform" role="region" aria-label="API key">
+                <strong className="iwp-agent-keyform__title">
+                  {keyFormProvider === 'groq' ? 'Groq' : 'Google Gemini'} API key
+                </strong>
+                <div className="iwp-agent-keyform__providers">
+                  <button
+                    type="button"
+                    className={keyFormProvider === 'groq' ? 'is-active' : ''}
+                    onClick={() => setKeyFormProvider('groq')}
+                  >
+                    Groq {hasGroqKey ? '✓' : ''}
+                  </button>
+                  <button
+                    type="button"
+                    className={keyFormProvider === 'google' ? 'is-active' : ''}
+                    onClick={() => setKeyFormProvider('google')}
+                  >
+                    Google {hasGoogleKey ? '✓' : ''}
+                  </button>
+                </div>
+                <label htmlFor="iwp-api-key">
+                  Paste in the app only — saving one never removes the other
+                </label>
                 <input
-                  id="iwp-google-key"
+                  id="iwp-api-key"
+                  ref={keyInputRef}
                   type="password"
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder="AIza…"
-                  value={googleKeyDraft}
-                  onChange={(event) => setGoogleKeyDraft(event.target.value)}
-                  onInput={(event) => setGoogleKeyDraft((event.target as HTMLInputElement).value)}
+                  placeholder={keyFormProvider === 'groq' ? 'gsk_…' : 'AIza…'}
+                  value={keyDraft}
+                  onChange={(event) => setKeyDraft(event.target.value)}
+                  onInput={(event) => setKeyDraft((event.target as HTMLInputElement).value)}
                   onPaste={(event) => {
                     const pasted = event.clipboardData.getData('text')
                     if (pasted) {
                       event.preventDefault()
-                      setGoogleKeyDraft(pasted.trim())
+                      setKeyDraft(pasted.trim())
                     }
                   }}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') {
                       event.preventDefault()
-                      void saveGoogleKey()
+                      void saveProviderKey()
                     }
                   }}
                 />
@@ -1795,30 +1969,32 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                     onClick={(event) => {
                       event.preventDefault()
                       event.stopPropagation()
-                      void saveGoogleKey()
+                      void saveProviderKey()
                     }}
                   >
                     Save key
                   </button>
-                  {hasGoogleKey && (
-                    <button type="button" onClick={() => void clearGoogleKey()}>
+                  {(keyFormProvider === 'groq' ? hasGroqKey : hasGoogleKey) && (
+                    <button type="button" onClick={() => void clearProviderKey()}>
                       Clear
                     </button>
                   )}
-                  <button type="button" onClick={() => setShowGoogleKeyForm(false)}>
-                    {hasGoogleKey ? 'Close' : 'Later'}
+                  <button type="button" onClick={() => setShowKeyForm(false)}>
+                    {(keyFormProvider === 'groq' ? hasGroqKey : hasGoogleKey) ? 'Close' : 'Later'}
                   </button>
                 </div>
                 <p className="iwp-agent-keyform__hint">
-                  Encrypted in userData/ai-settings (never committed).
+                  Encrypted in userData/ai-settings + gitignored .voxdev/secrets. Saving one never
+                  removes the other. Form stays hidden once keys are saved.
                 </p>
               </div>
             )}
             <div className="iwp-agent-messages">
               {messages.length === 0 && (
                 <div className="iwp-msg iwp-msg--note">
-                  Ask anything — replies use <strong>Google Gemini</strong>. Set API key via the header button
-                  if prompted.
+                  Ask anything — replies use{' '}
+                  <strong>{provider === 'groq' ? 'Groq' : 'Google Gemini'}</strong>. Pick any model
+                  from providers you have keys for in the list below.
                 </div>
               )}
               {messages.map((message, index) => {
@@ -1886,24 +2062,77 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   {agentMode}
                 </button>
                 <div style={{ position: 'relative' }}>
-                  <button type="button" className="iwp-mini-pill" onClick={() => setModelMenu((open) => !open)}>
+                  <button
+                    type="button"
+                    className="iwp-mini-pill"
+                    title="All models from configured Groq + Google keys"
+                    onClick={() => {
+                      const next = !modelMenu
+                      setModelMenu(next)
+                      if (next) void refreshModelCatalog()
+                    }}
+                  >
                     {model}
                   </button>
                   {modelMenu && (
-                    <div className="iwp-model-menu">
-                      {MODELS.map((item) => (
-                        <button
-                          key={item}
-                          type="button"
-                          onClick={() => {
-                            setModel(item)
-                            setModelMenu(false)
-                            void window.electronAPI?.aiSettingsSetModel?.({ model: item })
-                          }}
-                        >
-                          {item}
-                        </button>
-                      ))}
+                    <div className="iwp-model-menu iwp-model-menu--wide" role="listbox">
+                      {!hasGroqKey && !hasGoogleKey && (
+                        <div className="iwp-model-menu__hint">Add a Groq or Google API key to list models.</div>
+                      )}
+                      {hasGroqKey && (
+                        <div className="iwp-model-menu__group">
+                          <div className="iwp-model-menu__label">Groq</div>
+                          {modelMenuItems
+                            .filter((item) => item.provider === 'groq')
+                            .map((item) => (
+                              <button
+                                key={`groq-${item.id}`}
+                                type="button"
+                                className={model === item.id && provider === 'groq' ? 'is-selected' : ''}
+                                onClick={() => {
+                                  setProvider('groq')
+                                  setModel(item.id)
+                                  setModelMenu(false)
+                                  void window.electronAPI?.aiSettingsSetProvider?.({ provider: 'groq' })
+                                  void window.electronAPI?.aiSettingsSetModel?.({ model: item.id })
+                                }}
+                              >
+                                {item.label}
+                              </button>
+                            ))}
+                          {modelListErrors.groq && (
+                            <div className="iwp-model-menu__hint">{modelListErrors.groq}</div>
+                          )}
+                        </div>
+                      )}
+                      {hasGoogleKey && (
+                        <div className="iwp-model-menu__group">
+                          <div className="iwp-model-menu__label">Google Gemini</div>
+                          {modelMenuItems
+                            .filter((item) => item.provider === 'google')
+                            .map((item) => (
+                              <button
+                                key={`google-${item.id}`}
+                                type="button"
+                                className={model === item.id && provider === 'google' ? 'is-selected' : ''}
+                                onClick={() => {
+                                  setProvider('google')
+                                  setModel(item.id)
+                                  setModelMenu(false)
+                                  void window.electronAPI?.aiSettingsSetProvider?.({
+                                    provider: 'google'
+                                  })
+                                  void window.electronAPI?.aiSettingsSetModel?.({ model: item.id })
+                                }}
+                              >
+                                {item.label}
+                              </button>
+                            ))}
+                          {modelListErrors.google && (
+                            <div className="iwp-model-menu__hint">{modelListErrors.google}</div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

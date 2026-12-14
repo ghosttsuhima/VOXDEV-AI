@@ -13,3 +13,8 @@ release/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+
+# Local encrypted API key mirrors (never commit; canonical copy is userData/ai-settings)
+.voxdev/secrets/
+.voxdev/**/*.key
+

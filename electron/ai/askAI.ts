@@ -3,7 +3,7 @@ export type Reply = { text: string; newContent?: string }
 export type AiProvider = 'groq' | 'google'
 
 export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b'
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash'
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite'
 export const DEFAULT_PROVIDER: AiProvider = 'groq'
 
 export const GROQ_API_BASE = 'https://api.groq.com/openai/v1'
