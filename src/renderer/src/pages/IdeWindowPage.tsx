@@ -256,9 +256,13 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const scrollAgentChatToBottom = (): void => {
     const root = agentChatScrollRef.current
     const end = agentMessagesEndRef.current
-    requestAnimationFrame(() => {
+    const pin = (): void => {
       if (root) root.scrollTop = root.scrollHeight
       end?.scrollIntoView({ block: 'end', behavior: 'auto' })
+    }
+    requestAnimationFrame(() => {
+      pin()
+      requestAnimationFrame(pin)
     })
   }
 
@@ -2279,7 +2283,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               ref={agentChatScrollRef}
               className="iwp-agent-messages"
               data-chat-order="oldest-top"
+              data-chat-anchor="bottom"
             >
+              <div className="iwp-agent-messages__pin">
               {messages.length === 0 && (
                 <ChatPlainMessage
                   role="note"
@@ -2337,6 +2343,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                 <ChatPlainMessage role="note" text="Thinking…" className="iwp-msg iwp-msg--note" />
               )}
               <div ref={agentMessagesEndRef} data-chat-end="" />
+              </div>
             </div>
             <div className="iwp-agent-composer">
               <button type="button" className="iwp-add-btn" title="Add context" aria-label="Add">

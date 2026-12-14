@@ -111,9 +111,13 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const scrollChatToBottom = (): void => {
     const root = chatScrollRef.current
     const end = messagesEndRef.current
-    requestAnimationFrame(() => {
+    const pin = (): void => {
       if (root) root.scrollTop = root.scrollHeight
       end?.scrollIntoView({ block: 'end', behavior: 'auto' })
+    }
+    requestAnimationFrame(() => {
+      pin()
+      requestAnimationFrame(pin)
     })
   }
 
@@ -1170,7 +1174,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   className="ide-center-chat"
                   aria-live="polite"
                   data-chat-order="oldest-top"
+                  data-chat-anchor="bottom"
                 >
+                  <div className="ide-center-chat__pin">
                   {showKeyForm && (
                     <div className="ide-center-keyform" role="region" aria-label="Add API key">
                       <strong>Add API key</strong>
@@ -1343,6 +1349,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     <ChatPlainMessage role="note" text="Thinking…" className="ide-center-msg ide-center-msg--note" />
                   )}
                   <div ref={messagesEndRef} data-chat-end="" />
+                  </div>
                 </div>
                 {/* Context Dropdown Row */}
                 <div className="ide-context-row" onClick={(e) => e.stopPropagation()}>

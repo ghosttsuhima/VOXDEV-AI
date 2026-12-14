@@ -479,13 +479,11 @@
   min-height: 0;
   max-height: none;
   display: flex;
-  flex-direction: column; /* oldest → newest, top → bottom */
-  justify-content: flex-start;
-  gap: 18px;
+  flex-direction: column;
   overflow-x: hidden;
   overflow-y: auto;
   margin-bottom: 6px;
-  padding: 8px 4px 12px;
+  padding: 0;
   scrollbar-width: none; /* Firefox — hide bar, keep wheel/keys scroll */
   -ms-overflow-style: none;
 }
@@ -494,6 +492,18 @@
   display: none; /* Chromium / Electron */
   width: 0;
   height: 0;
+}
+
+/* Cursor-like: short threads sit at bottom (newest just above composer) */
+.ide-center-chat__pin {
+  flex: 1 0 auto;
+  min-height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column; /* oldest → newest */
+  justify-content: flex-end;
+  gap: 18px;
+  padding: 8px 4px 12px;
 }
 
 .ide-composer-wrap--chatting .ide-below-composer {
@@ -506,9 +516,12 @@
 }
 
 .ide-composer-wrap--chatting .ide-center-chat {
+  margin-bottom: 4px;
+}
+
+.ide-composer-wrap--chatting .ide-center-chat__pin {
   gap: 16px;
   padding: 4px 2px 6px;
-  margin-bottom: 4px;
 }
 
 .ide-composer-wrap--chatting .ide-prompt-box {
