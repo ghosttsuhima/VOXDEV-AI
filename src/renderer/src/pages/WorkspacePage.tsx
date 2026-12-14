@@ -9,6 +9,7 @@ import { AutomationsView } from '../components/AutomationsView'
 import { RightFilesPanel } from '../components/RightFilesPanel'
 import { SettingsModal, type AppSettings } from '../components/SettingsModal'
 import { ChatPlainMessage } from '../components/ChatPlainMessage'
+import { syncComposerTextareaHeight } from '../lib/composerTextarea'
 import {
   ensureMicrophoneAccess,
   speakAssistantReply,
@@ -105,6 +106,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const chatBusyRef = useRef(false)
   const chatScrollRef = useRef<HTMLDivElement | null>(null)
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
+  const promptInputRef = useRef<HTMLTextAreaElement | null>(null)
   const voiceListenRef = useRef<VoiceListenHandle | null>(null)
   const voiceModeRef = useRef(false)
 
@@ -676,6 +678,10 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   useEffect(() => {
     scrollChatToBottom()
   }, [messages, chatBusy])
+
+  useEffect(() => {
+    syncComposerTextareaHeight(promptInputRef.current, 140)
+  }, [prompt])
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -1496,11 +1502,15 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   </button>
 
                   <textarea
+                    ref={promptInputRef}
                     className="ide-prompt-input"
                     placeholder="Plan, @ for context, / for commands"
                     value={prompt}
                     disabled={chatBusy}
-                    onChange={(e) => setPrompt(e.target.value)}
+                    onChange={(e) => {
+                      setPrompt(e.target.value)
+                      syncComposerTextareaHeight(e.target, 140)
+                    }}
                     onKeyDown={handleKeyDown}
                     rows={1}
                   />

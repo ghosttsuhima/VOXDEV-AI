@@ -27,6 +27,7 @@ import {
   type VoicePhase
 } from '../lib/voiceAssistant'
 import { ChatPlainMessage } from '../components/ChatPlainMessage'
+import { syncComposerTextareaHeight } from '../lib/composerTextarea'
 
 interface IdeWindowPageProps {
   folderName: string
@@ -250,6 +251,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const keyInputRef = useRef<HTMLInputElement | null>(null)
   const agentChatScrollRef = useRef<HTMLDivElement | null>(null)
   const agentMessagesEndRef = useRef<HTMLDivElement | null>(null)
+  const agentDraftRef = useRef<HTMLTextAreaElement | null>(null)
   const voiceListenRef = useRef<VoiceListenHandle | null>(null)
   const voiceModeRef = useRef(false)
 
@@ -270,6 +272,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   useEffect(() => {
     scrollAgentChatToBottom()
   }, [messages, agentBusy])
+
+  useEffect(() => {
+    syncComposerTextareaHeight(agentDraftRef.current, 120)
+  }, [agentDraft])
 
   const hasKeyFor = (p: AgentProvider): boolean =>
     p === 'groq' ? hasGroqKey : p === 'google' ? hasGoogleKey : hasOpenRouterKey
@@ -2357,11 +2363,15 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                 </svg>
               </button>
               <textarea
+                ref={agentDraftRef}
                 rows={1}
                 placeholder="Plan, @ for context, / for commands"
                 value={agentDraft}
                 disabled={agentBusy}
-                onChange={(event) => setAgentDraft(event.target.value)}
+                onChange={(event) => {
+                  setAgentDraft(event.target.value)
+                  syncComposerTextareaHeight(event.target, 120)
+                }}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey) {
                     event.preventDefault()

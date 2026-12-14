@@ -858,7 +858,7 @@
     min-height: 48px;
     display: flex;
     flex-direction: row;
-    align-items: center;
+    align-items: flex-end;
     gap: 8px;
     box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
   }
@@ -906,6 +906,16 @@
     line-height: 1.45;
     padding: 6px 2px;
     user-select: text;
+    overflow-x: hidden;
+    overflow-y: auto; /* keep wheel/keys scroll when capped */
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .iwp-agent-composer textarea::-webkit-scrollbar {
+    display: none; /* hide bar + arrows; scroll still works */
+    width: 0;
+    height: 0;
   }
 
   .iwp-agent-composer textarea::placeholder {

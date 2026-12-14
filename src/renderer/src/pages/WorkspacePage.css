@@ -875,7 +875,7 @@
   min-height: 48px;
   display: flex;
   flex-direction: row;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
   transition:
     border-color 0.15s,
@@ -903,6 +903,16 @@
   line-height: 1.45;
   padding: 6px 2px;
   user-select: text;
+  overflow-x: hidden;
+  overflow-y: auto; /* keep wheel/keys scroll when capped */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.ide-prompt-input::-webkit-scrollbar {
+  display: none; /* hide bar + arrows; scroll still works */
+  width: 0;
+  height: 0;
 }
 
 .ide-prompt-input::placeholder {
