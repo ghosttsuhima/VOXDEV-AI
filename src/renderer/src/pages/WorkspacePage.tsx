@@ -48,13 +48,15 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [selectedProject, setSelectedProject] = useState('inventory-management')
   const [selectedBranch, setSelectedBranch] = useState('main')
   const [selectedTarget, setSelectedTarget] = useState('This Computer')
-  const [selectedModel, setSelectedModel] = useState('Gemini 3.8 Flash')
+  const [provider, setProvider] = useState<'groq' | 'google'>('groq')
+  const [selectedModel, setSelectedModel] = useState('Llama 3.3 70B')
   const [isVoiceActive, setIsVoiceActive] = useState(false)
   const [statusBarVisible, setStatusBarVisible] = useState(true)
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false)
   const [splitMode, setSplitMode] = useState<'none' | 'down' | 'right'>('none')
   const [messages, setMessages] = useState<CenterChatMessage[]>([])
   const [chatBusy, setChatBusy] = useState(false)
+  const [hasGroqKey, setHasGroqKey] = useState(false)
   const [hasGoogleKey, setHasGoogleKey] = useState(false)
   const [showKeyForm, setShowKeyForm] = useState(true)
   const [keyDraft, setKeyDraft] = useState('')
@@ -70,15 +72,47 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const projects = ['inventory-management', 'VOXDEV-AI', 'backend-api']
   const branches = ['main', 'develop', 'feat/ui-panel']
   const targets = ['This Computer', 'Remote SSH', 'Cloud Sandbox']
-  const models = ['Gemini 3.8 Flash', 'Gemini 2.5 Flash', 'Gemini 2.5 Pro', 'Auto']
+  const groqModels = ['GPT OSS 120B', 'Auto']
+  const googleModels = ['Gemini 3.8 Flash', 'Gemini 2.5 Flash', 'Gemini 2.5 Pro', 'Auto']
+  const models = provider === 'groq' ? groqModels : googleModels
+  const hasActiveKey = provider === 'groq' ? hasGroqKey : hasGoogleKey
 
-  const resolveGeminiModel = (label: string): string => {
+  const resolveChatModel = (label: string): string => {
+    if (provider === 'groq') {
+      if (
+        label === 'GPT OSS 120B' ||
+        label === 'Llama 3.3 70B' ||
+        label === 'Auto' ||
+        label === 'Groq Llama 3.3'
+      ) {
+        return 'openai/gpt-oss-120b'
+      }
+      if (label === 'llama-3.3-70b-versatile') return 'openai/gpt-oss-120b'
+      return label
+    }
     if (label === 'Gemini 3.8 Flash' || label === 'Gemini 2.0 Flash' || label === 'Auto') {
       return 'gemini-3.8-flash'
     }
     if (label === 'Gemini 2.5 Flash') return 'gemini-2.5-flash'
     if (label === 'Gemini 2.5 Pro') return 'gemini-2.5-pro'
     return label
+  }
+
+  const applySnapshot = (snap: {
+    provider: 'groq' | 'google'
+    model: string
+    hasApiKey: boolean
+    hasGroqKey: boolean
+    hasGoogleKey: boolean
+  }): void => {
+    setProvider(snap.provider)
+    setHasGroqKey(snap.hasGroqKey)
+    setHasGoogleKey(snap.hasGoogleKey)
+    setShowKeyForm(!(snap.provider === 'groq' ? snap.hasGroqKey : snap.hasGoogleKey))
+    if (snap.provider === 'groq') setSelectedModel('GPT OSS 120B')
+    else if (snap.model.includes('2.5-pro')) setSelectedModel('Gemini 2.5 Pro')
+    else if (snap.model.includes('2.5')) setSelectedModel('Gemini 2.5 Flash')
+    else setSelectedModel('Gemini 3.8 Flash')
   }
 
   useEffect(() => {
@@ -88,13 +122,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       try {
         const snap = await window.electronAPI.aiSettingsGet()
         if (cancelled) return
-        setHasGoogleKey(snap.hasApiKey)
-        setShowKeyForm(!snap.hasApiKey)
-        if (snap.model?.startsWith('gemini-')) {
-          if (snap.model.includes('2.5-pro')) setSelectedModel('Gemini 2.5 Pro')
-          else if (snap.model.includes('2.5')) setSelectedModel('Gemini 2.5 Flash')
-          else setSelectedModel('Gemini 3.8 Flash')
-        }
+        applySnapshot(snap)
       } catch {
         /* ignore */
       }
@@ -105,8 +133,27 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     }
   }, [])
 
-  const saveGoogleKey = async (): Promise<void> => {
-    // Prefer live DOM value — Electron paste sometimes skips React onChange, leaving keyDraft empty.
+  const selectProvider = async (next: 'groq' | 'google'): Promise<void> => {
+    setProvider(next)
+    setSelectedModel(next === 'groq' ? 'GPT OSS 120B' : 'Gemini 3.8 Flash')
+    setKeyDraft('')
+    if (keyInputRef.current) keyInputRef.current.value = ''
+    // Keep the home key form open when switching tabs (user may be updating a key).
+    setShowKeyForm(true)
+    if (window.electronAPI?.aiSettingsSetProvider) {
+      const snap = await window.electronAPI.aiSettingsSetProvider({ provider: next })
+      // Preserve open form; applySnapshot would collapse it when a key already exists.
+      setProvider(snap.provider)
+      setHasGroqKey(snap.hasGroqKey)
+      setHasGoogleKey(snap.hasGoogleKey)
+      if (snap.provider === 'groq') setSelectedModel('GPT OSS 120B')
+      else if (snap.model.includes('2.5-pro')) setSelectedModel('Gemini 2.5 Pro')
+      else if (snap.model.includes('2.5')) setSelectedModel('Gemini 2.5 Flash')
+      else setSelectedModel('Gemini 3.8 Flash')
+    }
+  }
+
+  const saveProviderKey = async (): Promise<void> => {
     const fromDom = keyInputRef.current?.value ?? ''
     const key = (fromDom || keyDraft).trim()
     if (!window.electronAPI?.aiSettingsSetKey) {
@@ -119,7 +166,10 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     if (!key) {
       setMessages((current) => [
         ...current,
-        { role: 'note', text: 'Key field is empty. Paste the Google API key into the box, then Save key.' }
+        {
+          role: 'note',
+          text: `Key field is empty. Paste the ${provider === 'groq' ? 'Groq' : 'Google'} API key here, then Save.`
+        }
       ])
       keyInputRef.current?.focus()
       return
@@ -127,34 +177,31 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     if (keySaveBusy) return
     setKeySaveBusy(true)
     try {
-      const result = await window.electronAPI.aiSettingsSetKey({ key })
+      const result = await window.electronAPI.aiSettingsSetKey({ key, provider })
       if (!result?.ok) {
         setMessages((current) => [
           ...current,
           {
             role: 'note',
-            text: `Save failed${result?.error ? `: ${result.error}` : ' (store returned not ok)'}. Try again.`
+            text: `Save failed${result?.error ? `: ${result.error}` : ''}. Try again.`
           }
         ])
         return
       }
       const snap = await window.electronAPI.aiSettingsGet?.()
-      if (snap && !snap.hasApiKey) {
-        setMessages((current) => [
-          ...current,
-          { role: 'note', text: 'Save reported ok but key is still missing. Check ai-settings store.' }
-        ])
-        return
+      if (snap) applySnapshot(snap)
+      else {
+        if (provider === 'groq') setHasGroqKey(true)
+        else setHasGoogleKey(true)
+        setShowKeyForm(false)
       }
       setKeyDraft('')
       if (keyInputRef.current) keyInputRef.current.value = ''
-      setHasGoogleKey(true)
-      setShowKeyForm(false)
       setMessages((current) => [
         ...current,
         {
           role: 'note',
-          text: 'Google API key saved encrypted locally (userData/ai-settings). You can chat now.'
+          text: `${provider === 'groq' ? 'Groq' : 'Google'} API key saved encrypted locally. You can chat now.`
         }
       ])
     } catch (error) {
@@ -170,11 +217,12 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     }
   }
 
-  const clearGoogleKey = async (): Promise<void> => {
+  const clearProviderKey = async (): Promise<void> => {
     if (!window.electronAPI?.aiSettingsClearKey) return
     try {
-      await window.electronAPI.aiSettingsClearKey()
-      setHasGoogleKey(false)
+      await window.electronAPI.aiSettingsClearKey({ provider })
+      if (provider === 'groq') setHasGroqKey(false)
+      else setHasGoogleKey(false)
       setShowKeyForm(true)
       setKeyDraft('')
       if (keyInputRef.current) keyInputRef.current.value = ''
@@ -211,18 +259,18 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     if (!window.electronAPI?.aiAsk) {
       setMessages((current) => [
         ...current,
-        { role: 'note', text: 'AI chat needs the Electron app (Gemini via main process).' }
+        { role: 'note', text: 'AI chat needs the Electron app (main process).' }
       ])
       return
     }
 
-    if (!hasGoogleKey) {
+    if (!hasActiveKey) {
       setShowKeyForm(true)
       setMessages((current) => [
         ...current,
         {
           role: 'note',
-          text: 'Paste your Google Gemini API key in the form above (in this app only), then Save key.'
+          text: `Paste your ${provider === 'groq' ? 'Groq' : 'Google'} API key in Add API key above (in this app only), then Save.`
         }
       ])
       return
@@ -235,10 +283,11 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         const result = await window.electronAPI!.aiAsk!({
           question: text,
           file: null,
-          model: resolveGeminiModel(selectedModel)
+          model: resolveChatModel(selectedModel),
+          provider
         })
         if (!result.ok) {
-          if (/api key|Gemini auth/i.test(result.error)) setShowKeyForm(true)
+          if (/api key|auth failed/i.test(result.error)) setShowKeyForm(true)
           setMessages((current) => [...current, { role: 'note', text: result.error }])
           return
         }
@@ -754,19 +803,35 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
               <div className="ide-composer-wrap">
                 <div className="ide-center-chat" aria-live="polite">
                   {showKeyForm && (
-                    <div className="ide-center-keyform" role="region" aria-label="Google API key">
-                      <strong>Google Gemini API key</strong>
+                    <div className="ide-center-keyform" role="region" aria-label="Add API key">
+                      <strong>Add API key</strong>
                       <p>
-                        Paste your key <em>here in the app</em> (not in chat). It is stored encrypted under
-                        userData/ai-settings.
+                        Paste your key <em>here on the home chat</em> (not in coordinator chat). Encrypted in
+                        userData/ai-settings. Groq keys: console.groq.com/keys · Google: aistudio.google.com/api-keys
                       </p>
+                      <div className="ide-center-keyform__providers">
+                        <button
+                          type="button"
+                          className={provider === 'groq' ? 'is-active' : ''}
+                          onClick={() => void selectProvider('groq')}
+                        >
+                          Groq {hasGroqKey ? '✓' : ''}
+                        </button>
+                        <button
+                          type="button"
+                          className={provider === 'google' ? 'is-active' : ''}
+                          onClick={() => void selectProvider('google')}
+                        >
+                          Google {hasGoogleKey ? '✓' : ''}
+                        </button>
+                      </div>
                       <input
-                        id="ide-google-api-key"
+                        id="ide-home-api-key"
                         ref={keyInputRef}
                         type="password"
                         autoComplete="off"
                         spellCheck={false}
-                        placeholder="AIza…"
+                        placeholder={provider === 'groq' ? 'gsk_…' : 'AIza…'}
                         value={keyDraft}
                         onChange={(event) => setKeyDraft(event.target.value)}
                         onInput={(event) => setKeyDraft((event.target as HTMLInputElement).value)}
@@ -780,7 +845,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                         onKeyDown={(event) => {
                           if (event.key === 'Enter') {
                             event.preventDefault()
-                            void saveGoogleKey()
+                            void saveProviderKey()
                           }
                         }}
                       />
@@ -791,17 +856,17 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           onClick={(event) => {
                             event.preventDefault()
                             event.stopPropagation()
-                            void saveGoogleKey()
+                            void saveProviderKey()
                           }}
                         >
                           {keySaveBusy ? 'Saving…' : 'Save key'}
                         </button>
-                        {hasGoogleKey && (
-                          <button type="button" onClick={() => void clearGoogleKey()}>
+                        {hasActiveKey && (
+                          <button type="button" onClick={() => void clearProviderKey()}>
                             Clear
                           </button>
                         )}
-                        {hasGoogleKey && (
+                        {hasActiveKey && (
                           <button type="button" onClick={() => setShowKeyForm(false)}>
                             Close
                           </button>
@@ -815,12 +880,14 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       className="ide-center-key-toggle"
                       onClick={() => setShowKeyForm(true)}
                     >
-                      {hasGoogleKey ? 'Update Google API key' : 'Set Google API key'}
+                      Add API key ({provider === 'groq' ? 'Groq' : 'Google'}
+                      {hasActiveKey ? ' · saved' : ''})
                     </button>
                   )}
                   {messages.length === 0 && !chatBusy && (
                     <div className="ide-center-chat__empty">
-                      Type below — replies from <strong>Google Gemini</strong> appear here on this page.
+                      Type below — replies from{' '}
+                      <strong>{provider === 'groq' ? 'Groq' : 'Google Gemini'}</strong> appear here.
                     </div>
                   )}
                   {messages.map((message, index) => (

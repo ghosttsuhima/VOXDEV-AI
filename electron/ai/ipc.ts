@@ -1,8 +1,17 @@
 import { BrowserWindow, ipcMain } from 'electron'
-import { askAI, DEFAULT_GEMINI_MODEL } from './askAI'
+import {
+  askAI,
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_GROQ_MODEL,
+  type AiProvider
+} from './askAI'
 import { appendTurn, clearHistory, getHistory } from './history'
 import { buildUserPrompt, createProposedEdit, isSecretFileName, previewDiff } from './edits'
-import { getDefaultModel, getGoogleApiKey, readAiConfig } from '../ai-settings/store'
+import {
+  getDefaultModel,
+  getProviderApiKey,
+  readAiConfig
+} from '../ai-settings/store'
 
 export type AiAskFile = {
   name: string
@@ -14,8 +23,8 @@ export type AiAskFile = {
 export type AiAskPayload = {
   question: string
   file?: AiAskFile | null
-  /** UI model label or Gemini model id. */
   model?: string
+  provider?: AiProvider
 }
 
 export type AiAskResult =
@@ -34,22 +43,33 @@ export type AiAskResult =
     }
   | { ok: false; error: string }
 
-const UI_MODEL_MAP: Record<string, string> = {
-  Auto: DEFAULT_GEMINI_MODEL,
-  'Gemini 3.8 Flash': DEFAULT_GEMINI_MODEL,
-  'Gemini 2.0 Flash': DEFAULT_GEMINI_MODEL,
-  'Gemini 2.5 Flash': 'gemini-2.5-flash',
-  'Gemini 2.5 Pro': 'gemini-2.5-pro',
-  'gemini-3.8-flash': DEFAULT_GEMINI_MODEL,
-  [DEFAULT_GEMINI_MODEL]: DEFAULT_GEMINI_MODEL
+const UI_MODEL_MAP: Record<string, { provider: AiProvider; model: string }> = {
+  Auto: { provider: 'groq', model: DEFAULT_GROQ_MODEL },
+  'GPT OSS 120B': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
+  'Llama 3.3 70B': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
+  'Groq Llama 3.3': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
+  'llama-3.3-70b-versatile': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
+  [DEFAULT_GROQ_MODEL]: { provider: 'groq', model: DEFAULT_GROQ_MODEL },
+  'Gemini 3.8 Flash': { provider: 'google', model: DEFAULT_GEMINI_MODEL },
+  'Gemini 2.5 Flash': { provider: 'google', model: 'gemini-2.5-flash' },
+  'Gemini 2.5 Pro': { provider: 'google', model: 'gemini-2.5-pro' },
+  [DEFAULT_GEMINI_MODEL]: { provider: 'google', model: DEFAULT_GEMINI_MODEL }
 }
 
-function resolveModel(requested?: string): string {
-  const fromUi = requested?.trim()
+function resolveProviderAndModel(
+  requestedModel?: string,
+  requestedProvider?: AiProvider
+): { provider: AiProvider; model: string } {
+  const config = readAiConfig()
+  const fromUi = requestedModel?.trim()
   if (fromUi && UI_MODEL_MAP[fromUi]) return UI_MODEL_MAP[fromUi]
-  if (fromUi && fromUi.startsWith('gemini-')) return fromUi
-  const stored = readAiConfig().model
-  return stored || getDefaultModel()
+  if (fromUi?.startsWith('gemini-')) return { provider: 'google', model: fromUi }
+  if (fromUi && (fromUi.includes('llama') || fromUi.includes('groq') || fromUi.includes('/'))) {
+    return { provider: requestedProvider || 'groq', model: fromUi }
+  }
+  const provider = requestedProvider || config.provider
+  const model = fromUi || config.model || getDefaultModel()
+  return { provider, model }
 }
 
 export function registerAiIpc(): void {
@@ -66,26 +86,24 @@ export function registerAiIpc(): void {
     const question = typeof payload?.question === 'string' ? payload.question.trim() : ''
     if (!question) return { ok: false, error: 'Empty question' }
 
-    const apiKey = getGoogleApiKey()
+    const { provider, model } = resolveProviderAndModel(payload.model, payload.provider)
+    const apiKey = getProviderApiKey(provider)
     if (!apiKey) {
       return {
         ok: false,
-        error:
-          'Google Gemini API key not set. Paste it in the center chat key form and click Save key (do not paste keys in chat).'
+        error: `${provider === 'groq' ? 'Groq' : 'Google'} API key not set. Use Add API key on the home chat block, paste in-app, then Save.`
       }
     }
 
     let file = payload.file ?? null
-    if (file && isSecretFileName(file.name)) {
-      file = null
-    }
+    if (file && isSecretFileName(file.name)) file = null
 
-    const model = resolveModel(payload.model)
     const prompt = buildUserPrompt(question, file ? { name: file.name, content: file.content } : null)
     const history = getHistory(win.id)
 
     try {
       const reply = await askAI([...history, { role: 'user', content: prompt }], {
+        provider,
         model,
         apiKey
       })
@@ -95,9 +113,7 @@ export function registerAiIpc(): void {
         { role: 'assistant', content: reply.text || 'I proposed a file edit.' }
       )
 
-      if (reply.newContent === undefined) {
-        return { ok: true, text: reply.text || '' }
-      }
+      if (reply.newContent === undefined) return { ok: true, text: reply.text || '' }
 
       if (!file) {
         return {
@@ -117,10 +133,7 @@ export function registerAiIpc(): void {
       return {
         ok: true,
         text: reply.text || 'I proposed a file edit.',
-        proposal: {
-          ...proposal,
-          diffPreview: previewDiff(file.content, reply.newContent)
-        }
+        proposal: { ...proposal, diffPreview: previewDiff(file.content, reply.newContent) }
       }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }

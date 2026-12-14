@@ -1,7 +1,12 @@
 export type Msg = { role: 'user' | 'assistant' | 'system'; content: string }
 export type Reply = { text: string; newContent?: string }
+export type AiProvider = 'groq' | 'google'
 
+export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b'
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash'
+export const DEFAULT_PROVIDER: AiProvider = 'groq'
+
+export const GROQ_API_BASE = 'https://api.groq.com/openai/v1'
 export const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta'
 
 const SYSTEM = `You are VOXDEV AI, a coding assistant. Reply in the user's language (Hinglish is fine).
@@ -17,11 +22,13 @@ type GeminiPart = { text?: string }
 type GeminiContent = { role: 'user' | 'model'; parts: GeminiPart[] }
 
 type GeminiResponse = {
-  candidates?: Array<{
-    content?: { parts?: GeminiPart[] }
-    finishReason?: string
-  }>
-  error?: { message?: string; status?: string; code?: number }
+  candidates?: Array<{ content?: { parts?: GeminiPart[] } }>
+  error?: { message?: string }
+}
+
+type GroqResponse = {
+  choices?: Array<{ message?: { content?: string } }>
+  error?: { message?: string }
 }
 
 function splitProposeEdit(raw: string): Reply {
@@ -29,7 +36,6 @@ function splitProposeEdit(raw: string): Reply {
   const fence = /```propose_edit\s*\n([\s\S]*?)```/i
   const match = text.match(fence)
   if (!match) return { text: text.trim() }
-
   const newContent = match[1].replace(/^\n/, '').replace(/\n$/, '')
   const cleaned = text.replace(fence, '').trim()
   return { text: cleaned, newContent }
@@ -50,41 +56,19 @@ function toGeminiContents(messages: Msg[]): GeminiContent[] {
   return out
 }
 
-export async function askAI(
-  messages: Msg[],
-  options?: { model?: string; apiKey?: string }
-): Promise<Reply> {
-  const apiKey = options?.apiKey?.trim()
-  if (!apiKey) {
-    throw new Error(
-      'Google Gemini API key missing. Paste it in the center chat “Google API key” form and click Save key (never paste keys in chat).'
-    )
-  }
-
-  const model = options?.model?.trim() || DEFAULT_GEMINI_MODEL
+async function askGemini(messages: Msg[], apiKey: string, model: string): Promise<Reply> {
   const contents = toGeminiContents(messages)
   if (!contents.length) throw new Error('Empty prompt')
-
   const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent`
-  let res: Response
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents,
-        generationConfig: { maxOutputTokens: 8192 }
-      })
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM }] },
+      contents,
+      generationConfig: { maxOutputTokens: 8192 }
     })
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error)
-    throw new Error(`Gemini unreachable (${detail})`)
-  }
-
+  })
   const bodyText = await res.text()
   let data: GeminiResponse
   try {
@@ -92,30 +76,84 @@ export async function askAI(
   } catch {
     throw new Error(`Gemini bad response ${res.status}: ${bodyText.slice(0, 400)}`)
   }
-
   if (!res.ok) {
-    const msg = data.error?.message || bodyText.slice(0, 400)
-    if (res.status === 400 || res.status === 401 || res.status === 403) {
-      throw new Error(
-        `Gemini auth/API error ${res.status}. Check the Google API key saved in-app (AI Studio / Generative Language).\n${msg}`
-      )
-    }
-    throw new Error(`Gemini error ${res.status}: ${msg}`)
+    throw new Error(`Gemini error ${res.status}: ${data.error?.message || bodyText.slice(0, 400)}`)
   }
-
-  if (data.error?.message) throw new Error(`Gemini error: ${data.error.message}`)
-
-  const parts = data.candidates?.[0]?.content?.parts ?? []
-  const content = parts
+  const content = (data.candidates?.[0]?.content?.parts ?? [])
     .map((p) => p.text ?? '')
     .join('')
     .trim()
   if (!content) throw new Error('Gemini returned an empty reply.')
-
   return splitProposeEdit(content)
 }
 
-/** @deprecated Ollama path removed from center chat; kept name for soft imports. */
-export async function checkOllama(): Promise<{ ok: boolean; models: string[]; error?: string }> {
-  return { ok: false, models: [], error: 'Center chat uses Google Gemini, not Ollama.' }
+async function askGroq(messages: Msg[], apiKey: string, model: string): Promise<Reply> {
+  const chatMessages = [
+    { role: 'system' as const, content: SYSTEM },
+    ...messages
+      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
+  ]
+  const res = await fetch(`${GROQ_API_BASE}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model,
+      messages: chatMessages,
+      temperature: 0.7,
+      max_tokens: 8192
+    })
+  })
+  const bodyText = await res.text()
+  let data: GroqResponse
+  try {
+    data = JSON.parse(bodyText) as GroqResponse
+  } catch {
+    throw new Error(`Groq bad response ${res.status}: ${bodyText.slice(0, 400)}`)
+  }
+  if (!res.ok) {
+    const msg = data.error?.message || bodyText.slice(0, 400)
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(
+        `Groq auth failed (${res.status}). Paste a valid key from https://console.groq.com/keys in the home chat key form.\n${msg}`
+      )
+    }
+    throw new Error(`Groq error ${res.status}: ${msg}`)
+  }
+  const content = (data.choices?.[0]?.message?.content ?? '').trim()
+  if (!content) throw new Error('Groq returned an empty reply.')
+  return splitProposeEdit(content)
+}
+
+export async function askAI(
+  messages: Msg[],
+  options?: { provider?: AiProvider; model?: string; apiKey?: string }
+): Promise<Reply> {
+  const provider = options?.provider ?? DEFAULT_PROVIDER
+  const apiKey = options?.apiKey?.trim()
+  if (!apiKey) {
+    throw new Error(
+      `${provider === 'groq' ? 'Groq' : 'Google'} API key missing. Paste it in the home chat “Add API key” form and Save (never paste keys in chat).`
+    )
+  }
+  const model =
+    options?.model?.trim() ||
+    (provider === 'groq' ? DEFAULT_GROQ_MODEL : DEFAULT_GEMINI_MODEL)
+
+  try {
+    if (provider === 'groq') return await askGroq(messages, apiKey, model)
+    return await askGemini(messages, apiKey, model)
+  } catch (error) {
+    if (error instanceof Error && /fetch|network|ECONN/i.test(error.message)) {
+      throw new Error(`${provider} unreachable (${error.message})`)
+    }
+    throw error
+  }
+}
+
+export function getDefaultModelForProvider(provider: AiProvider): string {
+  return provider === 'groq' ? DEFAULT_GROQ_MODEL : DEFAULT_GEMINI_MODEL
 }

@@ -522,6 +522,28 @@
   font-size: 13px;
 }
 
+.ide-center-keyform__providers {
+  display: flex;
+  gap: 8px;
+}
+
+.ide-center-keyform__providers button {
+  border: 1px solid #3a3a3a;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  background: #1c1c1c;
+  color: #cfcfcf;
+}
+
+.ide-center-keyform__providers button.is-active {
+  border-color: #d4b46a;
+  background: #d4b46a;
+  color: #0a0f1c;
+  font-weight: 600;
+}
+
 .ide-center-keyform__actions {
   display: flex;
   gap: 8px;

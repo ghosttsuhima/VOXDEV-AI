@@ -105,30 +105,49 @@ const authAPI = {
   },
 
   aiSettingsGet: (): Promise<{
-    provider: 'google'
+    provider: 'groq' | 'google'
     model: string
     settingsDir: string
     defaultModel: string
+    defaultProvider: 'groq' | 'google'
     hasApiKey: boolean
+    hasGroqKey: boolean
+    hasGoogleKey: boolean
   }> => ipcRenderer.invoke('ai-settings:get'),
-  aiSettingsSetKey: (
-    payload: { key: string }
-  ): Promise<{ ok: boolean; hasApiKey?: boolean; error?: string }> =>
-    ipcRenderer.invoke('ai-settings:set-key', payload),
-  aiSettingsClearKey: (): Promise<{ ok: boolean; error?: string }> =>
-    ipcRenderer.invoke('ai-settings:clear-key'),
-  aiSettingsSetModel: (payload: { model: string }): Promise<{
-    provider: 'google'
+  aiSettingsSetProvider: (payload: { provider: 'groq' | 'google' }): Promise<{
+    provider: 'groq' | 'google'
     model: string
     settingsDir: string
     defaultModel: string
+    defaultProvider: 'groq' | 'google'
     hasApiKey: boolean
+    hasGroqKey: boolean
+    hasGoogleKey: boolean
+  }> => ipcRenderer.invoke('ai-settings:set-provider', payload),
+  aiSettingsSetKey: (payload: {
+    key: string
+    provider?: 'groq' | 'google'
+  }): Promise<{ ok: boolean; hasApiKey?: boolean; provider?: 'groq' | 'google'; error?: string }> =>
+    ipcRenderer.invoke('ai-settings:set-key', payload),
+  aiSettingsClearKey: (payload?: {
+    provider?: 'groq' | 'google'
+  }): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('ai-settings:clear-key', payload),
+  aiSettingsSetModel: (payload: { model: string }): Promise<{
+    provider: 'groq' | 'google'
+    model: string
+    settingsDir: string
+    defaultModel: string
+    defaultProvider: 'groq' | 'google'
+    hasApiKey: boolean
+    hasGroqKey: boolean
+    hasGoogleKey: boolean
   }> => ipcRenderer.invoke('ai-settings:set-model', payload),
 
   aiAsk: (payload: {
     question: string
     file?: { name: string; path?: string; content: string; version?: number } | null
     model?: string
+    provider?: 'groq' | 'google'
   }): Promise<
     | {
         ok: true

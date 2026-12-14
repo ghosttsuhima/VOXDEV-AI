@@ -74,27 +74,47 @@ export interface ElectronAPI {
   onRunActiveFile?: (handler: () => void) => () => void
 
   aiSettingsGet?: () => Promise<{
-    provider: 'google'
+    provider: 'groq' | 'google'
     model: string
     settingsDir: string
     defaultModel: string
+    defaultProvider: 'groq' | 'google'
     hasApiKey: boolean
+    hasGroqKey: boolean
+    hasGoogleKey: boolean
   }>
-  aiSettingsSetKey?: (
-    payload: { key: string }
-  ) => Promise<{ ok: boolean; hasApiKey?: boolean; error?: string }>
-  aiSettingsClearKey?: () => Promise<{ ok: boolean; error?: string }>
-  aiSettingsSetModel?: (payload: { model: string }) => Promise<{
-    provider: 'google'
+  aiSettingsSetProvider?: (payload: { provider: 'groq' | 'google' }) => Promise<{
+    provider: 'groq' | 'google'
     model: string
     settingsDir: string
     defaultModel: string
+    defaultProvider: 'groq' | 'google'
     hasApiKey: boolean
+    hasGroqKey: boolean
+    hasGoogleKey: boolean
+  }>
+  aiSettingsSetKey?: (payload: {
+    key: string
+    provider?: 'groq' | 'google'
+  }) => Promise<{ ok: boolean; hasApiKey?: boolean; provider?: 'groq' | 'google'; error?: string }>
+  aiSettingsClearKey?: (payload?: {
+    provider?: 'groq' | 'google'
+  }) => Promise<{ ok: boolean; error?: string }>
+  aiSettingsSetModel?: (payload: { model: string }) => Promise<{
+    provider: 'groq' | 'google'
+    model: string
+    settingsDir: string
+    defaultModel: string
+    defaultProvider: 'groq' | 'google'
+    hasApiKey: boolean
+    hasGroqKey: boolean
+    hasGoogleKey: boolean
   }>
   aiAsk?: (payload: {
     question: string
     file?: { name: string; path?: string; content: string; version?: number } | null
     model?: string
+    provider?: 'groq' | 'google'
   }) => Promise<
     | {
         ok: true
