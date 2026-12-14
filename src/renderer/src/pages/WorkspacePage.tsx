@@ -941,12 +941,6 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       Add API key
                     </button>
                   )}
-                  {messages.length === 0 && !chatBusy && (
-                    <div className="ide-center-chat__empty">
-                      Type below — replies from{' '}
-                      <strong>{provider === 'groq' ? 'Groq' : 'Google Gemini'}</strong> appear here.
-                    </div>
-                  )}
                   {messages.map((message, index) => (
                     <div
                       key={`${message.role}-${index}`}
