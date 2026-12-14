@@ -1,6 +1,5 @@
 /**
- * Prove Agents dropdown scrolls: CSS max-height + overflow-y, and with many items
- * scrollHeight > clientHeight so the last row is reachable via scrollTop.
+ * Prove Agents dropdown: hidden scrollbar, first+last rows fully in view at scroll extremes.
  * Names/counts only — no secrets.
  */
 import http from 'node:http'
@@ -17,15 +16,17 @@ const cssIde = fs.readFileSync(
 )
 
 const homeHas =
-  /ide-dropdown__menu--agents[\s\S]*?max-height:\s*min\(50vh,\s*320px\)/.test(cssHome) &&
+  /ide-dropdown__menu--agents[\s\S]*?bottom:\s*calc\(100%\s*\+\s*6px\)/.test(cssHome) &&
   /ide-dropdown__menu--agents[\s\S]*?overflow-y:\s*auto/.test(cssHome) &&
   /ide-dropdown__menu--agents[\s\S]*?scrollbar-width:\s*none/.test(cssHome) &&
-  /ide-dropdown__menu--agents::-webkit-scrollbar[\s\S]*?display:\s*none/.test(cssHome)
+  /ide-dropdown__menu--agents::-webkit-scrollbar[\s\S]*?display:\s*none/.test(cssHome) &&
+  /ide-dropdown__menu--agents[\s\S]*?display:\s*block/.test(cssHome)
 const ideHas =
-  /\.iwp-model-menu\s*\{[\s\S]*?max-height:\s*min\(50vh,\s*320px\)/.test(cssIde) &&
+  /\.iwp-model-menu\s*\{[\s\S]*?bottom:\s*calc\(100%\s*\+\s*6px\)/.test(cssIde) &&
   /\.iwp-model-menu\s*\{[\s\S]*?overflow-y:\s*auto/.test(cssIde) &&
   /\.iwp-model-menu\s*\{[\s\S]*?scrollbar-width:\s*none/.test(cssIde) &&
-  /\.iwp-model-menu::-webkit-scrollbar[\s\S]*?display:\s*none/.test(cssIde)
+  /\.iwp-model-menu::-webkit-scrollbar[\s\S]*?display:\s*none/.test(cssIde) &&
+  /\.iwp-model-menu\s*\{[\s\S]*?display:\s*block/.test(cssIde)
 
 const staticProof = { homeHas, ideHas }
 
@@ -93,6 +94,16 @@ async function withCdp(fn) {
   }
 }
 
+function fullyInside(child, parent, slack = 1.5) {
+  const c = child.getBoundingClientRect()
+  const p = parent.getBoundingClientRect()
+  return (
+    c.top >= p.top - slack &&
+    c.bottom <= p.bottom + slack &&
+    c.height > 8
+  )
+}
+
 let live = null
 try {
   live = await withCdp(async ({ send, url }) => {
@@ -126,7 +137,6 @@ try {
         const menu = document.querySelector('[aria-label="Agents"]')
         if (!menu) return { error: 'no agents menu' }
 
-        // Pad with fake options so content exceeds max-height (do not touch saved agents).
         const pad = document.createElement('div')
         pad.setAttribute('data-scroll-proof-pad', '1')
         for (let i = 0; i < 40; i++) {
@@ -138,30 +148,40 @@ try {
         }
         menu.appendChild(pad)
 
-        const cs = getComputedStyle(menu)
-        const beforeTop = menu.scrollTop
-        const canOverflow = menu.scrollHeight > menu.clientHeight + 8
-        menu.scrollTop = menu.scrollHeight
-        await sleep(50)
-        const afterTop = menu.scrollTop
-        const scrolled = afterTop > beforeTop + 20
-        const last = menu.querySelector('[data-agent-label="ScrollProbe39"]')
-        const lastVisible =
-          last &&
-          last.getBoundingClientRect().bottom <= menu.getBoundingClientRect().bottom + 2
+        const fullyInside = (child, parent, slack = 1.5) => {
+          const c = child.getBoundingClientRect()
+          const p = parent.getBoundingClientRect()
+          return c.top >= p.top - slack && c.bottom <= p.bottom + slack && c.height > 8
+        }
 
-        // Scrollbar must be visually hidden while overflow still scrolls.
-        const scrollbarWidth = cs.scrollbarWidth || null
-        const msOverflowStyle = cs.msOverflowStyle || null
+        const cs = getComputedStyle(menu)
+        const canOverflow = menu.scrollHeight > menu.clientHeight + 8
+
+        // First row fully visible at scrollTop 0
+        menu.scrollTop = 0
+        await sleep(40)
+        const first =
+          menu.querySelector('button[data-agent-label]') ||
+          menu.querySelector('button:not([disabled])')
+        const firstFullyVisible = first ? fullyInside(first, menu) : false
+
+        // Last probe fully visible at max scroll
+        menu.scrollTop = menu.scrollHeight
+        await sleep(40)
+        const last = menu.querySelector('[data-agent-label="ScrollProbe39"]')
+        const lastFullyVisible = last ? fullyInside(last, menu) : false
+        const atMax =
+          menu.scrollTop + menu.clientHeight >= menu.scrollHeight - 2
+
         const webkitBar = getComputedStyle(menu, '::-webkit-scrollbar')
-        const webkitBarDisplay = webkitBar?.display || null
-        const webkitBarWidth = webkitBar?.width || null
-        const layoutDelta = Math.abs(menu.offsetWidth - menu.clientWidth)
         const noVisibleBar =
-          scrollbarWidth === 'none' ||
-          webkitBarDisplay === 'none' ||
-          webkitBarWidth === '0px' ||
-          layoutDelta <= 1
+          cs.scrollbarWidth === 'none' ||
+          webkitBar.display === 'none' ||
+          webkitBar.width === '0px'
+
+        const menuRect = menu.getBoundingClientRect()
+        const btnRect = modelBtn.getBoundingClientRect()
+        const opensUpward = menuRect.bottom <= btnRect.top + 2
 
         pad.remove()
 
@@ -170,18 +190,18 @@ try {
           className: menu.className,
           maxHeight: cs.maxHeight,
           overflowY: cs.overflowY,
-          scrollbarWidth,
-          msOverflowStyle,
-          webkitBarDisplay,
-          webkitBarWidth,
-          layoutDelta,
+          display: cs.display,
+          scrollbarWidth: cs.scrollbarWidth || null,
+          webkitBarDisplay: webkitBar.display || null,
           noVisibleBar,
-          clientHeight: menu.clientHeight,
           canOverflow,
-          scrolled,
-          lastVisible: !!lastVisible,
-          afterTop,
-          beforeTop
+          firstFullyVisible,
+          lastFullyVisible,
+          atMax,
+          opensUpward,
+          scrollTopMax: menu.scrollTop,
+          clientHeight: menu.clientHeight,
+          scrollHeight: menu.scrollHeight
         }
       })()`,
       awaitPromise: true,
@@ -200,10 +220,11 @@ const liveOk =
   !live.error &&
   /auto|scroll/i.test(String(live.overflowY || '')) &&
   live.canOverflow === true &&
-  live.scrolled === true &&
-  live.noVisibleBar === true
-
-const ok = cssOk && (live.skipped ? true : liveOk)
+  live.firstFullyVisible === true &&
+  live.lastFullyVisible === true &&
+  live.atMax === true &&
+  live.noVisibleBar === true &&
+  live.opensUpward === true
 
 const report = {
   staticProof,

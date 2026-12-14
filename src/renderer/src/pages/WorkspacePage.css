@@ -694,16 +694,32 @@
   right: 0;
 }
 
-/* Agents list (up to 50 names) — scroll via wheel/trackpad/keys; no visible scrollbar */
+/* Agents list (up to 50) — open upward above composer; scroll without visible bar */
 .ide-dropdown__menu--agents,
 .ide-dropdown__menu[aria-label='Agents'] {
-  max-height: min(50vh, 320px);
+  top: auto;
+  bottom: calc(100% + 6px);
+  /* Leave room above so the panel is not clipped by the shell viewport */
+  max-height: min(40vh, 280px);
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  /* block layout avoids flex+overflow clipping first/last rows */
+  display: block;
+  padding: 6px;
+  scroll-padding-block: 6px;
+  z-index: 200;
   scrollbar-width: none; /* Firefox */
   -ms-overflow-style: none; /* legacy Edge */
+}
+
+.ide-dropdown__menu--agents > button,
+.ide-dropdown__menu[aria-label='Agents'] > button {
+  display: block;
+  width: 100%;
+  flex-shrink: 0;
+  box-sizing: border-box;
 }
 
 .ide-dropdown__menu--agents::-webkit-scrollbar,
@@ -711,6 +727,12 @@
   display: none; /* Chromium / Electron */
   width: 0;
   height: 0;
+}
+
+.ide-prompt-actions,
+.ide-prompt-actions__right,
+.ide-dropdown {
+  overflow: visible;
 }
 
 .ide-dropdown__menu--models {

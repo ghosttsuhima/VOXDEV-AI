@@ -1203,8 +1203,9 @@
     position: absolute;
     right: 0;
     bottom: calc(100% + 6px);
+    top: auto;
     min-width: 140px;
-    max-height: min(50vh, 320px);
+    max-height: min(40vh, 280px);
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -1214,10 +1215,17 @@
     background-color: #1c1c1c;
     border: 1px solid #3a3a3a;
     border-radius: 8px;
-    padding: 4px;
-    z-index: 20;
-    display: flex;
-    flex-direction: column;
+    padding: 6px;
+    scroll-padding-block: 6px;
+    z-index: 200;
+    /* block layout avoids flex+overflow clipping first/last rows */
+    display: block;
+  }
+
+  .iwp-model-menu > button {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
   }
 
   .iwp-model-menu::-webkit-scrollbar {
@@ -1226,10 +1234,15 @@
     height: 0;
   }
 
+  .iwp-agent-composer,
+  .iwp-agent-composer__footer {
+    overflow: visible;
+  }
+
   .iwp-model-menu--wide {
     min-width: 260px;
     max-width: 360px;
-    max-height: min(50vh, 320px);
+    max-height: min(40vh, 280px);
     overflow: auto;
   }
 

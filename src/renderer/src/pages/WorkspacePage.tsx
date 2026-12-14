@@ -1530,12 +1530,17 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                                 prev?.scrollIntoView({ block: 'nearest' })
                               } else if (event.key === 'Home') {
                                 event.preventDefault()
+                                root.scrollTop = 0
                                 items[0]?.focus()
-                                items[0]?.scrollIntoView({ block: 'nearest' })
+                                items[0]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
                               } else if (event.key === 'End') {
                                 event.preventDefault()
+                                root.scrollTop = root.scrollHeight
                                 items[items.length - 1]?.focus()
-                                items[items.length - 1]?.scrollIntoView({ block: 'nearest' })
+                                items[items.length - 1]?.scrollIntoView({
+                                  block: 'nearest',
+                                  inline: 'nearest'
+                                })
                               }
                             }}
                           >
