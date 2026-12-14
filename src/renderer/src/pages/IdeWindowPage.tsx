@@ -2341,7 +2341,39 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                     {agentLabel}
                   </button>
                   {modelMenu && (
-                    <div className="iwp-model-menu" role="listbox" aria-label="Agents">
+                    <div
+                      className="iwp-model-menu"
+                      role="listbox"
+                      aria-label="Agents"
+                      tabIndex={0}
+                      onKeyDown={(event) => {
+                        const root = event.currentTarget
+                        const items = [
+                          ...root.querySelectorAll<HTMLButtonElement>('button:not([disabled])')
+                        ]
+                        if (!items.length) return
+                        const idx = items.indexOf(document.activeElement as HTMLButtonElement)
+                        if (event.key === 'ArrowDown') {
+                          event.preventDefault()
+                          const next = items[Math.min(items.length - 1, Math.max(0, idx) + 1)]
+                          next?.focus()
+                          next?.scrollIntoView({ block: 'nearest' })
+                        } else if (event.key === 'ArrowUp') {
+                          event.preventDefault()
+                          const prev = items[Math.max(0, (idx < 0 ? 0 : idx) - 1)]
+                          prev?.focus()
+                          prev?.scrollIntoView({ block: 'nearest' })
+                        } else if (event.key === 'Home') {
+                          event.preventDefault()
+                          items[0]?.focus()
+                          items[0]?.scrollIntoView({ block: 'nearest' })
+                        } else if (event.key === 'End') {
+                          event.preventDefault()
+                          items[items.length - 1]?.focus()
+                          items[items.length - 1]?.scrollIntoView({ block: 'nearest' })
+                        }
+                      }}
+                    >
                       {savedAgents.length === 0 ? (
                         <button type="button" disabled>
                           No agents yet — save a name in Add API key
@@ -2351,6 +2383,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                           <button
                             key={agent.id}
                             type="button"
+                            role="option"
                             className={
                               activeAgentId === agent.id ||
                               (!activeAgentId &&

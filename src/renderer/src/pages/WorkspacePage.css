@@ -694,6 +694,17 @@
   right: 0;
 }
 
+/* Agents list (up to 50 names) — must scroll when taller than the viewport */
+.ide-dropdown__menu--agents,
+.ide-dropdown__menu[aria-label='Agents'] {
+  max-height: min(50vh, 320px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: stable;
+}
+
 .ide-dropdown__menu--models {
   min-width: 280px;
   max-width: 380px;
