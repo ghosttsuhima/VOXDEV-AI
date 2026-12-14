@@ -3,15 +3,19 @@ import {
   askAI,
   DEFAULT_GEMINI_MODEL,
   DEFAULT_GROQ_MODEL,
+  DEFAULT_OPENROUTER_MODEL,
+  getDefaultModelForProvider,
   type AiProvider
 } from './askAI'
 import { listConfiguredProviderModels } from './listModels'
 import { appendTurn, clearHistory, getHistory } from './history'
 import { buildUserPrompt, createProposedEdit, isSecretFileName, previewDiff } from './edits'
 import {
+  getAgentLabel,
   getDefaultModel,
   getProviderApiKey,
   readAiConfig,
+  resolveProviderFromAgentLabel,
   writeAiConfig
 } from '../ai-settings/store'
 
@@ -49,6 +53,7 @@ const UI_MODEL_MAP: Record<string, { provider: AiProvider; model: string }> = {
   Auto: { provider: 'groq', model: DEFAULT_GROQ_MODEL },
   Groq: { provider: 'groq', model: DEFAULT_GROQ_MODEL },
   Google: { provider: 'google', model: DEFAULT_GEMINI_MODEL },
+  OpenRouter: { provider: 'openrouter', model: DEFAULT_OPENROUTER_MODEL },
   'GPT OSS 120B': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
   'Llama 3.3 70B': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
   'Groq Llama 3.3': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
@@ -60,22 +65,26 @@ const UI_MODEL_MAP: Record<string, { provider: AiProvider; model: string }> = {
   'Gemini 2.5 Pro': { provider: 'google', model: 'gemini-2.5-pro' },
   'gemini-3.8-flash': { provider: 'google', model: DEFAULT_GEMINI_MODEL },
   'gemini-2.5-flash': { provider: 'google', model: DEFAULT_GEMINI_MODEL },
-  [DEFAULT_GEMINI_MODEL]: { provider: 'google', model: DEFAULT_GEMINI_MODEL }
+  [DEFAULT_GEMINI_MODEL]: { provider: 'google', model: DEFAULT_GEMINI_MODEL },
+  [DEFAULT_OPENROUTER_MODEL]: { provider: 'openrouter', model: DEFAULT_OPENROUTER_MODEL },
+  'meta/muse-ember': { provider: 'openrouter', model: DEFAULT_OPENROUTER_MODEL }
 }
 
 function inferProviderFromModelId(modelId: string): AiProvider | null {
   const id = modelId.trim().toLowerCase()
   if (!id) return null
   if (id.startsWith('gemini') || id.startsWith('models/gemini')) return 'google'
+  if (id.includes('muse-ember') || id.includes('openrouter')) return 'openrouter'
   if (
-    id.includes('/') ||
     id.includes('llama') ||
     id.includes('groq') ||
     id.includes('gpt-oss') ||
     id.includes('qwen') ||
     id.includes('mixtral') ||
-    id.includes('gemma')
+    id.includes('gemma') ||
+    id.includes('/')
   ) {
+    // Slash ids are common on both Groq and OpenRouter; prefer explicit provider when set.
     return 'groq'
   }
   return null
@@ -87,14 +96,19 @@ function resolveProviderAndModel(
 ): { provider: AiProvider; model: string } {
   const config = readAiConfig()
   const fromUi = requestedModel?.trim()
-  // Composer only sends Groq / Google / Auto — always route to provider defaults.
-  if (fromUi === 'Groq') return { provider: 'groq', model: DEFAULT_GROQ_MODEL }
-  if (fromUi === 'Google') return { provider: 'google', model: DEFAULT_GEMINI_MODEL }
+  // Composer sends agent labels (default or custom) / Auto — route to provider defaults.
   if (fromUi === 'Auto' || !fromUi) {
     const provider = requestedProvider || config.provider
-    return {
-      provider,
-      model: provider === 'groq' ? DEFAULT_GROQ_MODEL : DEFAULT_GEMINI_MODEL
+    return { provider, model: getDefaultModelForProvider(provider) }
+  }
+  const labeled = resolveProviderFromAgentLabel(fromUi, config.agentLabels)
+  if (labeled) {
+    return { provider: labeled, model: getDefaultModelForProvider(labeled) }
+  }
+  // Also match live defaults even if labels map was empty.
+  for (const provider of ['groq', 'google', 'openrouter'] as const) {
+    if (fromUi === getAgentLabel(provider, config.agentLabels)) {
+      return { provider, model: getDefaultModelForProvider(provider) }
     }
   }
   if (fromUi && UI_MODEL_MAP[fromUi]) {
@@ -102,14 +116,16 @@ function resolveProviderAndModel(
     if (requestedProvider) {
       return {
         provider: requestedProvider,
-        model:
-          requestedProvider === 'groq' ? DEFAULT_GROQ_MODEL : DEFAULT_GEMINI_MODEL
+        model: getDefaultModelForProvider(requestedProvider)
       }
     }
     return mapped
   }
   if (fromUi?.startsWith('gemini-') || fromUi?.startsWith('models/gemini')) {
     return { provider: 'google', model: fromUi.replace(/^models\//, '') }
+  }
+  if (fromUi?.includes('muse-ember')) {
+    return { provider: requestedProvider || 'openrouter', model: fromUi }
   }
   const inferred = fromUi ? inferProviderFromModelId(fromUi) : null
   if (fromUi && inferred) {

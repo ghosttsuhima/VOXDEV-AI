@@ -105,76 +105,89 @@ const authAPI = {
   },
 
   aiSettingsGet: (): Promise<{
-    provider: 'groq' | 'google'
+    provider: 'groq' | 'google' | 'openrouter'
     model: string
     settingsDir: string
     projectSecretsDir: string | null
     projectRoot: string | null
     defaultModel: string
-    defaultProvider: 'groq' | 'google'
+    defaultProvider: 'groq' | 'google' | 'openrouter'
     hasApiKey: boolean
     hasGroqKey: boolean
     hasGoogleKey: boolean
+    hasOpenRouterKey: boolean
+    agentLabels: { groq: string; google: string; openrouter: string }
   }> => ipcRenderer.invoke('ai-settings:get'),
   aiSettingsRegisterProject: (payload: { folderPath: string }): Promise<{
-    provider: 'groq' | 'google'
+    provider: 'groq' | 'google' | 'openrouter'
     model: string
     settingsDir: string
     projectSecretsDir: string | null
     projectRoot: string | null
     defaultModel: string
-    defaultProvider: 'groq' | 'google'
+    defaultProvider: 'groq' | 'google' | 'openrouter'
     hasApiKey: boolean
     hasGroqKey: boolean
     hasGoogleKey: boolean
+    hasOpenRouterKey: boolean
+    agentLabels: { groq: string; google: string; openrouter: string }
   }> => ipcRenderer.invoke('ai-settings:register-project', payload),
-  aiSettingsSetProvider: (payload: { provider: 'groq' | 'google' }): Promise<{
-    provider: 'groq' | 'google'
+  aiSettingsSetProvider: (payload: { provider: 'groq' | 'google' | 'openrouter' }): Promise<{
+    provider: 'groq' | 'google' | 'openrouter'
     model: string
     settingsDir: string
     projectSecretsDir: string | null
     projectRoot: string | null
     defaultModel: string
-    defaultProvider: 'groq' | 'google'
+    defaultProvider: 'groq' | 'google' | 'openrouter'
     hasApiKey: boolean
     hasGroqKey: boolean
     hasGoogleKey: boolean
+    hasOpenRouterKey: boolean
+    agentLabels: { groq: string; google: string; openrouter: string }
   }> => ipcRenderer.invoke('ai-settings:set-provider', payload),
   aiSettingsSetKey: (payload: {
     key: string
-    provider?: 'groq' | 'google'
+    provider?: 'groq' | 'google' | 'openrouter'
+    agentLabel?: string
   }): Promise<{
     ok: boolean
     hasApiKey?: boolean
     hasGroqKey?: boolean
     hasGoogleKey?: boolean
-    provider?: 'groq' | 'google'
+    hasOpenRouterKey?: boolean
+    provider?: 'groq' | 'google' | 'openrouter'
+    agentLabels?: { groq: string; google: string; openrouter: string }
     error?: string
   }> => ipcRenderer.invoke('ai-settings:set-key', payload),
   aiSettingsClearKey: (payload?: {
-    provider?: 'groq' | 'google'
+    provider?: 'groq' | 'google' | 'openrouter'
   }): Promise<{
     ok: boolean
     hasGroqKey?: boolean
     hasGoogleKey?: boolean
+    hasOpenRouterKey?: boolean
+    agentLabels?: { groq: string; google: string; openrouter: string }
     error?: string
   }> => ipcRenderer.invoke('ai-settings:clear-key', payload),
   aiSettingsSetModel: (payload: { model: string }): Promise<{
-    provider: 'groq' | 'google'
+    provider: 'groq' | 'google' | 'openrouter'
     model: string
     settingsDir: string
     defaultModel: string
-    defaultProvider: 'groq' | 'google'
+    defaultProvider: 'groq' | 'google' | 'openrouter'
     hasApiKey: boolean
     hasGroqKey: boolean
     hasGoogleKey: boolean
+    hasOpenRouterKey: boolean
+    agentLabels: { groq: string; google: string; openrouter: string }
   }> => ipcRenderer.invoke('ai-settings:set-model', payload),
 
   aiAsk: (payload: {
     question: string
     file?: { name: string; path?: string; content: string; version?: number } | null
     model?: string
-    provider?: 'groq' | 'google'
+    provider?: 'groq' | 'google' | 'openrouter'
   }): Promise<
     | {
         ok: true
@@ -196,12 +209,13 @@ const authAPI = {
     models: Array<{
       id: string
       label: string
-      provider: 'groq' | 'google'
+      provider: 'groq' | 'google' | 'openrouter'
       source: 'api' | 'fallback'
     }>
     hasGroqKey: boolean
     hasGoogleKey: boolean
-    errors: Partial<Record<'groq' | 'google', string>>
+    hasOpenRouterKey: boolean
+    errors: Partial<Record<'groq' | 'google' | 'openrouter', string>>
   }> => ipcRenderer.invoke('ai:list-models'),
   aiClearHistory: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('ai:clear-history')
 }

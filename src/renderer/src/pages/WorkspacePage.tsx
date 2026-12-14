@@ -10,7 +10,17 @@ import { RightFilesPanel } from '../components/RightFilesPanel'
 import { SettingsModal, type AppSettings } from '../components/SettingsModal'
 
 type NavTab = 'new-chat' | 'automations' | 'customize'
+type AgentProvider = 'groq' | 'google'
 type CenterChatMessage = { role: 'user' | 'assistant' | 'note'; text: string }
+type AgentLabelMap = { groq: string; google: string }
+
+const DEFAULT_AGENT_LABELS: AgentLabelMap = {
+  groq: 'Groq',
+  google: 'Google'
+}
+
+const toUiProvider = (p: string | undefined | null): AgentProvider =>
+  p === 'google' ? 'google' : 'groq'
 
 interface WorkspaceUser {
   id: string
@@ -48,7 +58,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [selectedProject, setSelectedProject] = useState('inventory-management')
   const [selectedBranch, setSelectedBranch] = useState('main')
   const [selectedTarget, setSelectedTarget] = useState('This Computer')
-  const [provider, setProvider] = useState<'groq' | 'google'>('groq')
+  const [provider, setProvider] = useState<AgentProvider>('groq')
   const [selectedModel, setSelectedModel] = useState('Groq')
   const [isVoiceActive, setIsVoiceActive] = useState(false)
   const [statusBarVisible, setStatusBarVisible] = useState(true)
@@ -58,8 +68,10 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [chatBusy, setChatBusy] = useState(false)
   const [hasGroqKey, setHasGroqKey] = useState(false)
   const [hasGoogleKey, setHasGoogleKey] = useState(false)
+  const [agentLabels, setAgentLabels] = useState<AgentLabelMap>(DEFAULT_AGENT_LABELS)
   const [showKeyForm, setShowKeyForm] = useState(false)
   const [keyDraft, setKeyDraft] = useState('')
+  const [labelDraft, setLabelDraft] = useState(DEFAULT_AGENT_LABELS.groq)
   const [keySaveBusy, setKeySaveBusy] = useState(false)
   const [keySaveFlash, setKeySaveFlash] = useState<string | null>(null)
   const keyInputRef = useRef<HTMLInputElement | null>(null)
@@ -89,60 +101,86 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const projects = ['inventory-management', 'VOXDEV-AI', 'backend-api']
   const branches = ['main', 'develop', 'feat/ui-panel']
   const targets = ['This Computer', 'Remote SSH', 'Cloud Sandbox']
-  const hasActiveKey = provider === 'groq' ? hasGroqKey : hasGoogleKey
 
-  // Composer agents list: only two names. Backend picks the default model.
+  const hasKeyFor = (p: AgentProvider): boolean => (p === 'groq' ? hasGroqKey : hasGoogleKey)
+  const hasActiveKey = hasKeyFor(provider)
+  const agentName = (p: AgentProvider, labels: AgentLabelMap = agentLabels): string =>
+    labels[p] || DEFAULT_AGENT_LABELS[p]
+
+  const applyAgentLabels = (labels?: Partial<AgentLabelMap> | null): AgentLabelMap => {
+    const next: AgentLabelMap = {
+      groq: labels?.groq?.trim() || DEFAULT_AGENT_LABELS.groq,
+      google: labels?.google?.trim() || DEFAULT_AGENT_LABELS.google
+    }
+    setAgentLabels(next)
+    return next
+  }
+
+  // Composer agents list: Groq + Google only (OpenRouter backend kept, UI hidden for now).
   const agentChoices: Array<{
-    id: 'Groq' | 'Google'
-    provider: 'groq' | 'google'
+    id: string
+    provider: AgentProvider
     configured: boolean
   }> = [
-    { id: 'Groq', provider: 'groq', configured: hasGroqKey },
-    { id: 'Google', provider: 'google', configured: hasGoogleKey }
+    { id: agentName('groq'), provider: 'groq', configured: hasGroqKey },
+    { id: agentName('google'), provider: 'google', configured: hasGoogleKey }
   ]
 
-  const selectedAgentLabel = provider === 'groq' ? 'Groq' : 'Google'
+  const selectedAgentLabel = agentName(provider)
 
-  const pickAgent = async (next: 'groq' | 'google'): Promise<void> => {
+  const applyKeyFlags = (snap: {
+    hasGroqKey: boolean
+    hasGoogleKey: boolean
+    agentLabels?: Partial<AgentLabelMap>
+  }): void => {
+    setHasGroqKey(snap.hasGroqKey)
+    setHasGoogleKey(snap.hasGoogleKey)
+    if (snap.agentLabels) applyAgentLabels(snap.agentLabels)
+  }
+
+  const pickAgent = async (next: AgentProvider): Promise<void> => {
     setProvider(next)
-    setSelectedModel(next === 'groq' ? 'Groq' : 'Google')
+    setSelectedModel(agentName(next))
+    setLabelDraft(agentName(next))
     setOpenDropdown(null)
-    const nextHasKey = next === 'groq' ? hasGroqKey : hasGoogleKey
-    setShowKeyForm(!nextHasKey)
+    setShowKeyForm(!hasKeyFor(next))
     if (window.electronAPI?.aiSettingsSetProvider) {
       const snap = await window.electronAPI.aiSettingsSetProvider({ provider: next })
-      setHasGroqKey(snap.hasGroqKey)
-      setHasGoogleKey(snap.hasGoogleKey)
+      applyKeyFlags(snap)
+      const labels = applyAgentLabels(snap.agentLabels)
+      setSelectedModel(agentName(next, labels))
+      setLabelDraft(agentName(next, labels))
     }
-    // "Auto" — main process resolves to the provider default model.
     void window.electronAPI?.aiSettingsSetModel?.({ model: 'Auto' })
   }
 
   const resolveChatModel = (label: string): string => {
-    // UI only shows Groq / Google; askAI maps Auto + provider to the real model id.
-    if (label === 'Groq' || label === 'Google' || label === 'Auto' || !label.trim()) return 'Auto'
+    const known = [agentName('groq'), agentName('google'), 'Auto']
+    if (known.includes(label) || !label.trim()) return 'Auto'
     if (label.includes('/') || label.startsWith('gemini-')) return label
     return 'Auto'
   }
 
   const applySnapshot = (
     snap: {
-      provider: 'groq' | 'google'
+      provider: string
       model: string
       hasApiKey: boolean
       hasGroqKey: boolean
       hasGoogleKey: boolean
+      agentLabels?: Partial<AgentLabelMap>
     },
     opts?: { revealKeyForm?: boolean }
   ): void => {
-    setProvider(snap.provider)
-    setHasGroqKey(snap.hasGroqKey)
-    setHasGoogleKey(snap.hasGoogleKey)
-    const activeHasKey = snap.provider === 'groq' ? snap.hasGroqKey : snap.hasGoogleKey
-    // Daily use: keep key form hidden once a key exists; only auto-open when missing.
+    const uiProvider = toUiProvider(snap.provider)
+    setProvider(uiProvider)
+    applyKeyFlags(snap)
+    const labels = applyAgentLabels(snap.agentLabels)
+    const activeHasKey = uiProvider === 'groq' ? snap.hasGroqKey : snap.hasGoogleKey
     if (opts?.revealKeyForm) setShowKeyForm(true)
     else setShowKeyForm(!activeHasKey)
-    setSelectedModel(snap.provider === 'groq' ? 'Groq' : 'Google')
+    setSelectedModel(agentName(uiProvider, labels))
+    setLabelDraft(agentName(uiProvider, labels))
   }
 
   useEffect(() => {
@@ -164,28 +202,30 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   }, [])
 
   const selectProvider = async (
-    next: 'groq' | 'google',
+    next: AgentProvider,
     opts?: { fromKeyForm?: boolean }
   ): Promise<void> => {
     setProvider(next)
-    setSelectedModel(next === 'groq' ? 'Groq' : 'Google')
+    setSelectedModel(agentName(next))
+    setLabelDraft(agentName(next))
     setKeyDraft('')
     if (keyInputRef.current) keyInputRef.current.value = ''
-    const nextHasKey = next === 'groq' ? hasGroqKey : hasGoogleKey
-    // Key form tabs: stay open while adding. Otherwise only open if no key yet.
+    const nextHasKey = hasKeyFor(next)
     if (opts?.fromKeyForm) setShowKeyForm(true)
     else setShowKeyForm(!nextHasKey)
     if (window.electronAPI?.aiSettingsSetProvider) {
       const snap = await window.electronAPI.aiSettingsSetProvider({ provider: next })
-      setProvider(snap.provider)
-      setHasGroqKey(snap.hasGroqKey)
-      setHasGoogleKey(snap.hasGoogleKey)
+      const uiProvider = toUiProvider(snap.provider)
+      setProvider(uiProvider)
+      applyKeyFlags(snap)
+      const labels = applyAgentLabels(snap.agentLabels)
       if (opts?.fromKeyForm) setShowKeyForm(true)
       else {
-        const activeHas = snap.provider === 'groq' ? snap.hasGroqKey : snap.hasGoogleKey
+        const activeHas = uiProvider === 'groq' ? snap.hasGroqKey : snap.hasGoogleKey
         setShowKeyForm(!activeHas)
       }
-      setSelectedModel(snap.provider === 'groq' ? 'Groq' : 'Google')
+      setSelectedModel(agentName(uiProvider, labels))
+      setLabelDraft(agentName(uiProvider, labels))
       void window.electronAPI?.aiSettingsSetModel?.({ model: 'Auto' })
     }
   }
@@ -205,7 +245,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         ...current,
         {
           role: 'note',
-          text: `Key field is empty. Paste the ${provider === 'groq' ? 'Groq' : 'Google'} API key here, then Save.`
+          text: `Key field is empty. Paste the ${agentName(provider)} API key here, then Save.`
         }
       ])
       keyInputRef.current?.focus()
@@ -214,7 +254,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     if (keySaveBusy) return
     setKeySaveBusy(true)
     try {
-      const result = await window.electronAPI.aiSettingsSetKey({ key, provider })
+      const agentLabel = (labelDraft || agentName(provider)).trim() || agentName(provider)
+      const result = await window.electronAPI.aiSettingsSetKey({ key, provider, agentLabel })
       if (!result?.ok) {
         setMessages((current) => [
           ...current,
@@ -226,21 +267,23 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         return
       }
       const snap = await window.electronAPI.aiSettingsGet?.()
-      const groqSaved = result.hasGroqKey ?? snap?.hasGroqKey ?? (provider === 'groq')
-      const googleSaved = result.hasGoogleKey ?? snap?.hasGoogleKey ?? (provider === 'google')
+      const groqSaved = result.hasGroqKey ?? snap?.hasGroqKey ?? provider === 'groq'
+      const googleSaved = result.hasGoogleKey ?? snap?.hasGoogleKey ?? provider === 'google'
       setHasGroqKey(!!groqSaved)
       setHasGoogleKey(!!googleSaved)
-      if (snap) {
-        setProvider(snap.provider)
-        setSelectedModel(snap.provider === 'groq' ? 'Groq' : 'Google')
-      }
+      const labels = applyAgentLabels(result.agentLabels ?? snap?.agentLabels)
+      const uiProvider = toUiProvider(result.provider ?? snap?.provider ?? provider)
+      setProvider(uiProvider)
+      setSelectedModel(agentName(uiProvider, labels))
+      setLabelDraft(agentName(uiProvider, labels))
       setShowKeyForm(false)
       setKeyDraft('')
       if (keyInputRef.current) keyInputRef.current.value = ''
+      const savedCount = [groqSaved, googleSaved].filter(Boolean).length
       const flash =
-        groqSaved && googleSaved
-          ? 'Add / update API key · both saved'
-          : `Add / update API key · ${provider === 'groq' ? 'Groq' : 'Google'} saved`
+        savedCount >= 2
+          ? `Add / update API key · ${savedCount} saved`
+          : `Add / update API key · ${agentName(uiProvider, labels)} saved`
       flashKeySaved(flash)
     } catch (error) {
       setMessages((current) => [
@@ -261,18 +304,16 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       const result = await window.electronAPI.aiSettingsClearKey({ provider })
       setHasGroqKey(provider === 'groq' ? false : !!result?.hasGroqKey)
       setHasGoogleKey(provider === 'google' ? false : !!result?.hasGoogleKey)
+      if (result?.agentLabels) applyAgentLabels(result.agentLabels)
       setShowKeyForm(true)
       setKeyDraft('')
+      setLabelDraft(agentName(provider))
       if (keyInputRef.current) keyInputRef.current.value = ''
-      const cleared = provider === 'groq' ? 'Groq' : 'Google'
-      const kept =
-        provider === 'groq'
-          ? result?.hasGoogleKey
-            ? ' Google key still saved.'
-            : ''
-          : result?.hasGroqKey
-            ? ' Groq key still saved.'
-            : ''
+      const cleared = agentName(provider)
+      const keptParts: string[] = []
+      if (provider !== 'groq' && result?.hasGroqKey) keptParts.push(agentName('groq'))
+      if (provider !== 'google' && result?.hasGoogleKey) keptParts.push(agentName('google'))
+      const kept = keptParts.length ? ` ${keptParts.join(' + ')} still saved.` : ''
       setMessages((current) => [
         ...current,
         { role: 'note', text: `${cleared} API key cleared.${kept}` }
@@ -321,7 +362,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         ...current,
         {
           role: 'note',
-          text: `Paste your ${provider === 'groq' ? 'Groq' : 'Google'} API key in Add API key above (in this app only), then Save.`
+          text: `Paste your ${agentName(provider)} API key in Add API key above (in this app only), then Save.`
         }
       ])
       return
@@ -858,8 +899,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       <strong>Add API key</strong>
                       <p>
                         Paste your key <em>here on the home chat</em> (not in coordinator chat). Saving one
-                        provider never removes the other. Encrypted in userData/ai-settings and mirrored to
-                        gitignored <code>.voxdev/secrets</code>. Groq: console.groq.com/keys · Google:
+                        provider never removes the other. Set an agent name for the composer list.
+                        Encrypted in userData/ai-settings and mirrored to gitignored{' '}
+                        <code>.voxdev/secrets</code>. Groq: console.groq.com/keys · Google:
                         aistudio.google.com/api-keys
                       </p>
                       <div className="ide-center-keyform__providers">
@@ -878,6 +920,22 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           Google {hasGoogleKey ? '✓' : ''}
                         </button>
                       </div>
+                      <label className="ide-center-keyform__label" htmlFor="ide-home-agent-name">
+                        Agent name
+                      </label>
+                      <input
+                        id="ide-home-agent-name"
+                        type="text"
+                        autoComplete="off"
+                        spellCheck={false}
+                        maxLength={40}
+                        placeholder={DEFAULT_AGENT_LABELS[provider]}
+                        value={labelDraft}
+                        onChange={(event) => setLabelDraft(event.target.value)}
+                      />
+                      <label className="ide-center-keyform__label" htmlFor="ide-home-api-key">
+                        API key
+                      </label>
                       <input
                         id="ide-home-api-key"
                         ref={keyInputRef}

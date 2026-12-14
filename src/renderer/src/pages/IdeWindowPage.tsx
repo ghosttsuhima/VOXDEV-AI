@@ -180,7 +180,23 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [panelTab, setPanelTab] = useState<PanelTab>('terminal')
   const [editorSplit, setEditorSplit] = useState<'single' | 'right' | 'down'>('single')
   const [agentMode, setAgentMode] = useState<AgentMode>('Agent')
-  const [provider, setProvider] = useState<'groq' | 'google'>('groq')
+  type AgentProvider = 'groq' | 'google'
+  type AgentLabelMap = { groq: string; google: string }
+  const DEFAULT_AGENT_LABELS: AgentLabelMap = { groq: 'Groq', google: 'Google' }
+  const toUiProvider = (p: string | undefined | null): AgentProvider =>
+    p === 'google' ? 'google' : 'groq'
+  const [provider, setProvider] = useState<AgentProvider>('groq')
+  const [agentLabels, setAgentLabels] = useState<AgentLabelMap>(DEFAULT_AGENT_LABELS)
+  const agentName = (p: AgentProvider, labels: AgentLabelMap = agentLabels): string =>
+    labels[p] || DEFAULT_AGENT_LABELS[p]
+  const applyAgentLabels = (labels?: Partial<AgentLabelMap> | null): AgentLabelMap => {
+    const next: AgentLabelMap = {
+      groq: labels?.groq?.trim() || DEFAULT_AGENT_LABELS.groq,
+      google: labels?.google?.trim() || DEFAULT_AGENT_LABELS.google
+    }
+    setAgentLabels(next)
+    return next
+  }
   const [model, setModel] = useState('Groq')
   const [modelMenu, setModelMenu] = useState(false)
   const [agentDraft, setAgentDraft] = useState('')
@@ -189,12 +205,14 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [hasGroqKey, setHasGroqKey] = useState(false)
   const [hasGoogleKey, setHasGoogleKey] = useState(false)
   const [showKeyForm, setShowKeyForm] = useState(false)
-  const [keyFormProvider, setKeyFormProvider] = useState<'groq' | 'google'>('groq')
+  const [keyFormProvider, setKeyFormProvider] = useState<AgentProvider>('groq')
   const [keyDraft, setKeyDraft] = useState('')
+  const [labelDraft, setLabelDraft] = useState(DEFAULT_AGENT_LABELS.groq)
   const agentBusyRef = useRef(false)
   const keyInputRef = useRef<HTMLInputElement | null>(null)
-  const hasActiveKey = provider === 'groq' ? hasGroqKey : hasGoogleKey
-  const agentLabel = provider === 'groq' ? 'Groq' : 'Google'
+  const hasKeyFor = (p: AgentProvider): boolean => (p === 'groq' ? hasGroqKey : hasGoogleKey)
+  const hasActiveKey = hasKeyFor(provider)
+  const agentLabel = agentName(provider)
   const [termTabs, setTermTabs] = useState<TermTab[]>([{ key: 'term-1', title: 'powershell' }])
   const [activeTermKey, setActiveTermKey] = useState('term-1')
   const [pendingRun, setPendingRun] = useState<{
@@ -238,14 +256,16 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       try {
         const snap = await window.electronAPI.aiSettingsGet()
         if (cancelled) return
-        setProvider(snap.provider)
+        const uiProvider = toUiProvider(snap.provider)
+        const labels = applyAgentLabels(snap.agentLabels)
+        setProvider(uiProvider)
         setHasGroqKey(snap.hasGroqKey)
         setHasGoogleKey(snap.hasGoogleKey)
-        const activeHasKey = snap.provider === 'groq' ? snap.hasGroqKey : snap.hasGoogleKey
-        // Hide key form for daily use once the active provider has a key.
+        const activeHasKey = uiProvider === 'groq' ? snap.hasGroqKey : snap.hasGoogleKey
         setShowKeyForm(!activeHasKey)
-        setKeyFormProvider(snap.provider)
-        setModel(snap.provider === 'groq' ? 'Groq' : 'Google')
+        setKeyFormProvider(uiProvider)
+        setModel(agentName(uiProvider, labels))
+        setLabelDraft(agentName(uiProvider, labels))
       } catch {
         /* ignore */
       }
@@ -820,17 +840,19 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     })
   }
 
-  const selectAgentProvider = async (next: 'groq' | 'google'): Promise<void> => {
+  const selectAgentProvider = async (next: AgentProvider): Promise<void> => {
     setProvider(next)
     setKeyFormProvider(next)
-    setModel(next === 'groq' ? 'Groq' : 'Google')
-    const hasKey = next === 'groq' ? hasGroqKey : hasGoogleKey
-    // Only surface the key form when this provider still needs a key.
-    setShowKeyForm(!hasKey)
+    setModel(agentName(next))
+    setLabelDraft(agentName(next))
+    setShowKeyForm(!hasKeyFor(next))
     if (window.electronAPI?.aiSettingsSetProvider) {
       const snap = await window.electronAPI.aiSettingsSetProvider({ provider: next })
       setHasGroqKey(snap.hasGroqKey)
       setHasGoogleKey(snap.hasGoogleKey)
+      const labels = applyAgentLabels(snap.agentLabels)
+      setModel(agentName(next, labels))
+      setLabelDraft(agentName(next, labels))
     }
     void window.electronAPI?.aiSettingsSetModel?.({ model: 'Auto' })
   }
@@ -848,9 +870,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       return
     }
     try {
+      const agentLabelText =
+        (labelDraft || agentName(keyFormProvider)).trim() || agentName(keyFormProvider)
       const result = await window.electronAPI.aiSettingsSetKey({
         key,
-        provider: keyFormProvider
+        provider: keyFormProvider,
+        agentLabel: agentLabelText
       })
       if (!result?.ok) {
         showToast(`Save failed${result?.error ? `: ${result.error}` : ''}.`)
@@ -860,17 +885,17 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       if (input) input.value = ''
       setHasGroqKey(!!result.hasGroqKey)
       setHasGoogleKey(!!result.hasGoogleKey)
+      const labels = applyAgentLabels(result.agentLabels)
       setProvider(keyFormProvider)
+      setModel(agentName(keyFormProvider, labels))
+      setLabelDraft(agentName(keyFormProvider, labels))
       setShowKeyForm(false)
-      const saved = keyFormProvider === 'groq' ? 'Groq' : 'Google'
-      const kept =
-        keyFormProvider === 'groq'
-          ? result.hasGoogleKey
-            ? ' Google key kept.'
-            : ''
-          : result.hasGroqKey
-            ? ' Groq key kept.'
-            : ''
+      const saved = agentName(keyFormProvider, labels)
+      const keptParts: string[] = []
+      if (keyFormProvider !== 'groq' && result.hasGroqKey) keptParts.push(agentName('groq', labels))
+      if (keyFormProvider !== 'google' && result.hasGoogleKey)
+        keptParts.push(agentName('google', labels))
+      const kept = keptParts.length ? ` ${keptParts.join(' + ')} kept.` : ''
       showToast(`${saved} API key saved (encrypted).${kept}`)
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Save failed')
@@ -883,18 +908,16 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       const result = await window.electronAPI.aiSettingsClearKey({ provider: keyFormProvider })
       setHasGroqKey(keyFormProvider === 'groq' ? false : !!result?.hasGroqKey)
       setHasGoogleKey(keyFormProvider === 'google' ? false : !!result?.hasGoogleKey)
+      if (result?.agentLabels) applyAgentLabels(result.agentLabels)
       setShowKeyForm(true)
       setKeyDraft('')
+      setLabelDraft(agentName(keyFormProvider))
       if (keyInputRef.current) keyInputRef.current.value = ''
-      const cleared = keyFormProvider === 'groq' ? 'Groq' : 'Google'
-      const kept =
-        keyFormProvider === 'groq'
-          ? result?.hasGoogleKey
-            ? ' Google key still saved.'
-            : ''
-          : result?.hasGroqKey
-            ? ' Groq key still saved.'
-            : ''
+      const cleared = agentName(keyFormProvider)
+      const keptParts: string[] = []
+      if (keyFormProvider !== 'groq' && result?.hasGroqKey) keptParts.push(agentName('groq'))
+      if (keyFormProvider !== 'google' && result?.hasGoogleKey) keptParts.push(agentName('google'))
+      const kept = keptParts.length ? ` ${keptParts.join(' + ')} still saved.` : ''
       showToast(`${cleared} API key cleared.${kept}`)
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Clear failed')
@@ -1850,24 +1873,41 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
             {showKeyForm && (
               <div className="iwp-agent-keyform" role="region" aria-label="API key">
                 <strong className="iwp-agent-keyform__title">
-                  {keyFormProvider === 'groq' ? 'Groq' : 'Google Gemini'} API key
+                  {agentName(keyFormProvider)} API key
                 </strong>
                 <div className="iwp-agent-keyform__providers">
                   <button
                     type="button"
                     className={keyFormProvider === 'groq' ? 'is-active' : ''}
-                    onClick={() => setKeyFormProvider('groq')}
+                    onClick={() => {
+                      setKeyFormProvider('groq')
+                      setLabelDraft(agentName('groq'))
+                    }}
                   >
                     Groq {hasGroqKey ? '✓' : ''}
                   </button>
                   <button
                     type="button"
                     className={keyFormProvider === 'google' ? 'is-active' : ''}
-                    onClick={() => setKeyFormProvider('google')}
+                    onClick={() => {
+                      setKeyFormProvider('google')
+                      setLabelDraft(agentName('google'))
+                    }}
                   >
                     Google {hasGoogleKey ? '✓' : ''}
                   </button>
                 </div>
+                <label htmlFor="iwp-agent-name">Agent name</label>
+                <input
+                  id="iwp-agent-name"
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={40}
+                  placeholder={DEFAULT_AGENT_LABELS[keyFormProvider]}
+                  value={labelDraft}
+                  onChange={(event) => setLabelDraft(event.target.value)}
+                />
                 <label htmlFor="iwp-api-key">
                   Paste in the app only — saving one never removes the other
                 </label>
@@ -1906,13 +1946,13 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   >
                     Save key
                   </button>
-                  {(keyFormProvider === 'groq' ? hasGroqKey : hasGoogleKey) && (
+                  {hasKeyFor(keyFormProvider) && (
                     <button type="button" onClick={() => void clearProviderKey()}>
                       Clear
                     </button>
                   )}
                   <button type="button" onClick={() => setShowKeyForm(false)}>
-                    {(keyFormProvider === 'groq' ? hasGroqKey : hasGoogleKey) ? 'Close' : 'Later'}
+                    {hasKeyFor(keyFormProvider) ? 'Close' : 'Later'}
                   </button>
                 </div>
                 <p className="iwp-agent-keyform__hint">
@@ -2006,16 +2046,20 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                     <div className="iwp-model-menu" role="listbox" aria-label="Agents">
                       {(
                         [
-                          { id: 'Groq' as const, provider: 'groq' as const, configured: hasGroqKey },
                           {
-                            id: 'Google' as const,
+                            id: agentName('groq'),
+                            provider: 'groq' as const,
+                            configured: hasGroqKey
+                          },
+                          {
+                            id: agentName('google'),
                             provider: 'google' as const,
                             configured: hasGoogleKey
                           }
                         ] as const
                       ).map((agent) => (
                         <button
-                          key={agent.id}
+                          key={agent.provider}
                           type="button"
                           className={provider === agent.provider ? 'is-selected' : ''}
                           onClick={() => {

@@ -1,9 +1,12 @@
+import { askOpenRouter, DEFAULT_OPENROUTER_MODEL } from './openrouter/ask'
+
 export type Msg = { role: 'user' | 'assistant' | 'system'; content: string }
 export type Reply = { text: string; newContent?: string }
-export type AiProvider = 'groq' | 'google'
+export type AiProvider = 'groq' | 'google' | 'openrouter'
 
 export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b'
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite'
+export { DEFAULT_OPENROUTER_MODEL }
 export const DEFAULT_PROVIDER: AiProvider = 'groq'
 
 export const GROQ_API_BASE = 'https://api.groq.com/openai/v1'
@@ -128,6 +131,12 @@ async function askGroq(messages: Msg[], apiKey: string, model: string): Promise<
   return splitProposeEdit(content)
 }
 
+function providerLabel(provider: AiProvider): string {
+  if (provider === 'groq') return 'Groq'
+  if (provider === 'google') return 'Google'
+  return 'OpenRouter'
+}
+
 export async function askAI(
   messages: Msg[],
   options?: { provider?: AiProvider; model?: string; apiKey?: string }
@@ -136,15 +145,14 @@ export async function askAI(
   const apiKey = options?.apiKey?.trim()
   if (!apiKey) {
     throw new Error(
-      `${provider === 'groq' ? 'Groq' : 'Google'} API key missing. Paste it in the home chat “Add API key” form and Save (never paste keys in chat).`
+      `${providerLabel(provider)} API key missing. Paste it in the home chat “Add API key” form and Save (never paste keys in chat).`
     )
   }
-  const model =
-    options?.model?.trim() ||
-    (provider === 'groq' ? DEFAULT_GROQ_MODEL : DEFAULT_GEMINI_MODEL)
+  const model = options?.model?.trim() || getDefaultModelForProvider(provider)
 
   try {
     if (provider === 'groq') return await askGroq(messages, apiKey, model)
+    if (provider === 'openrouter') return await askOpenRouter(messages, apiKey, model)
     return await askGemini(messages, apiKey, model)
   } catch (error) {
     if (error instanceof Error && /fetch|network|ECONN/i.test(error.message)) {
@@ -155,5 +163,7 @@ export async function askAI(
 }
 
 export function getDefaultModelForProvider(provider: AiProvider): string {
-  return provider === 'groq' ? DEFAULT_GROQ_MODEL : DEFAULT_GEMINI_MODEL
+  if (provider === 'google') return DEFAULT_GEMINI_MODEL
+  if (provider === 'openrouter') return DEFAULT_OPENROUTER_MODEL
+  return DEFAULT_GROQ_MODEL
 }

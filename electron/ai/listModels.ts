@@ -1,4 +1,10 @@
-import { GROQ_API_BASE, GEMINI_API_BASE, type AiProvider } from './askAI'
+import {
+  GROQ_API_BASE,
+  GEMINI_API_BASE,
+  DEFAULT_OPENROUTER_MODEL,
+  type AiProvider
+} from './askAI'
+import { OPENROUTER_API_BASE } from './openrouter/ask'
 import { getProviderApiKey, hasProviderApiKey } from '../ai-settings/store'
 
 export type AiModelOption = {
@@ -30,6 +36,15 @@ const GOOGLE_FALLBACK: AiModelOption[] = [
   },
   { id: 'gemini-3.1-flash-lite', label: 'gemini-3.1-flash-lite', provider: 'google', source: 'fallback' },
   { id: 'gemini-3-flash-preview', label: 'gemini-3-flash-preview', provider: 'google', source: 'fallback' }
+]
+
+const OPENROUTER_FALLBACK: AiModelOption[] = [
+  {
+    id: DEFAULT_OPENROUTER_MODEL,
+    label: DEFAULT_OPENROUTER_MODEL,
+    provider: 'openrouter',
+    source: 'fallback'
+  }
 ]
 
 function prettyId(id: string): string {
@@ -116,12 +131,41 @@ export type ListModelsResult = {
   models: AiModelOption[]
   hasGroqKey: boolean
   hasGoogleKey: boolean
+  hasOpenRouterKey: boolean
   errors: Partial<Record<AiProvider, string>>
+}
+
+async function fetchOpenRouterModels(apiKey: string): Promise<AiModelOption[]> {
+  const res = await fetch(`${OPENROUTER_API_BASE}/models`, {
+    headers: { authorization: `Bearer ${apiKey}` }
+  })
+  const text = await res.text()
+  if (!res.ok) throw new Error(`OpenRouter models ${res.status}: ${text.slice(0, 200)}`)
+  let data: { data?: Array<{ id?: string }> }
+  try {
+    data = JSON.parse(text) as { data?: Array<{ id?: string }> }
+  } catch {
+    throw new Error('OpenRouter models: bad JSON')
+  }
+  const ids = (data.data ?? [])
+    .map((m) => (typeof m.id === 'string' ? m.id.trim() : ''))
+    .filter(Boolean)
+  // Prefer free / muse models first in catalog; UI still collapses to OpenRouter name.
+  const preferred = ids.filter((id) => /muse-ember|:free$/i.test(id))
+  const rest = ids.filter((id) => !preferred.includes(id))
+  const ordered = [...new Set([...preferred, ...rest])].slice(0, 40)
+  return ordered.map((id) => ({
+    id,
+    label: id,
+    provider: 'openrouter' as const,
+    source: 'api' as const
+  }))
 }
 
 export async function listConfiguredProviderModels(): Promise<ListModelsResult> {
   const hasGroqKey = hasProviderApiKey('groq')
   const hasGoogleKey = hasProviderApiKey('google')
+  const hasOpenRouterKey = hasProviderApiKey('openrouter')
   const errors: Partial<Record<AiProvider, string>> = {}
   const models: AiModelOption[] = []
 
@@ -149,5 +193,17 @@ export async function listConfiguredProviderModels(): Promise<ListModelsResult> 
     }
   }
 
-  return { ok: true, models, hasGroqKey, hasGoogleKey, errors }
+  if (hasOpenRouterKey) {
+    const key = getProviderApiKey('openrouter')
+    if (key) {
+      try {
+        models.push(...(await fetchOpenRouterModels(key)))
+      } catch (error) {
+        errors.openrouter = error instanceof Error ? error.message : String(error)
+        models.push(...OPENROUTER_FALLBACK)
+      }
+    }
+  }
+
+  return { ok: true, models, hasGroqKey, hasGoogleKey, hasOpenRouterKey, errors }
 }

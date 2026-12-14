@@ -2,6 +2,8 @@ import { ipcMain } from 'electron'
 import type { AiProvider } from '../ai/askAI'
 import {
   clearProviderApiKey,
+  defaultAgentLabel,
+  getAgentLabel,
   getAiSettingsDir,
   getDefaultModel,
   getDefaultProvider,
@@ -9,8 +11,10 @@ import {
   hasProviderApiKey,
   readAiConfig,
   registerProjectSecretsRoot,
+  setProviderAgentLabel,
   setProviderApiKey,
-  writeAiConfig
+  writeAiConfig,
+  type AgentLabels
 } from './store'
 
 export type AiSettingsSnapshot = {
@@ -24,6 +28,21 @@ export type AiSettingsSnapshot = {
   hasApiKey: boolean
   hasGroqKey: boolean
   hasGoogleKey: boolean
+  hasOpenRouterKey: boolean
+  agentLabels: {
+    groq: string
+    google: string
+    openrouter: string
+  }
+}
+
+function resolvedLabels(map?: AgentLabels | null): AiSettingsSnapshot['agentLabels'] {
+  const labels = map ?? readAiConfig().agentLabels
+  return {
+    groq: getAgentLabel('groq', labels),
+    google: getAgentLabel('google', labels),
+    openrouter: getAgentLabel('openrouter', labels)
+  }
 }
 
 function snapshot(): AiSettingsSnapshot {
@@ -39,16 +58,19 @@ function snapshot(): AiSettingsSnapshot {
     defaultProvider: getDefaultProvider(),
     hasApiKey: hasProviderApiKey(config.provider),
     hasGroqKey: hasProviderApiKey('groq'),
-    hasGoogleKey: hasProviderApiKey('google')
+    hasGoogleKey: hasProviderApiKey('google'),
+    hasOpenRouterKey: hasProviderApiKey('openrouter'),
+    agentLabels: resolvedLabels(config.agentLabels)
   }
 }
 
 function asProvider(value: unknown): AiProvider {
-  return value === 'google' ? 'google' : 'groq'
+  if (value === 'google') return 'google'
+  if (value === 'openrouter') return 'openrouter'
+  return 'groq'
 }
 
 export function registerAiSettingsIpc(): void {
-  // Prefer this repo as the project-local encrypted mirror root when present.
   try {
     registerProjectSecretsRoot('C:\\Projects\\VOXDEV-AI')
   } catch {
@@ -70,7 +92,6 @@ export function registerAiSettingsIpc(): void {
     'ai-settings:set-provider',
     (_event, payload: { provider: string }): AiSettingsSnapshot => {
       const provider = asProvider(payload?.provider)
-      // Switch agent name only — store Auto so askAI routes to that provider’s default model.
       writeAiConfig({ provider, model: 'Auto' })
       return snapshot()
     }
@@ -80,40 +101,44 @@ export function registerAiSettingsIpc(): void {
     'ai-settings:set-key',
     (
       _event,
-      payload: { key: string; provider?: string }
+      payload: { key: string; provider?: string; agentLabel?: string }
     ): {
       ok: boolean
       hasApiKey?: boolean
       hasGroqKey?: boolean
       hasGoogleKey?: boolean
+      hasOpenRouterKey?: boolean
       provider?: AiProvider
+      agentLabels?: AiSettingsSnapshot['agentLabels']
       error?: string
     } => {
       try {
         const provider = asProvider(payload?.provider ?? readAiConfig().provider)
         const key = typeof payload?.key === 'string' ? payload.key : ''
         if (!key.trim()) return { ok: false, hasApiKey: false, provider, error: 'Empty key' }
-        // Side-by-side: only writes this provider's file; never clears the other.
+        // Side-by-side: only writes this provider's file; never clears siblings.
         setProviderApiKey(provider, key)
+        const labelRaw =
+          typeof payload?.agentLabel === 'string' ? payload.agentLabel : defaultAgentLabel(provider)
+        setProviderAgentLabel(provider, labelRaw)
         writeAiConfig({ provider })
         const saved = hasProviderApiKey(provider)
+        const flags = {
+          hasGroqKey: hasProviderApiKey('groq'),
+          hasGoogleKey: hasProviderApiKey('google'),
+          hasOpenRouterKey: hasProviderApiKey('openrouter')
+        }
         if (!saved) {
           return {
             ok: false,
             hasApiKey: false,
-            hasGroqKey: hasProviderApiKey('groq'),
-            hasGoogleKey: hasProviderApiKey('google'),
+            ...flags,
             provider,
+            agentLabels: resolvedLabels(),
             error: 'Key write did not persist'
           }
         }
-        return {
-          ok: true,
-          hasApiKey: true,
-          hasGroqKey: hasProviderApiKey('groq'),
-          hasGoogleKey: hasProviderApiKey('google'),
-          provider
-        }
+        return { ok: true, hasApiKey: true, ...flags, provider, agentLabels: resolvedLabels() }
       } catch (error) {
         return {
           ok: false,
@@ -133,16 +158,19 @@ export function registerAiSettingsIpc(): void {
       ok: boolean
       hasGroqKey?: boolean
       hasGoogleKey?: boolean
+      hasOpenRouterKey?: boolean
+      agentLabels?: AiSettingsSnapshot['agentLabels']
       error?: string
     } => {
       try {
         const provider = asProvider(payload?.provider ?? readAiConfig().provider)
-        // Clears only the named provider; sibling keys remain.
         clearProviderApiKey(provider)
         return {
           ok: true,
           hasGroqKey: hasProviderApiKey('groq'),
-          hasGoogleKey: hasProviderApiKey('google')
+          hasGoogleKey: hasProviderApiKey('google'),
+          hasOpenRouterKey: hasProviderApiKey('openrouter'),
+          agentLabels: resolvedLabels()
         }
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) }

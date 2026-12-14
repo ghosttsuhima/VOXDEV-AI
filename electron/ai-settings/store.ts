@@ -9,9 +9,64 @@ import {
   type AiProvider
 } from '../ai/askAI'
 
+export type AgentLabels = Partial<Record<AiProvider, string>>
+
 export type AiSettingsConfig = {
   model: string
   provider: AiProvider
+  /** Custom display names for composer agents (per provider key). */
+  agentLabels: AgentLabels
+}
+
+const ALL_PROVIDERS: AiProvider[] = ['groq', 'google', 'openrouter']
+
+export function defaultAgentLabel(provider: AiProvider): string {
+  if (provider === 'google') return 'Google'
+  if (provider === 'openrouter') return 'OpenRouter'
+  return 'Groq'
+}
+
+export function sanitizeAgentLabel(raw: unknown, fallback: string): string {
+  const value = typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ') : ''
+  if (!value) return fallback
+  // Keep short UI-friendly names; strip control chars.
+  return value.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 40) || fallback
+}
+
+function normalizeAgentLabels(raw: unknown): AgentLabels {
+  const source =
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  const out: AgentLabels = {}
+  for (const provider of ALL_PROVIDERS) {
+    const fallback = defaultAgentLabel(provider)
+    const next = sanitizeAgentLabel(source[provider], fallback)
+    if (next !== fallback) out[provider] = next
+  }
+  return out
+}
+
+export function getAgentLabel(provider: AiProvider, labels?: AgentLabels | null): string {
+  const custom = labels?.[provider]
+  if (typeof custom === 'string' && custom.trim()) {
+    return sanitizeAgentLabel(custom, defaultAgentLabel(provider))
+  }
+  return defaultAgentLabel(provider)
+}
+
+export function resolveProviderFromAgentLabel(
+  label: string,
+  labels?: AgentLabels | null
+): AiProvider | null {
+  const needle = label.trim().toLowerCase()
+  if (!needle) return null
+  const map = labels ?? readAiConfig().agentLabels
+  for (const provider of ALL_PROVIDERS) {
+    if (getAgentLabel(provider, map).toLowerCase() === needle) return provider
+  }
+  if (needle === 'groq') return 'groq'
+  if (needle === 'google' || needle === 'google gemini' || needle === 'gemini') return 'google'
+  if (needle === 'openrouter') return 'openrouter'
+  return null
 }
 
 function settingsDir(): string {
@@ -19,7 +74,9 @@ function settingsDir(): string {
 }
 
 function keyFileName(provider: AiProvider): string {
-  return provider === 'groq' ? 'groq.key' : 'google.key'
+  if (provider === 'groq') return 'groq.key'
+  if (provider === 'openrouter') return 'openrouter.key'
+  return 'google.key'
 }
 
 function keyPathFor(provider: AiProvider): string {
@@ -100,7 +157,7 @@ export function registerProjectSecretsRoot(projectRoot: string): string | null {
   }
   // Mirror any already-saved userData keys into this project folder (encrypted only).
   if (safeStorage.isEncryptionAvailable()) {
-    for (const provider of ['groq', 'google'] as AiProvider[]) {
+    for (const provider of ALL_PROVIDERS) {
       const existing = readEncryptedKey(keyPathFor(provider))
       if (!existing) continue
       const dest = join(secretsDir, keyFileName(provider))
@@ -248,18 +305,23 @@ export function clearGoogleApiKey(): void {
 }
 
 function normalizeProvider(value: unknown): AiProvider {
-  return value === 'google' ? 'google' : 'groq'
+  if (value === 'google') return 'google'
+  if (value === 'openrouter') return 'openrouter'
+  return 'groq'
 }
 
 export function readAiConfig(): AiSettingsConfig {
   ensureDir()
   const path = configPath()
   if (!existsSync(path)) {
-    return { model: DEFAULT_GROQ_MODEL, provider: DEFAULT_PROVIDER }
+    return { model: DEFAULT_GROQ_MODEL, provider: DEFAULT_PROVIDER, agentLabels: {} }
   }
   try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<AiSettingsConfig>
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<AiSettingsConfig> & {
+      agentLabels?: unknown
+    }
     const provider = normalizeProvider(parsed.provider)
+    const agentLabels = normalizeAgentLabels(parsed.agentLabels)
     const fallback = getDefaultModelForProvider(provider)
     let model =
       typeof parsed.model === 'string' && parsed.model.trim() ? parsed.model.trim() : fallback
@@ -274,27 +336,61 @@ export function readAiConfig(): AiSettingsConfig {
     ) {
       model = DEFAULT_GEMINI_MODEL
     }
-    return { provider, model }
+    // Composer agent labels (default or custom) are not real model ids.
+    if (
+      !model ||
+      model === 'Auto' ||
+      resolveProviderFromAgentLabel(model, agentLabels) ||
+      model === 'Groq' ||
+      model === 'Google' ||
+      model === 'OpenRouter'
+    ) {
+      model = 'Auto'
+    }
+    return { provider, model, agentLabels }
   } catch {
-    return { model: DEFAULT_GROQ_MODEL, provider: DEFAULT_PROVIDER }
+    return { model: DEFAULT_GROQ_MODEL, provider: DEFAULT_PROVIDER, agentLabels: {} }
   }
 }
 
 export function writeAiConfig(patch: Partial<AiSettingsConfig>): AiSettingsConfig {
   const current = readAiConfig()
   const provider = normalizeProvider(patch.provider ?? current.provider)
+  const agentLabels =
+    patch.agentLabels !== undefined
+      ? normalizeAgentLabels({ ...current.agentLabels, ...patch.agentLabels })
+      : current.agentLabels
   let model = typeof patch.model === 'string' ? patch.model.trim() : current.model
-  // UI agent names collapse to Auto; main process routes to provider defaults at ask time.
-  if (!model || model === 'Groq' || model === 'Google' || model === 'Auto') {
+  // UI agent names (default or custom) collapse to Auto; main routes defaults at ask time.
+  if (
+    !model ||
+    model === 'Auto' ||
+    resolveProviderFromAgentLabel(model, agentLabels) ||
+    model === 'Groq' ||
+    model === 'Google' ||
+    model === 'OpenRouter'
+  ) {
     model = 'Auto'
   }
   if (patch.provider && patch.provider !== current.provider && !patch.model) {
     model = 'Auto'
   }
-  const next: AiSettingsConfig = { provider, model }
+  const next: AiSettingsConfig = { provider, model, agentLabels }
   ensureDir()
   writeFileSync(configPath(), JSON.stringify(next, null, 2), 'utf8')
   return next
+}
+
+/** Sets display name for one provider; leaves sibling labels intact. */
+export function setProviderAgentLabel(provider: AiProvider, label: string): AgentLabels {
+  const fallback = defaultAgentLabel(provider)
+  const next = sanitizeAgentLabel(label, fallback)
+  const current = readAiConfig().agentLabels
+  const agentLabels: AgentLabels = { ...current }
+  if (next === fallback) delete agentLabels[provider]
+  else agentLabels[provider] = next
+  writeAiConfig({ agentLabels })
+  return readAiConfig().agentLabels
 }
 
 export function getDefaultModel(): string {
