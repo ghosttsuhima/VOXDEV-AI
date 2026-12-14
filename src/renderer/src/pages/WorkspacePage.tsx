@@ -48,13 +48,16 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [selectedProject, setSelectedProject] = useState('inventory-management')
   const [selectedBranch, setSelectedBranch] = useState('main')
   const [selectedTarget, setSelectedTarget] = useState('This Computer')
-  const [selectedModel, setSelectedModel] = useState('Kimi K3.1 Pro')
+  const [selectedModel, setSelectedModel] = useState('Gemini 2.0 Flash')
   const [isVoiceActive, setIsVoiceActive] = useState(false)
   const [statusBarVisible, setStatusBarVisible] = useState(true)
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false)
   const [splitMode, setSplitMode] = useState<'none' | 'down' | 'right'>('none')
   const [messages, setMessages] = useState<CenterChatMessage[]>([])
   const [chatBusy, setChatBusy] = useState(false)
+  const [hasGoogleKey, setHasGoogleKey] = useState(false)
+  const [showKeyForm, setShowKeyForm] = useState(true)
+  const [keyDraft, setKeyDraft] = useState('')
   const chatBusyRef = useRef(false)
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
 
@@ -65,11 +68,60 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const projects = ['inventory-management', 'VOXDEV-AI', 'backend-api']
   const branches = ['main', 'develop', 'feat/ui-panel']
   const targets = ['This Computer', 'Remote SSH', 'Cloud Sandbox']
-  const models = ['Kimi K3.1 Pro', 'kimi-k3.1-pro:cloud', 'Auto']
+  const models = ['Gemini 2.0 Flash', 'Gemini 2.5 Flash', 'Gemini 2.5 Pro', 'Auto']
 
-  const resolveOllamaModel = (label: string): string => {
-    if (label === 'Kimi K3.1 Pro' || label === 'Auto') return 'kimi-k3.1-pro:cloud'
+  const resolveGeminiModel = (label: string): string => {
+    if (label === 'Gemini 2.0 Flash' || label === 'Auto') return 'gemini-2.0-flash'
+    if (label === 'Gemini 2.5 Flash') return 'gemini-2.5-flash'
+    if (label === 'Gemini 2.5 Pro') return 'gemini-2.5-pro'
     return label
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    const load = async (): Promise<void> => {
+      if (!window.electronAPI?.aiSettingsGet) return
+      try {
+        const snap = await window.electronAPI.aiSettingsGet()
+        if (cancelled) return
+        setHasGoogleKey(snap.hasApiKey)
+        setShowKeyForm(!snap.hasApiKey)
+        if (snap.model?.startsWith('gemini-')) {
+          if (snap.model.includes('2.5-pro')) setSelectedModel('Gemini 2.5 Pro')
+          else if (snap.model.includes('2.5')) setSelectedModel('Gemini 2.5 Flash')
+          else setSelectedModel('Gemini 2.0 Flash')
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const saveGoogleKey = async (): Promise<void> => {
+    const key = keyDraft.trim()
+    if (!key || !window.electronAPI?.aiSettingsSetKey) return
+    await window.electronAPI.aiSettingsSetKey({ key })
+    setKeyDraft('')
+    setHasGoogleKey(true)
+    setShowKeyForm(false)
+    setMessages((current) => [
+      ...current,
+      {
+        role: 'note',
+        text: 'Google API key saved encrypted locally (userData/ai-settings). You can chat now.'
+      }
+    ])
+  }
+
+  const clearGoogleKey = async (): Promise<void> => {
+    if (!window.electronAPI?.aiSettingsClearKey) return
+    await window.electronAPI.aiSettingsClearKey()
+    setHasGoogleKey(false)
+    setShowKeyForm(true)
   }
 
   const handleSubmit = (): void => {
@@ -94,7 +146,19 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     if (!window.electronAPI?.aiAsk) {
       setMessages((current) => [
         ...current,
-        { role: 'note', text: 'AI chat needs the Electron app (Ollama via main process).' }
+        { role: 'note', text: 'AI chat needs the Electron app (Gemini via main process).' }
+      ])
+      return
+    }
+
+    if (!hasGoogleKey) {
+      setShowKeyForm(true)
+      setMessages((current) => [
+        ...current,
+        {
+          role: 'note',
+          text: 'Paste your Google Gemini API key in the form above (in this app only), then Save key.'
+        }
       ])
       return
     }
@@ -106,9 +170,10 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         const result = await window.electronAPI!.aiAsk!({
           question: text,
           file: null,
-          model: resolveOllamaModel(selectedModel)
+          model: resolveGeminiModel(selectedModel)
         })
         if (!result.ok) {
+          if (/api key|Gemini auth/i.test(result.error)) setShowKeyForm(true)
           setMessages((current) => [...current, { role: 'note', text: result.error }])
           return
         }
@@ -623,9 +688,56 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
             <div className={`ide-center-stage ${splitMode === 'none' ? '' : `is-split-${splitMode}`}`}>
               <div className="ide-composer-wrap">
                 <div className="ide-center-chat" aria-live="polite">
+                  {showKeyForm && (
+                    <div className="ide-center-keyform" role="region" aria-label="Google API key">
+                      <strong>Google Gemini API key</strong>
+                      <p>
+                        Paste your key <em>here in the app</em> (not in chat). It is stored encrypted under
+                        userData/ai-settings.
+                      </p>
+                      <input
+                        id="ide-google-api-key"
+                        type="password"
+                        autoComplete="off"
+                        placeholder="AIza…"
+                        value={keyDraft}
+                        onChange={(event) => setKeyDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            void saveGoogleKey()
+                          }
+                        }}
+                      />
+                      <div className="ide-center-keyform__actions">
+                        <button type="button" onClick={() => void saveGoogleKey()}>
+                          Save key
+                        </button>
+                        {hasGoogleKey && (
+                          <button type="button" onClick={() => void clearGoogleKey()}>
+                            Clear
+                          </button>
+                        )}
+                        {hasGoogleKey && (
+                          <button type="button" onClick={() => setShowKeyForm(false)}>
+                            Close
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {!showKeyForm && (
+                    <button
+                      type="button"
+                      className="ide-center-key-toggle"
+                      onClick={() => setShowKeyForm(true)}
+                    >
+                      {hasGoogleKey ? 'Update Google API key' : 'Set Google API key'}
+                    </button>
+                  )}
                   {messages.length === 0 && !chatBusy && (
                     <div className="ide-center-chat__empty">
-                      Type below — replies from Ollama <strong>kimi-k3.1-pro:cloud</strong> appear here.
+                      Type below — replies from <strong>Google Gemini</strong> appear here on this page.
                     </div>
                   )}
                   {messages.map((message, index) => (

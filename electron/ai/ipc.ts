@@ -1,8 +1,8 @@
 import { BrowserWindow, ipcMain } from 'electron'
-import { askAI, DEFAULT_OLLAMA_MODEL } from './askAI'
+import { askAI, DEFAULT_GEMINI_MODEL } from './askAI'
 import { appendTurn, clearHistory, getHistory } from './history'
 import { buildUserPrompt, createProposedEdit, isSecretFileName, previewDiff } from './edits'
-import { getDefaultModel, readAiConfig } from '../ai-settings/store'
+import { getDefaultModel, getGoogleApiKey, readAiConfig } from '../ai-settings/store'
 
 export type AiAskFile = {
   name: string
@@ -14,7 +14,7 @@ export type AiAskFile = {
 export type AiAskPayload = {
   question: string
   file?: AiAskFile | null
-  /** UI model label or Ollama model id. */
+  /** UI model label or Gemini model id. */
   model?: string
 }
 
@@ -35,18 +35,17 @@ export type AiAskResult =
   | { ok: false; error: string }
 
 const UI_MODEL_MAP: Record<string, string> = {
-  Auto: DEFAULT_OLLAMA_MODEL,
-  'Composer 2.5': DEFAULT_OLLAMA_MODEL,
-  'Sonnet 4.5': DEFAULT_OLLAMA_MODEL,
-  'Kimi K3.1 Pro': DEFAULT_OLLAMA_MODEL,
-  [DEFAULT_OLLAMA_MODEL]: DEFAULT_OLLAMA_MODEL
+  Auto: DEFAULT_GEMINI_MODEL,
+  'Gemini 2.0 Flash': DEFAULT_GEMINI_MODEL,
+  'Gemini 2.5 Flash': 'gemini-2.5-flash',
+  'Gemini 2.5 Pro': 'gemini-2.5-pro',
+  [DEFAULT_GEMINI_MODEL]: DEFAULT_GEMINI_MODEL
 }
 
 function resolveModel(requested?: string): string {
   const fromUi = requested?.trim()
   if (fromUi && UI_MODEL_MAP[fromUi]) return UI_MODEL_MAP[fromUi]
-  if (fromUi && fromUi.includes(':')) return fromUi
-  if (fromUi && !['Auto', 'Composer 2.5', 'Sonnet 4.5'].includes(fromUi)) return fromUi
+  if (fromUi && fromUi.startsWith('gemini-')) return fromUi
   const stored = readAiConfig().model
   return stored || getDefaultModel()
 }
@@ -65,12 +64,20 @@ export function registerAiIpc(): void {
     const question = typeof payload?.question === 'string' ? payload.question.trim() : ''
     if (!question) return { ok: false, error: 'Empty question' }
 
+    const apiKey = getGoogleApiKey()
+    if (!apiKey) {
+      return {
+        ok: false,
+        error:
+          'Google Gemini API key not set. Paste it in the center chat key form and click Save key (do not paste keys in chat).'
+      }
+    }
+
     let file = payload.file ?? null
     if (file && isSecretFileName(file.name)) {
       file = null
     }
 
-    const config = readAiConfig()
     const model = resolveModel(payload.model)
     const prompt = buildUserPrompt(question, file ? { name: file.name, content: file.content } : null)
     const history = getHistory(win.id)
@@ -78,7 +85,7 @@ export function registerAiIpc(): void {
     try {
       const reply = await askAI([...history, { role: 'user', content: prompt }], {
         model,
-        baseUrl: config.ollamaBaseUrl
+        apiKey
       })
       appendTurn(
         win.id,

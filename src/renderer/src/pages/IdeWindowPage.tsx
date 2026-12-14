@@ -92,7 +92,7 @@ function LayoutIcon({
   )
 }
 
-const MODELS = ['Kimi K3.1 Pro', 'Auto', 'kimi-k3.1-pro:cloud']
+const MODELS = ['Gemini 2.0 Flash', 'Gemini 2.5 Flash', 'Auto']
 
 function joinPath(root: string, name: string): string {
   const left = root.replace(/[/\\]+$/, '')
@@ -186,8 +186,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [agentDraft, setAgentDraft] = useState('')
   const [messages, setMessages] = useState<AgentMessage[]>([])
   const [agentBusy, setAgentBusy] = useState(false)
-  const [ollamaOk, setOllamaOk] = useState<boolean | null>(null)
-  const [ollamaStatus, setOllamaStatus] = useState('Checking Ollama…')
+  const [hasGoogleKey, setHasGoogleKey] = useState(false)
+  const [showGoogleKeyForm, setShowGoogleKeyForm] = useState(false)
+  const [googleKeyDraft, setGoogleKeyDraft] = useState('')
   const agentBusyRef = useRef(false)
   const [termTabs, setTermTabs] = useState<TermTab[]>([{ key: 'term-1', title: 'powershell' }])
   const [activeTermKey, setActiveTermKey] = useState('term-1')
@@ -228,26 +229,16 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   useEffect(() => {
     let cancelled = false
     const loadAiSettings = async (): Promise<void> => {
-      if (!window.electronAPI?.aiSettingsGet) {
-        setOllamaOk(false)
-        setOllamaStatus('Ollama status unavailable outside Electron.')
-        return
-      }
+      if (!window.electronAPI?.aiSettingsGet) return
       try {
         const snap = await window.electronAPI.aiSettingsGet()
         if (cancelled) return
-        setOllamaOk(snap.ollamaOk)
-        setOllamaStatus(
-          snap.ollamaOk
-            ? `Ollama ready · ${snap.model}`
-            : `Ollama offline — start Ollama, then: ollama pull ${snap.defaultModel}`
-        )
-        if (snap.model) setModel(snap.model === 'kimi-k3.1-pro:cloud' ? 'Kimi K3.1 Pro' : snap.model)
+        setHasGoogleKey(snap.hasApiKey)
+        setShowGoogleKeyForm(!snap.hasApiKey)
+        if (snap.model?.includes('2.5')) setModel('Gemini 2.5 Flash')
+        else setModel('Gemini 2.0 Flash')
       } catch {
-        if (!cancelled) {
-          setOllamaOk(false)
-          setOllamaStatus('Could not reach Ollama settings.')
-        }
+        /* ignore */
       }
     }
     void loadAiSettings()
@@ -820,20 +811,22 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     })
   }
 
-  const refreshOllamaStatus = async (): Promise<void> => {
-    if (!window.electronAPI?.aiSettingsGet) return
-    try {
-      const snap = await window.electronAPI.aiSettingsGet()
-      setOllamaOk(snap.ollamaOk)
-      setOllamaStatus(
-        snap.ollamaOk
-          ? `Ollama ready · ${snap.model}`
-          : `Ollama offline — start Ollama, then: ollama pull ${snap.defaultModel}`
-      )
-    } catch {
-      setOllamaOk(false)
-      setOllamaStatus('Could not reach Ollama settings.')
-    }
+  const saveGoogleKey = async (): Promise<void> => {
+    const key = googleKeyDraft.trim()
+    if (!key || !window.electronAPI?.aiSettingsSetKey) return
+    await window.electronAPI.aiSettingsSetKey({ key })
+    setGoogleKeyDraft('')
+    setHasGoogleKey(true)
+    setShowGoogleKeyForm(false)
+    showToast('Google API key saved (encrypted in ai-settings).')
+  }
+
+  const clearGoogleKey = async (): Promise<void> => {
+    if (!window.electronAPI?.aiSettingsClearKey) return
+    await window.electronAPI.aiSettingsClearKey()
+    setHasGoogleKey(false)
+    setShowGoogleKeyForm(true)
+    showToast('Google API key cleared.')
   }
 
   const rejectProposal = (proposalId: string, note = 'Change apply nahi kiya.'): void => {
@@ -933,7 +926,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       })
 
       if (!result.ok) {
-        if (/ollama/i.test(result.error)) void refreshOllamaStatus()
+        if (/api key|Gemini auth/i.test(result.error)) setShowGoogleKeyForm(true)
         setMessages((current) => [...current, { role: 'note', text: result.error }])
         return
       }
@@ -1720,12 +1713,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               <div className="iwp-agent-header__actions">
                 <button
                   type="button"
-                  className={`iwp-agent-key-btn ${ollamaOk ? 'is-set' : 'is-needed'}`}
-                  title="Refresh Ollama status"
-                  aria-label="Refresh Ollama status"
-                  onClick={() => void refreshOllamaStatus()}
+                  className={`iwp-agent-key-btn ${hasGoogleKey ? 'is-set' : 'is-needed'}`}
+                  title={hasGoogleKey ? 'Update Google API key' : 'Set Google API key'}
+                  aria-label={hasGoogleKey ? 'Update Google API key' : 'Set Google API key'}
+                  onClick={() => setShowGoogleKeyForm((open) => !open)}
                 >
-                  Ollama
+                  API Key
                 </button>
                 <button
                   type="button"
@@ -1746,20 +1739,47 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                 </button>
               </div>
             </div>
-            <div className="iwp-agent-keyform" role="status" aria-label="Ollama status">
-              <strong className="iwp-agent-keyform__title">Ollama · kimi-k3.1-pro:cloud</strong>
-              <p className="iwp-agent-keyform__hint">{ollamaStatus}</p>
-              <div className="iwp-agent-keyform__actions">
-                <button type="button" onClick={() => void refreshOllamaStatus()}>
-                  Refresh
-                </button>
+            {showGoogleKeyForm && (
+              <div className="iwp-agent-keyform" role="region" aria-label="Google API key">
+                <strong className="iwp-agent-keyform__title">Google Gemini API key</strong>
+                <label htmlFor="iwp-google-key">Paste in the app only (not in chat)</label>
+                <input
+                  id="iwp-google-key"
+                  type="password"
+                  autoComplete="off"
+                  placeholder="AIza…"
+                  value={googleKeyDraft}
+                  onChange={(event) => setGoogleKeyDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      void saveGoogleKey()
+                    }
+                  }}
+                />
+                <div className="iwp-agent-keyform__actions">
+                  <button type="button" onClick={() => void saveGoogleKey()}>
+                    Save key
+                  </button>
+                  {hasGoogleKey && (
+                    <button type="button" onClick={() => void clearGoogleKey()}>
+                      Clear
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setShowGoogleKeyForm(false)}>
+                    {hasGoogleKey ? 'Close' : 'Later'}
+                  </button>
+                </div>
+                <p className="iwp-agent-keyform__hint">
+                  Encrypted in userData/ai-settings (never committed).
+                </p>
               </div>
-            </div>
+            )}
             <div className="iwp-agent-messages">
               {messages.length === 0 && (
                 <div className="iwp-msg iwp-msg--note">
-                  Ask anything — replies use local Ollama model <strong>kimi-k3.1-pro:cloud</strong> (no API
-                  key).
+                  Ask anything — replies use <strong>Google Gemini</strong>. Set API key via the header button
+                  if prompted.
                 </div>
               )}
               {messages.map((message, index) => {

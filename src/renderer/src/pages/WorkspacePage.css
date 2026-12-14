@@ -488,6 +488,73 @@
   padding: 8px 12px;
 }
 
+.ide-center-keyform {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid #3a3428;
+  background: #16140f;
+  margin-bottom: 4px;
+}
+
+.ide-center-keyform strong {
+  color: #f0e6c8;
+  font-size: 13px;
+}
+
+.ide-center-keyform p {
+  margin: 0;
+  color: #9a9a9a;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ide-center-keyform input {
+  width: 100%;
+  box-sizing: border-box;
+  background: #121212;
+  border: 1px solid #333333;
+  color: #e5e5e5;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.ide-center-keyform__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.ide-center-keyform__actions button {
+  border: none;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  background: #2a2a2a;
+  color: #e5e5e5;
+}
+
+.ide-center-keyform__actions button:first-child {
+  background: #d4b46a;
+  color: #0a0f1c;
+  font-weight: 600;
+}
+
+.ide-center-key-toggle {
+  align-self: flex-start;
+  border: 1px solid #4a4030;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  background: #2a2418;
+  color: #e8d5a3;
+  cursor: pointer;
+  margin-bottom: 4px;
+}
+
 .ide-center-msg {
   padding: 10px 12px;
   border-radius: 10px;

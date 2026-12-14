@@ -74,34 +74,20 @@ export interface ElectronAPI {
   onRunActiveFile?: (handler: () => void) => () => void
 
   aiSettingsGet?: () => Promise<{
-    provider: 'ollama'
+    provider: 'google'
     model: string
-    ollamaBaseUrl: string
     settingsDir: string
     defaultModel: string
-    ollamaOk: boolean
-    ollamaModels: string[]
-    ollamaError?: string
+    hasApiKey: boolean
   }>
+  aiSettingsSetKey?: (payload: { key: string }) => Promise<{ ok: boolean }>
+  aiSettingsClearKey?: () => Promise<{ ok: boolean }>
   aiSettingsSetModel?: (payload: { model: string }) => Promise<{
-    provider: 'ollama'
+    provider: 'google'
     model: string
-    ollamaBaseUrl: string
     settingsDir: string
     defaultModel: string
-    ollamaOk: boolean
-    ollamaModels: string[]
-    ollamaError?: string
-  }>
-  aiSettingsSetOllamaBaseUrl?: (payload: { baseUrl: string }) => Promise<{
-    provider: 'ollama'
-    model: string
-    ollamaBaseUrl: string
-    settingsDir: string
-    defaultModel: string
-    ollamaOk: boolean
-    ollamaModels: string[]
-    ollamaError?: string
+    hasApiKey: boolean
   }>
   aiAsk?: (payload: {
     question: string

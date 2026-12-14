@@ -1,57 +1,52 @@
 import { ipcMain } from 'electron'
-import { checkOllama } from '../ai/askAI'
 import {
+  clearGoogleApiKey,
   getAiSettingsDir,
   getDefaultModel,
-  getDefaultOllamaBaseUrl,
+  hasGoogleApiKey,
   readAiConfig,
+  setGoogleApiKey,
   writeAiConfig
 } from './store'
 
 export type AiSettingsSnapshot = {
-  provider: 'ollama'
+  provider: 'google'
   model: string
-  ollamaBaseUrl: string
   settingsDir: string
   defaultModel: string
-  ollamaOk: boolean
-  ollamaModels: string[]
-  ollamaError?: string
+  hasApiKey: boolean
 }
 
-async function snapshot(): Promise<AiSettingsSnapshot> {
+function snapshot(): AiSettingsSnapshot {
   const config = readAiConfig()
-  const status = await checkOllama(config.ollamaBaseUrl)
   return {
-    provider: 'ollama',
+    provider: 'google',
     model: config.model,
-    ollamaBaseUrl: config.ollamaBaseUrl,
     settingsDir: getAiSettingsDir(),
     defaultModel: getDefaultModel(),
-    ollamaOk: status.ok,
-    ollamaModels: status.models,
-    ollamaError: status.error
+    hasApiKey: hasGoogleApiKey()
   }
 }
 
 export function registerAiSettingsIpc(): void {
-  ipcMain.handle('ai-settings:get', async (): Promise<AiSettingsSnapshot> => snapshot())
+  ipcMain.handle('ai-settings:get', (): AiSettingsSnapshot => snapshot())
+
+  ipcMain.handle('ai-settings:set-key', (_event, payload: { key: string }): { ok: boolean } => {
+    const key = typeof payload?.key === 'string' ? payload.key : ''
+    setGoogleApiKey(key)
+    return { ok: true }
+  })
+
+  ipcMain.handle('ai-settings:clear-key', (): { ok: boolean } => {
+    clearGoogleApiKey()
+    return { ok: true }
+  })
 
   ipcMain.handle(
     'ai-settings:set-model',
-    async (_event, payload: { model: string }): Promise<AiSettingsSnapshot> => {
+    (_event, payload: { model: string }): AiSettingsSnapshot => {
       const model = typeof payload?.model === 'string' ? payload.model : getDefaultModel()
       writeAiConfig({ model })
-      return snapshot()
-    }
-  )
-
-  ipcMain.handle(
-    'ai-settings:set-ollama-base-url',
-    async (_event, payload: { baseUrl: string }): Promise<AiSettingsSnapshot> => {
-      const baseUrl =
-        typeof payload?.baseUrl === 'string' ? payload.baseUrl : getDefaultOllamaBaseUrl()
-      writeAiConfig({ ollamaBaseUrl: baseUrl })
       return snapshot()
     }
   )
