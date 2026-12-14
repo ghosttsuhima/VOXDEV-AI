@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import './WorkspacePage.css'
 import voxdevLogo from '../assets/voxdev-mark.png'
 import { TopMenuBar } from '../components/TopMenuBar'
@@ -10,6 +10,7 @@ import { RightFilesPanel } from '../components/RightFilesPanel'
 import { SettingsModal, type AppSettings } from '../components/SettingsModal'
 
 type NavTab = 'new-chat' | 'automations' | 'customize'
+type CenterChatMessage = { role: 'user' | 'assistant' | 'note'; text: string }
 
 interface WorkspaceUser {
   id: string
@@ -47,11 +48,15 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [selectedProject, setSelectedProject] = useState('inventory-management')
   const [selectedBranch, setSelectedBranch] = useState('main')
   const [selectedTarget, setSelectedTarget] = useState('This Computer')
-  const [selectedModel, setSelectedModel] = useState('Cursor Grok 4.6 Medium')
+  const [selectedModel, setSelectedModel] = useState('Kimi K3.1 Pro')
   const [isVoiceActive, setIsVoiceActive] = useState(false)
   const [statusBarVisible, setStatusBarVisible] = useState(true)
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false)
   const [splitMode, setSplitMode] = useState<'none' | 'down' | 'right'>('none')
+  const [messages, setMessages] = useState<CenterChatMessage[]>([])
+  const [chatBusy, setChatBusy] = useState(false)
+  const chatBusyRef = useRef(false)
+  const messagesEndRef = useRef<HTMLDivElement | null>(null)
 
   const [openDropdown, setOpenDropdown] = useState<
     'project' | 'branch' | 'target' | 'model' | null
@@ -60,19 +65,72 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const projects = ['inventory-management', 'VOXDEV-AI', 'backend-api']
   const branches = ['main', 'develop', 'feat/ui-panel']
   const targets = ['This Computer', 'Remote SSH', 'Cloud Sandbox']
-  const models = ['Cursor Grok 4.6 Medium', 'Claude 3.7 Sonnet', 'GPT-4.1', 'Gemini 2.5 Pro']
+  const models = ['Kimi K3.1 Pro', 'kimi-k3.1-pro:cloud', 'Auto']
+
+  const resolveOllamaModel = (label: string): string => {
+    if (label === 'Kimi K3.1 Pro' || label === 'Auto') return 'kimi-k3.1-pro:cloud'
+    return label
+  }
 
   const handleSubmit = (): void => {
-    if (!prompt.trim()) return
+    const text = prompt.trim()
+    if (!text) return
     onSendMessage?.({
-      prompt: prompt.trim(),
+      prompt: text,
       project: selectedProject,
       branch: selectedBranch,
       target: selectedTarget,
       model: selectedModel
     })
     setPrompt('')
+
+    if (chatBusyRef.current) {
+      setMessages((current) => [...current, { role: 'note', text: 'Pehla kaam abhi chal raha hai.' }])
+      return
+    }
+
+    setMessages((current) => [...current, { role: 'user', text }])
+
+    if (!window.electronAPI?.aiAsk) {
+      setMessages((current) => [
+        ...current,
+        { role: 'note', text: 'AI chat needs the Electron app (Ollama via main process).' }
+      ])
+      return
+    }
+
+    chatBusyRef.current = true
+    setChatBusy(true)
+    void (async () => {
+      try {
+        const result = await window.electronAPI!.aiAsk!({
+          question: text,
+          file: null,
+          model: resolveOllamaModel(selectedModel)
+        })
+        if (!result.ok) {
+          setMessages((current) => [...current, { role: 'note', text: result.error }])
+          return
+        }
+        setMessages((current) => [
+          ...current,
+          { role: 'assistant', text: result.text || '(empty reply)' }
+        ])
+      } catch (error) {
+        setMessages((current) => [
+          ...current,
+          { role: 'note', text: error instanceof Error ? error.message : String(error) }
+        ])
+      } finally {
+        chatBusyRef.current = false
+        setChatBusy(false)
+      }
+    })()
   }
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [messages, chatBusy])
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -564,6 +622,23 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           {activeNav === 'new-chat' && (
             <div className={`ide-center-stage ${splitMode === 'none' ? '' : `is-split-${splitMode}`}`}>
               <div className="ide-composer-wrap">
+                <div className="ide-center-chat" aria-live="polite">
+                  {messages.length === 0 && !chatBusy && (
+                    <div className="ide-center-chat__empty">
+                      Type below — replies from Ollama <strong>kimi-k3.1-pro:cloud</strong> appear here.
+                    </div>
+                  )}
+                  {messages.map((message, index) => (
+                    <div
+                      key={`${message.role}-${index}`}
+                      className={`ide-center-msg ide-center-msg--${message.role}`}
+                    >
+                      {message.text}
+                    </div>
+                  ))}
+                  {chatBusy && <div className="ide-center-msg ide-center-msg--note">Thinking…</div>}
+                  <div ref={messagesEndRef} />
+                </div>
                 {/* Context Dropdown Row */}
                 <div className="ide-context-row" onClick={(e) => e.stopPropagation()}>
                   {/* Project Dropdown */}
@@ -701,6 +776,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     className="ide-prompt-input"
                     placeholder="Plan, Build, / for skills, @ for context"
                     value={prompt}
+                    disabled={chatBusy}
                     onChange={(e) => setPrompt(e.target.value)}
                     onKeyDown={handleKeyDown}
                     rows={2}

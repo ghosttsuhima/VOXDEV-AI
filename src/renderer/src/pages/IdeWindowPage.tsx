@@ -92,7 +92,7 @@ function LayoutIcon({
   )
 }
 
-const MODELS = ['Auto', 'Composer 2.5', 'Sonnet 4.5']
+const MODELS = ['Kimi K3.1 Pro', 'Auto', 'kimi-k3.1-pro:cloud']
 
 function joinPath(root: string, name: string): string {
   const left = root.replace(/[/\\]+$/, '')
@@ -186,9 +186,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [agentDraft, setAgentDraft] = useState('')
   const [messages, setMessages] = useState<AgentMessage[]>([])
   const [agentBusy, setAgentBusy] = useState(false)
-  const [hasAiKey, setHasAiKey] = useState(false)
-  const [apiKeyDraft, setApiKeyDraft] = useState('')
-  const [showApiKeyForm, setShowApiKeyForm] = useState(false)
+  const [ollamaOk, setOllamaOk] = useState<boolean | null>(null)
+  const [ollamaStatus, setOllamaStatus] = useState('Checking Ollama…')
   const agentBusyRef = useRef(false)
   const [termTabs, setTermTabs] = useState<TermTab[]>([{ key: 'term-1', title: 'powershell' }])
   const [activeTermKey, setActiveTermKey] = useState('term-1')
@@ -229,16 +228,26 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   useEffect(() => {
     let cancelled = false
     const loadAiSettings = async (): Promise<void> => {
-      if (!window.electronAPI?.aiSettingsGet) return
+      if (!window.electronAPI?.aiSettingsGet) {
+        setOllamaOk(false)
+        setOllamaStatus('Ollama status unavailable outside Electron.')
+        return
+      }
       try {
         const snap = await window.electronAPI.aiSettingsGet()
-        if (!cancelled) {
-          setHasAiKey(snap.hasApiKey)
-          // Make key entry obvious until a key is saved.
-          if (!snap.hasApiKey) setShowApiKeyForm(true)
-        }
+        if (cancelled) return
+        setOllamaOk(snap.ollamaOk)
+        setOllamaStatus(
+          snap.ollamaOk
+            ? `Ollama ready · ${snap.model}`
+            : `Ollama offline — start Ollama, then: ollama pull ${snap.defaultModel}`
+        )
+        if (snap.model) setModel(snap.model === 'kimi-k3.1-pro:cloud' ? 'Kimi K3.1 Pro' : snap.model)
       } catch {
-        /* ignore */
+        if (!cancelled) {
+          setOllamaOk(false)
+          setOllamaStatus('Could not reach Ollama settings.')
+        }
       }
     }
     void loadAiSettings()
@@ -811,24 +820,20 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     })
   }
 
-  const saveApiKey = async (): Promise<void> => {
-    const key = apiKeyDraft.trim()
-    if (!key || !window.electronAPI?.aiSettingsSetKey) {
-      showToast('API key save requires the Electron app.')
-      return
+  const refreshOllamaStatus = async (): Promise<void> => {
+    if (!window.electronAPI?.aiSettingsGet) return
+    try {
+      const snap = await window.electronAPI.aiSettingsGet()
+      setOllamaOk(snap.ollamaOk)
+      setOllamaStatus(
+        snap.ollamaOk
+          ? `Ollama ready · ${snap.model}`
+          : `Ollama offline — start Ollama, then: ollama pull ${snap.defaultModel}`
+      )
+    } catch {
+      setOllamaOk(false)
+      setOllamaStatus('Could not reach Ollama settings.')
     }
-    await window.electronAPI.aiSettingsSetKey({ key })
-    setApiKeyDraft('')
-    setShowApiKeyForm(false)
-    setHasAiKey(true)
-    showToast('Anthropic API key saved (encrypted in ai-settings).')
-  }
-
-  const clearApiKey = async (): Promise<void> => {
-    if (!window.electronAPI?.aiSettingsClearKey) return
-    await window.electronAPI.aiSettingsClearKey()
-    setHasAiKey(false)
-    showToast('API key cleared.')
   }
 
   const rejectProposal = (proposalId: string, note = 'Change apply nahi kiya.'): void => {
@@ -928,7 +933,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       })
 
       if (!result.ok) {
-        if (/api key/i.test(result.error)) setShowApiKeyForm(true)
+        if (/ollama/i.test(result.error)) void refreshOllamaStatus()
         setMessages((current) => [...current, { role: 'note', text: result.error }])
         return
       }
@@ -1715,12 +1720,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               <div className="iwp-agent-header__actions">
                 <button
                   type="button"
-                  className={`iwp-agent-key-btn ${hasAiKey ? 'is-set' : 'is-needed'}`}
-                  title={hasAiKey ? 'Update Anthropic API key' : 'Set Anthropic API key'}
-                  aria-label={hasAiKey ? 'Update Anthropic API key' : 'Set Anthropic API key'}
-                  onClick={() => setShowApiKeyForm((open) => !open)}
+                  className={`iwp-agent-key-btn ${ollamaOk ? 'is-set' : 'is-needed'}`}
+                  title="Refresh Ollama status"
+                  aria-label="Refresh Ollama status"
+                  onClick={() => void refreshOllamaStatus()}
                 >
-                  API Key
+                  Ollama
                 </button>
                 <button
                   type="button"
@@ -1741,47 +1746,20 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                 </button>
               </div>
             </div>
-            {showApiKeyForm && (
-              <div className="iwp-agent-keyform" role="region" aria-label="Anthropic API key">
-                <strong className="iwp-agent-keyform__title">Enter Anthropic API key</strong>
-                <label htmlFor="iwp-anthropic-key">Paste your key here (not in chat)</label>
-                <input
-                  id="iwp-anthropic-key"
-                  type="password"
-                  autoComplete="off"
-                  placeholder="sk-ant-…"
-                  value={apiKeyDraft}
-                  onChange={(event) => setApiKeyDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault()
-                      void saveApiKey()
-                    }
-                  }}
-                />
-                <div className="iwp-agent-keyform__actions">
-                  <button type="button" onClick={() => void saveApiKey()}>
-                    Save key
-                  </button>
-                  {hasAiKey && (
-                    <button type="button" onClick={() => void clearApiKey()}>
-                      Clear
-                    </button>
-                  )}
-                  <button type="button" onClick={() => setShowApiKeyForm(false)}>
-                    {hasAiKey ? 'Close' : 'Later'}
-                  </button>
-                </div>
-                <p className="iwp-agent-keyform__hint">
-                  Encrypted in app userData/ai-settings (never committed to source).
-                </p>
+            <div className="iwp-agent-keyform" role="status" aria-label="Ollama status">
+              <strong className="iwp-agent-keyform__title">Ollama · kimi-k3.1-pro:cloud</strong>
+              <p className="iwp-agent-keyform__hint">{ollamaStatus}</p>
+              <div className="iwp-agent-keyform__actions">
+                <button type="button" onClick={() => void refreshOllamaStatus()}>
+                  Refresh
+                </button>
               </div>
-            )}
+            </div>
             <div className="iwp-agent-messages">
-              {!hasAiKey && !showApiKeyForm && messages.length === 0 && (
+              {messages.length === 0 && (
                 <div className="iwp-msg iwp-msg--note">
-                  Set your Anthropic API key first — click <strong>API Key</strong> in the Agents header,
-                  paste in the app, then Save.
+                  Ask anything — replies use local Ollama model <strong>kimi-k3.1-pro:cloud</strong> (no API
+                  key).
                 </div>
               )}
               {messages.map((message, index) => {

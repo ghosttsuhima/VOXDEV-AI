@@ -1,54 +1,58 @@
 import { ipcMain } from 'electron'
+import { checkOllama } from '../ai/askAI'
 import {
-  clearAnthropicApiKey,
   getAiSettingsDir,
   getDefaultModel,
-  hasAnthropicApiKey,
+  getDefaultOllamaBaseUrl,
   readAiConfig,
-  setAnthropicApiKey,
   writeAiConfig
 } from './store'
 
 export type AiSettingsSnapshot = {
-  hasApiKey: boolean
+  provider: 'ollama'
   model: string
+  ollamaBaseUrl: string
   settingsDir: string
   defaultModel: string
+  ollamaOk: boolean
+  ollamaModels: string[]
+  ollamaError?: string
+}
+
+async function snapshot(): Promise<AiSettingsSnapshot> {
+  const config = readAiConfig()
+  const status = await checkOllama(config.ollamaBaseUrl)
+  return {
+    provider: 'ollama',
+    model: config.model,
+    ollamaBaseUrl: config.ollamaBaseUrl,
+    settingsDir: getAiSettingsDir(),
+    defaultModel: getDefaultModel(),
+    ollamaOk: status.ok,
+    ollamaModels: status.models,
+    ollamaError: status.error
+  }
 }
 
 export function registerAiSettingsIpc(): void {
-  ipcMain.handle('ai-settings:get', (): AiSettingsSnapshot => {
-    const config = readAiConfig()
-    return {
-      hasApiKey: hasAnthropicApiKey(),
-      model: config.model,
-      settingsDir: getAiSettingsDir(),
-      defaultModel: getDefaultModel()
-    }
-  })
-
-  ipcMain.handle('ai-settings:set-key', (_event, payload: { key: string }): { ok: boolean } => {
-    const key = typeof payload?.key === 'string' ? payload.key : ''
-    setAnthropicApiKey(key)
-    return { ok: true }
-  })
-
-  ipcMain.handle('ai-settings:clear-key', (): { ok: boolean } => {
-    clearAnthropicApiKey()
-    return { ok: true }
-  })
+  ipcMain.handle('ai-settings:get', async (): Promise<AiSettingsSnapshot> => snapshot())
 
   ipcMain.handle(
     'ai-settings:set-model',
-    (_event, payload: { model: string }): AiSettingsSnapshot => {
+    async (_event, payload: { model: string }): Promise<AiSettingsSnapshot> => {
       const model = typeof payload?.model === 'string' ? payload.model : getDefaultModel()
       writeAiConfig({ model })
-      return {
-        hasApiKey: hasAnthropicApiKey(),
-        model: readAiConfig().model,
-        settingsDir: getAiSettingsDir(),
-        defaultModel: getDefaultModel()
-      }
+      return snapshot()
+    }
+  )
+
+  ipcMain.handle(
+    'ai-settings:set-ollama-base-url',
+    async (_event, payload: { baseUrl: string }): Promise<AiSettingsSnapshot> => {
+      const baseUrl =
+        typeof payload?.baseUrl === 'string' ? payload.baseUrl : getDefaultOllamaBaseUrl()
+      writeAiConfig({ ollamaBaseUrl: baseUrl })
+      return snapshot()
     }
   )
 }

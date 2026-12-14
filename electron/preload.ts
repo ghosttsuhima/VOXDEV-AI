@@ -105,20 +105,35 @@ const authAPI = {
   },
 
   aiSettingsGet: (): Promise<{
-    hasApiKey: boolean
+    provider: 'ollama'
     model: string
+    ollamaBaseUrl: string
     settingsDir: string
     defaultModel: string
+    ollamaOk: boolean
+    ollamaModels: string[]
+    ollamaError?: string
   }> => ipcRenderer.invoke('ai-settings:get'),
-  aiSettingsSetKey: (payload: { key: string }): Promise<{ ok: boolean }> =>
-    ipcRenderer.invoke('ai-settings:set-key', payload),
-  aiSettingsClearKey: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('ai-settings:clear-key'),
   aiSettingsSetModel: (payload: { model: string }): Promise<{
-    hasApiKey: boolean
+    provider: 'ollama'
     model: string
+    ollamaBaseUrl: string
     settingsDir: string
     defaultModel: string
+    ollamaOk: boolean
+    ollamaModels: string[]
+    ollamaError?: string
   }> => ipcRenderer.invoke('ai-settings:set-model', payload),
+  aiSettingsSetOllamaBaseUrl: (payload: { baseUrl: string }): Promise<{
+    provider: 'ollama'
+    model: string
+    ollamaBaseUrl: string
+    settingsDir: string
+    defaultModel: string
+    ollamaOk: boolean
+    ollamaModels: string[]
+    ollamaError?: string
+  }> => ipcRenderer.invoke('ai-settings:set-ollama-base-url', payload),
 
   aiAsk: (payload: {
     question: string
