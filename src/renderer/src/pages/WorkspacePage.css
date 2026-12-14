@@ -885,6 +885,25 @@
   background-color: rgba(52, 211, 153, 0.12);
 }
 
+.ide-voice-stop-btn {
+  height: 28px;
+  min-width: 52px;
+  padding: 0 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.12);
+  color: #fca5a5;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.ide-voice-stop-btn:hover {
+  background: rgba(248, 113, 113, 0.22);
+  color: #fecaca;
+}
+
 .ide-center-keyform__sep {
   border: none;
   border-top: 1px solid #333;

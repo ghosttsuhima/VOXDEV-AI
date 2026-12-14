@@ -926,6 +926,24 @@
     border-color: rgba(52, 211, 153, 0.55);
   }
 
+  .iwp-voice-stop-btn {
+    height: 24px;
+    min-width: 44px;
+    padding: 0 8px;
+    border-radius: 12px;
+    border: 1px solid rgba(248, 113, 113, 0.5);
+    background: rgba(248, 113, 113, 0.14);
+    color: #fca5a5;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .iwp-voice-stop-btn:hover {
+    background: rgba(248, 113, 113, 0.24);
+    color: #fecaca;
+  }
+
   .iwp-agent-keyform__sep {
     border: none;
     border-top: 1px solid #333;

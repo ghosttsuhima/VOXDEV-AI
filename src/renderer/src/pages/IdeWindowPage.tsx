@@ -22,6 +22,7 @@ import {
   ensureMicrophoneAccess,
   speakAssistantReply,
   startVoiceDictation,
+  stopSpeaking,
   type VoiceListenHandle,
   type VoicePhase
 } from '../lib/voiceAssistant'
@@ -1080,6 +1081,17 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     voiceListenRef.current = null
   }
 
+  /** Halt TTS playback and/or cancel listen/transcribe. */
+  const stopVoiceActivity = (): void => {
+    stopSpeaking()
+    voiceListenRef.current?.cancel()
+    voiceListenRef.current = null
+    voiceModeRef.current = false
+    setIsVoiceActive(false)
+    setVoicePhase('idle')
+    setMessages((current) => [...current, { role: 'note', text: 'Voice stopped.' }])
+  }
+
   const sendAgent = async (overrideText?: string): Promise<void> => {
     const text = (overrideText ?? agentDraft).trim()
     if (!text) return
@@ -1170,6 +1182,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
             { role: 'note', text: `Voice TTS: ${spoken.error || 'failed'}` }
           ])
         }
+        // Stop note comes from stopVoiceActivity.
       }
     } catch (error) {
       setMessages((current) => [
@@ -1266,7 +1279,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   useEffect(() => {
     return () => {
       voiceModeRef.current = false
-      stopVoiceListen()
+      stopSpeaking()
+      voiceListenRef.current?.cancel()
+      voiceListenRef.current = null
     }
   }, [])
 
@@ -2405,6 +2420,23 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                       />
                     </svg>
                   </button>
+                  {voicePhase !== 'idle' && (
+                    <button
+                      type="button"
+                      className="iwp-voice-stop-btn"
+                      title={
+                        voicePhase === 'speaking'
+                          ? 'Stop voice reply'
+                          : voicePhase === 'listening'
+                            ? 'Cancel listening'
+                            : 'Cancel transcription'
+                      }
+                      aria-label="Stop voice"
+                      onClick={() => stopVoiceActivity()}
+                    >
+                      Stop
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="iwp-send-btn"

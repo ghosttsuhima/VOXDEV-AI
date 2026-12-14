@@ -12,6 +12,7 @@ import {
   ensureMicrophoneAccess,
   speakAssistantReply,
   startVoiceDictation,
+  stopSpeaking,
   type VoiceListenHandle,
   type VoicePhase
 } from '../lib/voiceAssistant'
@@ -445,6 +446,17 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     voiceListenRef.current = null
   }
 
+  /** Halt TTS playback and/or cancel listen/transcribe so the user can talk again. */
+  const stopVoiceActivity = (): void => {
+    stopSpeaking()
+    voiceListenRef.current?.cancel()
+    voiceListenRef.current = null
+    voiceModeRef.current = false
+    setIsVoiceActive(false)
+    setVoicePhase('idle')
+    setMessages((current) => [...current, { role: 'note', text: 'Voice stopped.' }])
+  }
+
   const speakReply = async (replyText: string): Promise<void> => {
     if (!settings.voiceChat || !voiceModeRef.current) return
     setVoicePhase('speaking')
@@ -461,6 +473,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         }
       ])
     }
+    // Stop note is emitted by stopVoiceActivity when the user hits Stop.
   }
 
   const handleSubmit = (overrideText?: string): void => {
@@ -620,7 +633,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   useEffect(() => {
     return () => {
       voiceModeRef.current = false
-      stopVoiceListen()
+      stopSpeaking()
+      voiceListenRef.current?.cancel()
+      voiceListenRef.current = null
     }
   }, [])
 
@@ -1580,6 +1595,24 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           />
                         </svg>
                       </button>
+
+                      {voicePhase !== 'idle' && (
+                        <button
+                          type="button"
+                          className="ide-voice-stop-btn"
+                          title={
+                            voicePhase === 'speaking'
+                              ? 'Stop voice reply'
+                              : voicePhase === 'listening'
+                                ? 'Cancel listening'
+                                : 'Cancel transcription'
+                          }
+                          aria-label="Stop voice"
+                          onClick={() => stopVoiceActivity()}
+                        >
+                          Stop
+                        </button>
+                      )}
 
                       {/* White Voice / Submit Action Pill */}
                       <button

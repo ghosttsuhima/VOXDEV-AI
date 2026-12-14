@@ -3,7 +3,44 @@
 export type VoicePhase = 'idle' | 'listening' | 'transcribing' | 'speaking'
 
 export type VoiceListenHandle = {
+  /** End recording and transcribe. */
   stop: () => void
+  /** Abort recording/transcription without sending a transcript. */
+  cancel: () => void
+}
+
+type PlaybackSession = {
+  ctx: AudioContext
+  source: AudioBufferSourceNode
+  resolve: () => void
+}
+
+let activePlayback: PlaybackSession | null = null
+let speakGeneration = 0
+
+/** Immediately halt HeyGen / PCM Web Audio playback. */
+export function stopSpeaking(): void {
+  speakGeneration += 1
+  const session = activePlayback
+  activePlayback = null
+  if (!session) return
+  try {
+    session.source.onended = null
+    session.source.stop(0)
+  } catch {
+    /* already stopped */
+  }
+  try {
+    session.source.disconnect()
+  } catch {
+    /* ignore */
+  }
+  void session.ctx.close().catch(() => undefined)
+  session.resolve()
+}
+
+export function isSpeaking(): boolean {
+  return activePlayback != null
 }
 
 function pickRecorderMimeType(): string {
@@ -104,6 +141,7 @@ export function startVoiceDictation(options: {
   }
 
   let stopped = false
+  let cancelled = false
   let mediaRecorder: MediaRecorder | null = null
   let stream: MediaStream | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -127,6 +165,11 @@ export function startVoiceDictation(options: {
       clearTimeout(timer)
       timer = null
     }
+    if (cancelled) {
+      cleanupStream()
+      options.onEnd?.()
+      return
+    }
     options.onPhase?.('transcribing')
     options.onPartial?.('Transcribing…')
 
@@ -142,6 +185,10 @@ export function startVoiceDictation(options: {
             ? options.lang.slice(0, 2).toLowerCase()
             : 'en'
       const result = await transcribeAudioBlob(blob, lang)
+      if (cancelled) {
+        options.onEnd?.()
+        return
+      }
       if (!result.ok) {
         options.onError?.(result.error)
         options.onEnd?.()
@@ -156,6 +203,10 @@ export function startVoiceDictation(options: {
       options.onFinal(result.text.trim())
       options.onEnd?.()
     } catch (error) {
+      if (cancelled) {
+        options.onEnd?.()
+        return
+      }
       options.onError?.(error instanceof Error ? error.message : String(error))
       options.onEnd?.()
     }
@@ -170,6 +221,11 @@ export function startVoiceDictation(options: {
           channelCount: 1
         }
       })
+      if (cancelled) {
+        cleanupStream()
+        options.onEnd?.()
+        return
+      }
       const mimeType = pickRecorderMimeType()
       mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
       mediaRecorder.ondataavailable = (event) => {
@@ -179,7 +235,7 @@ export function startVoiceDictation(options: {
         if (!stopped) {
           stopped = true
           cleanupStream()
-          options.onError?.('Microphone recording failed.')
+          if (!cancelled) options.onError?.('Microphone recording failed.')
           options.onEnd?.()
         }
       }
@@ -204,12 +260,14 @@ export function startVoiceDictation(options: {
     } catch (error) {
       stopped = true
       cleanupStream()
-      const msg = error instanceof Error ? error.message : String(error)
-      options.onError?.(
-        /Permission|NotAllowed|denied/i.test(msg)
-          ? 'Microphone permission denied.'
-          : msg
-      )
+      if (!cancelled) {
+        const msg = error instanceof Error ? error.message : String(error)
+        options.onError?.(
+          /Permission|NotAllowed|denied/i.test(msg)
+            ? 'Microphone permission denied.'
+            : msg
+        )
+      }
       options.onEnd?.()
     }
   }
@@ -218,7 +276,7 @@ export function startVoiceDictation(options: {
 
   return {
     stop: () => {
-      if (stopped) return
+      if (stopped || cancelled) return
       if (mediaRecorder && mediaRecorder.state === 'recording') {
         try {
           mediaRecorder.stop()
@@ -232,15 +290,38 @@ export function startVoiceDictation(options: {
       stopped = true
       cleanupStream()
       options.onEnd?.()
+    },
+    cancel: () => {
+      if (cancelled) return
+      cancelled = true
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        try {
+          mediaRecorder.stop()
+        } catch {
+          stopped = true
+          cleanupStream()
+          options.onEnd?.()
+        }
+        return
+      }
+      // Already past recording (e.g. transcribing) — ignore STT result via cancelled flag.
+      if (!stopped) {
+        stopped = true
+        cleanupStream()
+        options.onEnd?.()
+      }
     }
   }
 }
 
-/** Decode base64 s16le mono PCM and play via Web Audio. */
+/** Decode base64 s16le mono PCM and play via Web Audio (stoppable via stopSpeaking). */
 export async function playPcmBase64(
   audioBase64: string,
   sampleRate = 44100
-): Promise<void> {
+): Promise<{ stopped: boolean }> {
+  stopSpeaking()
+  const myGen = speakGeneration
+
   const binary = atob(audioBase64)
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
@@ -256,23 +337,37 @@ export async function playPcmBase64(
   const source = audioCtx.createBufferSource()
   source.buffer = buffer
   source.connect(audioCtx.destination)
-  await new Promise<void>((resolve, reject) => {
+
+  const stopped = await new Promise<boolean>((resolve, reject) => {
+    const finish = (wasStopped: boolean): void => {
+      if (activePlayback?.source === source) activePlayback = null
+      void audioCtx.close().finally(() => resolve(wasStopped))
+    }
+    activePlayback = {
+      ctx: audioCtx,
+      source,
+      resolve: () => finish(true)
+    }
     source.onended = () => {
-      void audioCtx.close().finally(resolve)
+      // Natural end vs stopSpeaking (which nulls onended before stop).
+      finish(speakGeneration !== myGen)
     }
     try {
       source.start(0)
     } catch (error) {
+      activePlayback = null
       void audioCtx.close()
       reject(error instanceof Error ? error : new Error(String(error)))
     }
   })
+
+  return { stopped: stopped || speakGeneration !== myGen }
 }
 
 export async function speakAssistantReply(
   text: string,
   voiceId?: string
-): Promise<{ ok: boolean; error?: string; providerLabel?: string }> {
+): Promise<{ ok: boolean; error?: string; providerLabel?: string; stopped?: boolean }> {
   const trimmed = text.trim()
   if (!trimmed) return { ok: false, error: 'Empty reply' }
   if (!window.electronAPI?.aiTts) {
@@ -284,8 +379,8 @@ export async function speakAssistantReply(
   })
   if (!result.ok) return { ok: false, error: result.error }
   try {
-    await playPcmBase64(result.audioBase64, result.sampleRate || 44100)
-    return { ok: true, providerLabel: result.providerLabel }
+    const played = await playPcmBase64(result.audioBase64, result.sampleRate || 44100)
+    return { ok: true, providerLabel: result.providerLabel, stopped: played.stopped }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }
