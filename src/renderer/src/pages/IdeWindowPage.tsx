@@ -49,7 +49,6 @@ interface TermTab {
 
 type SideView = 'explorer' | 'search' | 'scm' | 'run' | 'extensions'
 type PanelTab = 'problems' | 'output' | 'debug' | 'terminal'
-type AgentMode = 'Agent' | 'Plan'
 
 type AgentProposal = {
   id: string
@@ -188,7 +187,6 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [search, setSearch] = useState('')
   const [panelTab, setPanelTab] = useState<PanelTab>('terminal')
   const [editorSplit, setEditorSplit] = useState<'single' | 'right' | 'down'>('single')
-  const [agentMode, setAgentMode] = useState<AgentMode>('Agent')
   type AgentProvider = 'groq' | 'google' | 'openrouter'
   type AgentLabelMap = { groq: string; google: string; openrouter: string }
   type SavedAgentRow = { id: string; name: string; provider: AgentProvider }
@@ -2313,9 +2311,19 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               )}
             </div>
             <div className="iwp-agent-composer">
+              <button type="button" className="iwp-add-btn" title="Add context" aria-label="Add">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path
+                    d="M8 3V13M3 8H13"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
               <textarea
-                rows={3}
-                placeholder="Ask VOXDEV AI…"
+                rows={1}
+                placeholder="Plan, @ for context, / for commands"
                 value={agentDraft}
                 disabled={agentBusy}
                 onChange={(event) => setAgentDraft(event.target.value)}
@@ -2326,22 +2334,24 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   }
                 }}
               />
-              <div className="iwp-agent-composer__footer">
-                <button
-                  type="button"
-                  className="iwp-mini-pill"
-                  onClick={() => setAgentMode((mode) => (mode === 'Agent' ? 'Plan' : 'Agent'))}
-                >
-                  {agentMode}
-                </button>
-                <div style={{ position: 'relative' }}>
+              <div className="iwp-agent-composer__right">
+                <div className="iwp-agent-composer__agent" style={{ position: 'relative' }}>
                   <button
                     type="button"
-                    className="iwp-mini-pill"
+                    className="iwp-model-btn"
                     title="Switch agent (backend picks the model)"
                     onClick={() => setModelMenu((open) => !open)}
                   >
-                    {agentLabel}
+                    <span>{agentLabel}</span>
+                    <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                      <path
+                        d="M3 4.5L6 7.5L9 4.5"
+                        stroke="currentColor"
+                        strokeWidth="1.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
                   </button>
                   {modelMenu && (
                     <div
@@ -2423,71 +2433,77 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                     </div>
                   )}
                 </div>
-                <div className="iwp-agent-composer__right">
+                <button
+                  type="button"
+                  className={`iwp-mic-btn ${
+                    voicePhase === 'listening'
+                      ? 'is-listening'
+                      : voicePhase === 'transcribing'
+                        ? 'is-transcribing'
+                        : voicePhase === 'speaking'
+                          ? 'is-speaking'
+                          : ''
+                  }`}
+                  title={
+                    voicePhase === 'listening'
+                      ? 'Stop & transcribe'
+                      : voicePhase === 'transcribing'
+                        ? 'Transcribing…'
+                        : voicePhase === 'speaking'
+                          ? 'Speaking…'
+                          : `Voice assistant — ${voiceProviderLabel}`
+                  }
+                  aria-label="Voice assistant"
+                  aria-pressed={isVoiceActive}
+                  disabled={agentBusy || voicePhase === 'transcribing' || voicePhase === 'speaking'}
+                  onClick={() => void toggleVoiceMode()}
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <rect x="5.8" y="2" width="4.4" height="7.5" rx="2.2" fill="currentColor" />
+                    <path
+                      d="M3.5 7.5C3.5 10 5.5 11.8 8 11.8C10.5 11.8 12.5 10 12.5 7.5M8 11.8V14"
+                      stroke="currentColor"
+                      strokeWidth="1.3"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </button>
+                {voicePhase !== 'idle' && (
                   <button
                     type="button"
-                    className={`iwp-mic-btn ${
-                      voicePhase === 'listening'
-                        ? 'is-listening'
-                        : voicePhase === 'transcribing'
-                          ? 'is-transcribing'
-                          : voicePhase === 'speaking'
-                            ? 'is-speaking'
-                            : ''
-                    }`}
+                    className="iwp-voice-stop-btn"
                     title={
-                      voicePhase === 'listening'
-                        ? 'Stop & transcribe'
-                        : voicePhase === 'transcribing'
-                          ? 'Transcribing…'
-                          : voicePhase === 'speaking'
-                            ? 'Speaking…'
-                            : `Voice assistant — ${voiceProviderLabel}`
+                      voicePhase === 'speaking'
+                        ? 'Stop voice reply'
+                        : voicePhase === 'listening'
+                          ? 'Cancel listening'
+                          : 'Cancel transcription'
                     }
-                    aria-label="Voice assistant"
-                    aria-pressed={isVoiceActive}
-                    disabled={
-                      agentBusy || voicePhase === 'transcribing' || voicePhase === 'speaking'
-                    }
-                    onClick={() => void toggleVoiceMode()}
+                    aria-label="Stop voice"
+                    onClick={() => stopVoiceActivity()}
                   >
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <rect x="5.8" y="2" width="4.4" height="7.5" rx="2.2" fill="currentColor" />
-                      <path
-                        d="M3.5 7.5C3.5 10 5.5 11.8 8 11.8C10.5 11.8 12.5 10 12.5 7.5M8 11.8V14"
-                        stroke="currentColor"
-                        strokeWidth="1.3"
-                        strokeLinecap="round"
-                      />
-                    </svg>
+                    Stop
                   </button>
-                  {voicePhase !== 'idle' && (
-                    <button
-                      type="button"
-                      className="iwp-voice-stop-btn"
-                      title={
-                        voicePhase === 'speaking'
-                          ? 'Stop voice reply'
-                          : voicePhase === 'listening'
-                            ? 'Cancel listening'
-                            : 'Cancel transcription'
-                      }
-                      aria-label="Stop voice"
-                      onClick={() => stopVoiceActivity()}
-                    >
-                      Stop
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="iwp-send-btn"
-                    aria-label="Send"
-                    disabled={agentBusy}
-                    onClick={() => void sendAgent()}
-                  >
-                    ↑
-                  </button>
-                </div>
+                )}
+                <button
+                  type="button"
+                  className={`iwp-send-btn ${isVoiceActive ? 'is-listening' : ''}`}
+                  aria-label={agentDraft.trim() ? 'Send' : 'Voice'}
+                  title={agentDraft.trim() ? 'Send' : 'Start voice'}
+                  disabled={agentBusy}
+                  onClick={() =>
+                    agentDraft.trim() ? void sendAgent() : void toggleVoiceMode()
+                  }
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path
+                      d="M3 6.5V9.5M5.5 4.5V11.5M8 3V13M10.5 5V11M13 6.8V9.2"
+                      stroke="#111111"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </button>
               </div>
             </div>
           </aside>

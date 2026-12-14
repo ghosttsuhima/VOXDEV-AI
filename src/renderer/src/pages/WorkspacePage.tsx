@@ -1151,7 +1151,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           {activeNav === 'automations' && <AutomationsView />}
           {activeNav === 'new-chat' && (
             <div className={`ide-center-stage ${splitMode === 'none' ? '' : `is-split-${splitMode}`}`}>
-              <div className="ide-composer-wrap">
+              <div
+                className={`ide-composer-wrap${messages.length > 0 || chatBusy ? ' ide-composer-wrap--chatting' : ''}`}
+              >
                 <div className="ide-center-chat" aria-live="polite">
                   {showKeyForm && (
                     <div className="ide-center-keyform" role="region" aria-label="Add API key">
@@ -1455,31 +1457,30 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   </div>
                 </div>
 
-                {/* Prompt Box */}
+                {/* Cursor-style wide pill composer */}
                 <div className="ide-prompt-box">
+                  <button type="button" className="ide-add-btn" title="Add Context" aria-label="Add">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path
+                        d="M8 3V13M3 8H13"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  </button>
+
                   <textarea
                     className="ide-prompt-input"
-                    placeholder="Plan, Build, / for skills, @ for context"
+                    placeholder="Plan, @ for context, / for commands"
                     value={prompt}
                     disabled={chatBusy}
                     onChange={(e) => setPrompt(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    rows={2}
+                    rows={1}
                   />
 
-                  <div className="ide-prompt-actions">
-                    <button type="button" className="ide-add-btn" title="Add Context">
-                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
-                        <path
-                          d="M8 3V13M3 8H13"
-                          stroke="currentColor"
-                          strokeWidth="1.5"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                    </button>
-
-                    <div className="ide-prompt-actions__right" onClick={(e) => e.stopPropagation()}>
+                  <div className="ide-prompt-actions__right" onClick={(e) => e.stopPropagation()}>
                       {/* Agents list: every named saved agent (cap 50); Save never removes siblings */}
                       <div className="ide-dropdown">
                         <button
@@ -1489,20 +1490,13 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           onClick={() => toggleDropdown('model')}
                         >
                           <span>{selectedAgentLabel}</span>
-                          <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-                            <rect
-                              x="4"
-                              y="7"
-                              width="8"
-                              height="6"
-                              rx="1.2"
-                              stroke="currentColor"
-                              strokeWidth="1.2"
-                            />
+                          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
                             <path
-                              d="M6 7V5.2C6 4.1 6.9 3.2 8 3.2C9.1 3.2 10 4.1 10 5.2V7"
+                              d="M3 4.5L6 7.5L9 4.5"
                               stroke="currentColor"
-                              strokeWidth="1.2"
+                              strokeWidth="1.4"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
                             />
                           </svg>
                         </button>
@@ -1671,7 +1665,6 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           />
                         </svg>
                       </button>
-                    </div>
                   </div>
                 </div>
 

@@ -140,19 +140,25 @@ try {
         const wrapRect = wrap.getBoundingClientRect()
         const cs = getComputedStyle(chat)
 
-        const chatShare = chatRect.height / vh
-        const fillsMost = chatShare >= 0.4 && chatRect.height >= 280
+        const wrapEl = document.querySelector('.ide-composer-wrap')
+        if (wrapEl) wrapEl.classList.add('ide-composer-wrap--chatting')
+        // remeasure after chatting layout
+        const chatRect2 = chat.getBoundingClientRect()
+        const promptRect2 = prompt.getBoundingClientRect()
+        const chatShare = chatRect2.height / vh
+        const fillsMost = chatShare >= 0.68 && chatRect2.height >= 320
         const noLegacyCap = cs.maxHeight === 'none' || cs.maxHeight === '' || parseFloat(cs.maxHeight) > 500
-        const composerNearBottom = promptRect.bottom > vh * 0.72
-        const chatAboveComposer = chatRect.bottom <= promptRect.top + 24
+        const composerNearBottom = promptRect2.bottom > vh * 0.72
+        const chatAboveComposer = chatRect2.bottom <= promptRect2.top + 24
         const wrapFillsStage = wrapRect.height >= stage.getBoundingClientRect().height * 0.85
         const agents = !!document.querySelector('.ide-model-btn')
         const mic = !!document.querySelector('.ide-mic-btn')
         const code = !!document.querySelector('.vox-chat-code')
+        const pill = getComputedStyle(prompt).borderRadius.includes('999') || parseFloat(getComputedStyle(prompt).borderTopLeftRadius) >= 20
 
         return {
           vh,
-          chatHeight: Math.round(chatRect.height),
+          chatHeight: Math.round(chatRect2.height),
           chatShare: Number(chatShare.toFixed(3)),
           maxHeight: cs.maxHeight,
           overflowY: cs.overflowY,
@@ -164,7 +170,8 @@ try {
           agents,
           mic,
           code,
-          promptBottom: Math.round(promptRect.bottom)
+          pill,
+          promptBottom: Math.round(promptRect2.bottom)
         }
       })()`,
       awaitPromise: true,
@@ -200,7 +207,8 @@ const liveOk =
   live.chatAboveComposer === true &&
   live.agents === true &&
   live.mic === true &&
-  live.code === true
+  live.code === true &&
+  live.pill === true
 
 const report = {
   staticProof,
