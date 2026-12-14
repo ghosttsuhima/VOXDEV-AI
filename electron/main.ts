@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain, Menu } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, Menu, session } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../resources/icon.png?asset'
@@ -83,6 +83,15 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null)
   // Must run before any window loads so code-server iframes are not CSP-blocked.
   installFrameAllowPolicy()
+  // Allow mic for voice assistant (Web Speech / getUserMedia) in the shell.
+  const sess = session.defaultSession
+  sess.setPermissionRequestHandler((_webContents, permission, callback) => {
+    const allowed = permission === 'media' || String(permission) === 'microphone'
+    callback(allowed)
+  })
+  sess.setPermissionCheckHandler((_webContents, permission) => {
+    return permission === 'media' || String(permission) === 'microphone'
+  })
   // Scrub Copilot/chat welcome inside the workbench iframe and open a real file.
   installWorkbenchGuestHooks()
 

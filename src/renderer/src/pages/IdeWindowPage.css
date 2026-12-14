@@ -872,6 +872,14 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
+  }
+
+  .iwp-agent-composer__right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
   }
   
   .iwp-mini-pill {
@@ -882,6 +890,36 @@
     font-size: 11.5px;
     padding: 3px 8px;
     cursor: pointer;
+  }
+
+  .iwp-mic-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1px solid #323232;
+    background-color: #232323;
+    color: #cccccc;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .iwp-mic-btn:hover {
+    color: #ffffff;
+    border-color: #4a4a4a;
+  }
+
+  .iwp-mic-btn.is-listening {
+    color: #f87171;
+    border-color: rgba(248, 113, 113, 0.55);
+    box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.25);
+  }
+
+  .iwp-agent-keyform__sep {
+    border: none;
+    border-top: 1px solid #333;
+    margin: 10px 0;
   }
   
   .iwp-send-btn {

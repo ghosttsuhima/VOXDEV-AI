@@ -15,6 +15,9 @@ import {
   getActiveAgent,
   getDefaultModel,
   getProviderApiKey,
+  getVoiceSettings,
+  getVoiceTtsApiKey,
+  hasVoiceApiKey,
   readAiConfig,
   findAgentByName,
   resolveProviderFromSavedAgents,
@@ -22,6 +25,12 @@ import {
   setProviderApiKey,
   writeAiConfig
 } from '../ai-settings/store'
+import {
+  HEYGEN_VOICE_PROVIDER_LABEL,
+  HEYGEN_VOICE_TURBO_MODEL,
+  synthesizeHeygenVoiceTurbo,
+  type TtsResult
+} from './tts'
 import {
   assertKeyMatchesProvider,
   coerceProviderForKey,
@@ -156,6 +165,59 @@ export function registerAiIpc(): void {
   })
 
   ipcMain.handle('ai:list-models', async () => listConfiguredProviderModels())
+
+  ipcMain.handle(
+    'ai:tts',
+    async (
+      _event,
+      payload: { text?: string; voice?: string }
+    ): Promise<TtsResult> => {
+      const text = typeof payload?.text === 'string' ? payload.text.trim() : ''
+      if (!text) return { ok: false, error: 'Empty text for TTS' }
+      const voiceCfg = getVoiceSettings()
+      if (voiceCfg.enabled === false) {
+        return { ok: false, error: 'Voice replies are disabled in settings' }
+      }
+      const apiKey = getVoiceTtsApiKey()
+      if (!apiKey) {
+        return {
+          ok: false,
+          error: `${HEYGEN_VOICE_PROVIDER_LABEL} key not set. Add an OpenRouter (sk-or-v1) key under Voice / HeyGen in settings.`
+        }
+      }
+      const voice =
+        typeof payload?.voice === 'string' && payload.voice.trim()
+          ? payload.voice
+          : voiceCfg.voiceId
+      return synthesizeHeygenVoiceTurbo({
+        text,
+        apiKey,
+        voice,
+        model: voiceCfg.model || HEYGEN_VOICE_TURBO_MODEL
+      })
+    }
+  )
+
+  ipcMain.handle('ai:tts-status', (): {
+    ok: true
+    enabled: boolean
+    hasVoiceKey: boolean
+    hasFallbackOpenRouterKey: boolean
+    providerLabel: string
+    model: string
+    voiceId: string
+  } => {
+    const voice = getVoiceSettings()
+    return {
+      ok: true,
+      enabled: voice.enabled !== false,
+      hasVoiceKey: hasVoiceApiKey(),
+      hasFallbackOpenRouterKey: Boolean(getProviderApiKey('openrouter')),
+      providerLabel: HEYGEN_VOICE_PROVIDER_LABEL,
+      model: voice.model || HEYGEN_VOICE_TURBO_MODEL,
+      voiceId: voice.voiceId
+    }
+  })
 
   ipcMain.handle('ai:ask', async (event, payload: AiAskPayload): Promise<AiAskResult> => {
     const win = BrowserWindow.fromWebContents(event.sender)

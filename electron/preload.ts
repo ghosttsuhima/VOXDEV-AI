@@ -14,6 +14,12 @@ type SavedAgent = {
   provider: 'groq' | 'google' | 'openrouter'
 }
 
+type VoiceSettings = {
+  enabled: boolean
+  voiceId: string
+  model: string
+}
+
 type AiSettingsSnapshot = {
   provider: 'groq' | 'google' | 'openrouter'
   model: string
@@ -26,6 +32,11 @@ type AiSettingsSnapshot = {
   hasGroqKey: boolean
   hasGoogleKey: boolean
   hasOpenRouterKey: boolean
+  hasVoiceKey: boolean
+  voiceProviderLabel: string
+  voiceModel: string
+  voice: VoiceSettings
+  heygenVoices: string[]
   agentLabels: { groq: string; google: string; openrouter: string }
   agents: SavedAgent[]
   activeAgentId: string | null
@@ -179,6 +190,18 @@ const authAPI = {
   }> => ipcRenderer.invoke('ai-settings:clear-key', payload),
   aiSettingsSetModel: (payload: { model: string }): Promise<AiSettingsSnapshot> =>
     ipcRenderer.invoke('ai-settings:set-model', payload),
+  aiSettingsSetVoiceKey: (payload: {
+    key: string
+  }): Promise<AiSettingsSnapshot & { ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('ai-settings:set-voice-key', payload),
+  aiSettingsClearVoiceKey: (): Promise<AiSettingsSnapshot & { ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('ai-settings:clear-voice-key'),
+  aiSettingsSetVoice: (payload: {
+    enabled?: boolean
+    voiceId?: string
+    model?: string
+  }): Promise<AiSettingsSnapshot & { ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('ai-settings:set-voice', payload),
 
   aiAsk: (payload: {
     question: string
@@ -214,7 +237,32 @@ const authAPI = {
     hasOpenRouterKey: boolean
     errors: Partial<Record<'groq' | 'google' | 'openrouter', string>>
   }> => ipcRenderer.invoke('ai:list-models'),
-  aiClearHistory: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('ai:clear-history')
+  aiClearHistory: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('ai:clear-history'),
+  aiTts: (payload: {
+    text: string
+    voice?: string
+  }): Promise<
+    | {
+        ok: true
+        audioBase64: string
+        mimeType: string
+        sampleRate: number
+        model: string
+        voice: string
+        providerLabel: string
+        bytes: number
+      }
+    | { ok: false; error: string; status?: number }
+  > => ipcRenderer.invoke('ai:tts', payload),
+  aiTtsStatus: (): Promise<{
+    ok: true
+    enabled: boolean
+    hasVoiceKey: boolean
+    hasFallbackOpenRouterKey: boolean
+    providerLabel: string
+    model: string
+    voiceId: string
+  }> => ipcRenderer.invoke('ai:tts-status')
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

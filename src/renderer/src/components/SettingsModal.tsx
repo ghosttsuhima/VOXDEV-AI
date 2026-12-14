@@ -62,7 +62,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   voiceChat: true,
   voiceFeedbackSounds: true,
   agentVoiceSpeed: '1x',
-  agentVoiceName: 'Ara',
+  agentVoiceName: 'nadine',
   voiceLanguage: 'Auto',
   dictationKeywords: ['submit'],
   enabledModels: {
@@ -95,7 +95,19 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 const MICROPHONES = ['System Default', 'Microphone Array', 'Headset']
 const VOICE_SPEEDS: AppSettings['agentVoiceSpeed'][] = ['0.75x', '1x', '1.25x', '1.5x', '2x']
-const AGENT_VOICES = ['Ara', 'Altair', 'Juniper', 'Vale']
+/** HeyGen Voice Turbo ids (via OpenRouter speech API). */
+const AGENT_VOICES = [
+  'nadine',
+  'tabitha',
+  'bram',
+  'gareth',
+  'noelle',
+  'meredith',
+  'sabrina',
+  'lucian',
+  'weston',
+  'vincent'
+]
 const VOICE_LANGUAGES = ['Auto', 'English', 'Hindi', 'Spanish', 'French', 'German']
 
 interface SettingsModalProps {
@@ -165,6 +177,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     window.setTimeout(() => setIsIndexing(false), 1400)
   }
 
+  const [voiceKeyDraft, setVoiceKeyDraft] = useState('')
+  const [hasVoiceKey, setHasVoiceKey] = useState(false)
+  const [voiceProviderLabel, setVoiceProviderLabel] = useState(
+    'HeyGen Voice Turbo (via OpenRouter)'
+  )
+  const [voiceFlash, setVoiceFlash] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const snap = await window.electronAPI?.aiSettingsGet?.()
+      if (cancelled || !snap) return
+      setHasVoiceKey(!!snap.hasVoiceKey)
+      if (snap.voiceProviderLabel) setVoiceProviderLabel(snap.voiceProviderLabel)
+      if (snap.voice?.voiceId && snap.voice.voiceId !== settings.agentVoiceName) {
+        onUpdateSettings({ ...settings, agentVoiceName: snap.voice.voiceId })
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on open
+  }, [])
+
   const handlePreviewVoice = (): void => {
     if (isPreviewingVoice) {
       window.speechSynthesis?.cancel()
@@ -172,12 +208,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       return
     }
     setIsPreviewingVoice(true)
-    const utterance = new SpeechSynthesisUtterance(`This is ${settings.agentVoiceName}.`)
-    utterance.rate = Number(settings.agentVoiceSpeed.replace('x', '')) || 1
-    utterance.onend = () => setIsPreviewingVoice(false)
-    window.speechSynthesis?.cancel()
-    window.speechSynthesis?.speak(utterance)
-    window.setTimeout(() => setIsPreviewingVoice(false), 2200)
+    void (async () => {
+      const sample = `This is ${settings.agentVoiceName} on HeyGen Voice Turbo.`
+      if (window.electronAPI?.aiTts) {
+        const result = await window.electronAPI.aiTts({
+          text: sample,
+          voice: settings.agentVoiceName
+        })
+        if (result.ok) {
+          const { playPcmBase64 } = await import('../lib/voiceAssistant')
+          try {
+            await playPcmBase64(result.audioBase64, result.sampleRate || 44100)
+          } finally {
+            setIsPreviewingVoice(false)
+          }
+          return
+        }
+        setVoiceFlash(result.error || 'TTS preview failed')
+      }
+      const utterance = new SpeechSynthesisUtterance(sample)
+      utterance.rate = Number(settings.agentVoiceSpeed.replace('x', '')) || 1
+      utterance.onend = () => setIsPreviewingVoice(false)
+      window.speechSynthesis?.cancel()
+      window.speechSynthesis?.speak(utterance)
+      window.setTimeout(() => setIsPreviewingVoice(false), 2200)
+    })()
   }
 
   const handleRemoveKeyword = (word: string): void => {
@@ -482,6 +537,65 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="sm-section-title">Voice &amp; Dictation</div>
 
+                <div className="sm-card">
+                  <div className="sm-row sm-row--stack">
+                    <div className="sm-row__text">
+                      <strong>{voiceProviderLabel}</strong>
+                      <span className="sm-subtext">
+                        OpenRouter <code>sk-or-v1…</code> key for spoken AI replies. Encrypted as{' '}
+                        <code>voice.key</code>
+                        {hasVoiceKey ? ' ✓' : ' (not set — may fall back to chat OpenRouter key)'}.
+                      </span>
+                    </div>
+                    <input
+                      type="password"
+                      className="sm-input"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="sk-or-v1…"
+                      value={voiceKeyDraft}
+                      onChange={(event) => setVoiceKeyDraft(event.target.value)}
+                    />
+                    <div className="sm-voice-controls">
+                      <button
+                        type="button"
+                        className="sm-play-btn"
+                        onClick={() => {
+                          void (async () => {
+                            const key = voiceKeyDraft.trim()
+                            if (!key || !window.electronAPI?.aiSettingsSetVoiceKey) return
+                            const result = await window.electronAPI.aiSettingsSetVoiceKey({ key })
+                            setVoiceKeyDraft('')
+                            setHasVoiceKey(!!result.hasVoiceKey)
+                            setVoiceFlash(
+                              result.ok
+                                ? 'Voice key saved (encrypted).'
+                                : result.error || 'Save failed'
+                            )
+                          })()
+                        }}
+                      >
+                        Save voice key
+                      </button>
+                      {hasVoiceKey && (
+                        <button
+                          type="button"
+                          className="sm-play-btn"
+                          onClick={() => {
+                            void window.electronAPI?.aiSettingsClearVoiceKey?.().then((snap) => {
+                              setHasVoiceKey(!!snap.hasVoiceKey)
+                              setVoiceFlash('Voice key cleared.')
+                            })
+                          }}
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    {voiceFlash && <span className="sm-subtext">{voiceFlash}</span>}
+                  </div>
+                </div>
+
                 {matches('Microphone audio input') && (
                   <div className="sm-card">
                     <div className="sm-row sm-row--stack">
@@ -563,8 +677,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </select>
                         <select
                           className="sm-select"
-                          value={settings.agentVoiceName}
-                          onChange={(event) => update('agentVoiceName', event.target.value)}
+                          value={
+                            (AGENT_VOICES as readonly string[]).includes(settings.agentVoiceName)
+                              ? settings.agentVoiceName
+                              : 'nadine'
+                          }
+                          onChange={(event) => {
+                            const next = event.target.value
+                            update('agentVoiceName', next)
+                            void window.electronAPI?.aiSettingsSetVoice?.({ voiceId: next })
+                          }}
                         >
                           {AGENT_VOICES.map((voice) => (
                             <option key={voice} value={voice}>

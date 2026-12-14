@@ -18,6 +18,12 @@ import {
 } from '../../../shared/runCommand'
 import type { DirEntry } from '../types/electron'
 import voxdevLogo from '../assets/voxdev-mark.png'
+import {
+  ensureMicrophoneAccess,
+  speakAssistantReply,
+  startVoiceDictation,
+  type VoiceListenHandle
+} from '../lib/voiceAssistant'
 
 interface IdeWindowPageProps {
   folderName: string
@@ -227,12 +233,21 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [hasGroqKey, setHasGroqKey] = useState(false)
   const [hasGoogleKey, setHasGoogleKey] = useState(false)
   const [hasOpenRouterKey, setHasOpenRouterKey] = useState(false)
+  const [hasVoiceKey, setHasVoiceKey] = useState(false)
+  const [voiceKeyDraft, setVoiceKeyDraft] = useState('')
+  const [voiceId, setVoiceId] = useState('nadine')
+  const [voiceProviderLabel, setVoiceProviderLabel] = useState(
+    'HeyGen Voice Turbo (via OpenRouter)'
+  )
+  const [isVoiceActive, setIsVoiceActive] = useState(false)
   const [showKeyForm, setShowKeyForm] = useState(false)
   const [keyFormProvider, setKeyFormProvider] = useState<AgentProvider>('groq')
   const [keyDraft, setKeyDraft] = useState('')
   const [labelDraft, setLabelDraft] = useState(DEFAULT_AGENT_LABELS.groq)
   const agentBusyRef = useRef(false)
   const keyInputRef = useRef<HTMLInputElement | null>(null)
+  const voiceListenRef = useRef<VoiceListenHandle | null>(null)
+  const voiceModeRef = useRef(false)
   const hasKeyFor = (p: AgentProvider): boolean =>
     p === 'groq' ? hasGroqKey : p === 'google' ? hasGoogleKey : hasOpenRouterKey
   const hasActiveKey = hasKeyFor(provider)
@@ -291,6 +306,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         setHasGroqKey(snap.hasGroqKey)
         setHasGoogleKey(snap.hasGoogleKey)
         setHasOpenRouterKey(!!snap.hasOpenRouterKey)
+        setHasVoiceKey(!!snap.hasVoiceKey)
+        if (snap.voiceProviderLabel) setVoiceProviderLabel(snap.voiceProviderLabel)
+        if (snap.voice?.voiceId) setVoiceId(snap.voice.voiceId)
         const activeHasKey =
           uiProvider === 'groq'
             ? snap.hasGroqKey
@@ -1055,8 +1073,13 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     rejectProposal(proposal.id, 'Apply ho gaya (unsaved buffer). Save with Ctrl+S.')
   }
 
-  const sendAgent = async (): Promise<void> => {
-    const text = agentDraft.trim()
+  const stopVoiceListen = (): void => {
+    voiceListenRef.current?.stop()
+    voiceListenRef.current = null
+  }
+
+  const sendAgent = async (overrideText?: string): Promise<void> => {
+    const text = (overrideText ?? agentDraft).trim()
     if (!text) return
     if (agentBusyRef.current) {
       setMessages((current) => [
@@ -1134,6 +1157,16 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         next.push({ role: 'assistant', text: '(empty reply)' })
       }
       setMessages((current) => [...current, ...next])
+
+      if (voiceModeRef.current && result.text) {
+        const spoken = await speakAssistantReply(result.text, voiceId)
+        if (!spoken.ok) {
+          setMessages((current) => [
+            ...current,
+            { role: 'note', text: `Voice TTS: ${spoken.error || 'failed'}` }
+          ])
+        }
+      }
     } catch (error) {
       setMessages((current) => [
         ...current,
@@ -1142,6 +1175,85 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     } finally {
       agentBusyRef.current = false
       setAgentBusy(false)
+    }
+  }
+
+  const toggleVoiceMode = async (): Promise<void> => {
+    if (isVoiceActive) {
+      voiceModeRef.current = false
+      stopVoiceListen()
+      setIsVoiceActive(false)
+      return
+    }
+
+    const mic = await ensureMicrophoneAccess()
+    if (!mic.ok) {
+      setMessages((current) => [
+        ...current,
+        { role: 'note', text: mic.error || 'Microphone unavailable' }
+      ])
+      return
+    }
+
+    voiceModeRef.current = true
+    setIsVoiceActive(true)
+    setMessages((current) => [
+      ...current,
+      {
+        role: 'note',
+        text: `Listening… (${voiceProviderLabel} will speak the reply)`
+      }
+    ])
+
+    const handle = startVoiceDictation({
+      lang: 'en-IN',
+      onPartial: (partial) => setAgentDraft(partial),
+      onFinal: (finalText) => {
+        stopVoiceListen()
+        setIsVoiceActive(false)
+        setAgentDraft(finalText)
+        void sendAgent(finalText)
+      },
+      onError: (message) => {
+        stopVoiceListen()
+        voiceModeRef.current = false
+        setIsVoiceActive(false)
+        setMessages((current) => [...current, { role: 'note', text: message }])
+      },
+      onEnd: () => {
+        voiceListenRef.current = null
+        if (voiceModeRef.current) setIsVoiceActive(false)
+      }
+    })
+
+    if ('error' in handle) {
+      voiceModeRef.current = false
+      setIsVoiceActive(false)
+      setMessages((current) => [...current, { role: 'note', text: handle.error }])
+      return
+    }
+    voiceListenRef.current = handle
+  }
+
+  useEffect(() => {
+    return () => {
+      voiceModeRef.current = false
+      stopVoiceListen()
+    }
+  }, [])
+
+  const saveVoiceKey = async (): Promise<void> => {
+    const key = voiceKeyDraft.trim()
+    if (!key || !window.electronAPI?.aiSettingsSetVoiceKey) return
+    const result = await window.electronAPI.aiSettingsSetVoiceKey({ key })
+    setVoiceKeyDraft('')
+    if (result.ok) {
+      setHasVoiceKey(!!result.hasVoiceKey)
+      if (result.voiceProviderLabel) setVoiceProviderLabel(result.voiceProviderLabel)
+      if (result.voice?.voiceId) setVoiceId(result.voice.voiceId)
+      showToast('HeyGen Voice Turbo key saved (encrypted).')
+    } else {
+      showToast(result.error || 'Voice key save failed')
     }
   }
 
@@ -2061,6 +2173,47 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   Encrypted in userData/ai-settings + gitignored .voxdev/secrets. Saving one never
                   removes the other. Form stays hidden once keys are saved.
                 </p>
+                <hr className="iwp-agent-keyform__sep" />
+                <strong>Voice TTS — {voiceProviderLabel}</strong>
+                <p className="iwp-agent-keyform__hint">
+                  OpenRouter <code>sk-or-v1…</code> for HeyGen Voice Turbo. Separate encrypted{' '}
+                  <code>voice.key</code>
+                  {hasVoiceKey ? ' ✓' : ' (optional — falls back to chat OpenRouter key)'}.
+                </p>
+                <label htmlFor="iwp-voice-key">Voice / HeyGen key</label>
+                <input
+                  id="iwp-voice-key"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="sk-or-v1…"
+                  value={voiceKeyDraft}
+                  onChange={(event) => setVoiceKeyDraft(event.target.value)}
+                  onPaste={(event) => {
+                    const pasted = event.clipboardData.getData('text')
+                    if (pasted) {
+                      event.preventDefault()
+                      setVoiceKeyDraft(pasted.trim())
+                    }
+                  }}
+                />
+                <div className="iwp-agent-keyform__actions">
+                  <button type="button" onClick={() => void saveVoiceKey()}>
+                    Save voice key
+                  </button>
+                  {hasVoiceKey && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void window.electronAPI?.aiSettingsClearVoiceKey?.().then((snap) => {
+                          setHasVoiceKey(!!snap.hasVoiceKey)
+                        })
+                      }}
+                    >
+                      Clear voice key
+                    </button>
+                  )}
+                </div>
               </div>
             )}
             <div className="iwp-agent-messages">
@@ -2186,15 +2339,40 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                     </div>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className="iwp-send-btn"
-                  aria-label="Send"
-                  disabled={agentBusy}
-                  onClick={() => void sendAgent()}
-                >
-                  ↑
-                </button>
+                <div className="iwp-agent-composer__right">
+                  <button
+                    type="button"
+                    className={`iwp-mic-btn ${isVoiceActive ? 'is-listening' : ''}`}
+                    title={
+                      isVoiceActive
+                        ? 'Stop listening'
+                        : `Voice assistant — ${voiceProviderLabel}`
+                    }
+                    aria-label="Voice assistant"
+                    aria-pressed={isVoiceActive}
+                    disabled={agentBusy}
+                    onClick={() => void toggleVoiceMode()}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <rect x="5.8" y="2" width="4.4" height="7.5" rx="2.2" fill="currentColor" />
+                      <path
+                        d="M3.5 7.5C3.5 10 5.5 11.8 8 11.8C10.5 11.8 12.5 10 12.5 7.5M8 11.8V14"
+                        stroke="currentColor"
+                        strokeWidth="1.3"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className="iwp-send-btn"
+                    aria-label="Send"
+                    disabled={agentBusy}
+                    onClick={() => void sendAgent()}
+                  >
+                    ↑
+                  </button>
+                </div>
               </div>
             </div>
           </aside>

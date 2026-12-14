@@ -25,6 +25,15 @@ export type { SavedAgent }
 export { defaultAgentLabel, sanitizeAgentLabel, MAX_SAVED_AGENTS }
 export type AgentLabels = Partial<Record<AiProvider, string>>
 
+export type VoiceSettings = {
+  /** Speak AI replies with HeyGen Voice Turbo (OpenRouter speech API). */
+  enabled: boolean
+  /** HeyGen voice id (e.g. nadine). */
+  voiceId: string
+  /** OpenRouter model slug for TTS. */
+  model: string
+}
+
 export type AiSettingsConfig = {
   model: string
   provider: AiProvider
@@ -33,6 +42,7 @@ export type AiSettingsConfig = {
   /** Named agent entries (many per provider). Cap 50. Never auto-removed on save. */
   agents: SavedAgent[]
   activeAgentId: string | null
+  voice: VoiceSettings
 }
 
 const ALL_PROVIDERS: AiProvider[] = ['groq', 'google', 'openrouter']
@@ -174,8 +184,15 @@ function keyFileName(provider: AiProvider): string {
   return 'google.key'
 }
 
+/** Dedicated TTS slot — never overwrites chat `openrouter.key`. */
+const VOICE_KEY_FILE = 'voice.key'
+
 function keyPathFor(provider: AiProvider): string {
   return join(settingsDir(), keyFileName(provider))
+}
+
+function voiceKeyPath(): string {
+  return join(settingsDir(), VOICE_KEY_FILE)
 }
 
 function configPath(): string {
@@ -262,6 +279,14 @@ export function registerProjectSecretsRoot(projectRoot: string): string | null {
         /* ignore */
       }
     }
+    const voiceExisting = readEncryptedKey(voiceKeyPath())
+    if (voiceExisting) {
+      try {
+        writeEncryptedBytes(join(secretsDir, VOICE_KEY_FILE), voiceExisting)
+      } catch {
+        /* ignore */
+      }
+    }
   }
   return secretsDir
 }
@@ -330,6 +355,85 @@ function clearMirroredKey(provider: AiProvider): void {
       }
     }
   }
+}
+
+function projectVoiceKeyPath(projectRoot?: string | null): string | null {
+  const dir = getProjectSecretsDir(projectRoot)
+  if (!dir) return null
+  return join(dir, VOICE_KEY_FILE)
+}
+
+function mirrorVoiceKeyToProjects(key: string): void {
+  if (!safeStorage.isEncryptionAvailable()) return
+  for (const root of readProjectRoots()) {
+    try {
+      registerProjectSecretsRoot(root)
+      const path = projectVoiceKeyPath(root)
+      if (!path) continue
+      writeEncryptedBytes(path, key)
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function clearMirroredVoiceKey(): void {
+  for (const root of readProjectRoots()) {
+    const path = projectVoiceKeyPath(root)
+    if (path && existsSync(path)) {
+      try {
+        unlinkSync(path)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
+/** Encrypted HeyGen Voice Turbo (OpenRouter) TTS key — separate from chat OpenRouter. */
+export function setVoiceApiKey(raw: string): void {
+  const key = raw.trim()
+  if (!key) {
+    clearVoiceApiKey()
+    return
+  }
+  ensureDir()
+  writeEncryptedBytes(voiceKeyPath(), key)
+  mirrorVoiceKeyToProjects(key)
+}
+
+export function getVoiceApiKey(): string | null {
+  const primary = readEncryptedKey(voiceKeyPath())
+  if (primary) return primary
+  for (const root of readProjectRoots()) {
+    const path = projectVoiceKeyPath(root)
+    if (!path) continue
+    const mirrored = readEncryptedKey(path)
+    if (mirrored) {
+      ensureDir()
+      writeEncryptedBytes(voiceKeyPath(), mirrored)
+      return mirrored
+    }
+  }
+  return null
+}
+
+export function hasVoiceApiKey(): boolean {
+  return Boolean(getVoiceApiKey())
+}
+
+export function clearVoiceApiKey(): void {
+  const path = voiceKeyPath()
+  if (existsSync(path)) unlinkSync(path)
+  clearMirroredVoiceKey()
+}
+
+/**
+ * Prefer dedicated voice.key; fall back to chat openrouter.key so one OpenRouter
+ * key can drive both chat and HeyGen TTS when the user has not set a voice slot.
+ */
+export function getVoiceTtsApiKey(): string | null {
+  return getVoiceApiKey() || getProviderApiKey('openrouter')
 }
 
 /** Writes only this provider's key file. Never deletes or overwrites the other provider. */
@@ -405,13 +509,38 @@ function normalizeProvider(value: unknown): AiProvider {
   return 'groq'
 }
 
+const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
+  enabled: true,
+  voiceId: 'nadine',
+  model: 'heygen/heygen-voice-1-turbo'
+}
+
+function normalizeVoiceSettings(raw: unknown): VoiceSettings {
+  const source =
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  const voiceId =
+    typeof source.voiceId === 'string' && source.voiceId.trim()
+      ? source.voiceId.trim().toLowerCase()
+      : DEFAULT_VOICE_SETTINGS.voiceId
+  const model =
+    typeof source.model === 'string' && source.model.trim()
+      ? source.model.trim()
+      : DEFAULT_VOICE_SETTINGS.model
+  return {
+    enabled: source.enabled === false ? false : true,
+    voiceId,
+    model
+  }
+}
+
 function emptyConfig(): AiSettingsConfig {
   return {
     model: DEFAULT_GROQ_MODEL,
     provider: DEFAULT_PROVIDER,
     agentLabels: {},
     agents: [],
-    activeAgentId: null
+    activeAgentId: null,
+    voice: { ...DEFAULT_VOICE_SETTINGS }
   }
 }
 
@@ -424,6 +553,7 @@ export function readAiConfig(): AiSettingsConfig {
       agentLabels?: unknown
       agents?: unknown
       activeAgentId?: unknown
+      voice?: unknown
     }
     const provider = normalizeProvider(parsed.provider)
     const legacyLabels = normalizeAgentLabels(parsed.agentLabels)
@@ -432,6 +562,7 @@ export function readAiConfig(): AiSettingsConfig {
       agents = migrateAgentsFromLabels(legacyLabels)
     }
     const agentLabels = deriveAgentLabels(agents)
+    const voice = normalizeVoiceSettings(parsed.voice)
     const activeAgentId =
       typeof parsed.activeAgentId === 'string' && agents.some((a) => a.id === parsed.activeAgentId)
         ? parsed.activeAgentId
@@ -466,12 +597,12 @@ export function readAiConfig(): AiSettingsConfig {
       if (agents.length) {
         writeFileSync(
           path,
-          JSON.stringify({ provider, model, agentLabels, agents, activeAgentId }, null, 2),
+          JSON.stringify({ provider, model, agentLabels, agents, activeAgentId, voice }, null, 2),
           'utf8'
         )
       }
     }
-    return { provider, model, agentLabels, agents, activeAgentId }
+    return { provider, model, agentLabels, agents, activeAgentId, voice }
   } catch {
     return emptyConfig()
   }
@@ -509,17 +640,35 @@ export function writeAiConfig(patch: Partial<AiSettingsConfig>): AiSettingsConfi
   if (patch.provider && patch.provider !== current.provider && !patch.model) {
     model = 'Auto'
   }
+  const voice =
+    patch.voice !== undefined
+      ? normalizeVoiceSettings(patch.voice)
+      : current.voice || { ...DEFAULT_VOICE_SETTINGS }
   const next: AiSettingsConfig = {
     provider,
     model,
     agentLabels: deriveAgentLabels(agents),
     agents,
-    activeAgentId
+    activeAgentId,
+    voice
   }
   ensureDir()
   writeFileSync(configPath(), JSON.stringify(next, null, 2), 'utf8')
   return next
 }
+
+export function getVoiceSettings(): VoiceSettings {
+  return readAiConfig().voice || { ...DEFAULT_VOICE_SETTINGS }
+}
+
+export function writeVoiceSettings(patch: Partial<VoiceSettings>): VoiceSettings {
+  const current = getVoiceSettings()
+  const next = normalizeVoiceSettings({ ...current, ...patch })
+  writeAiConfig({ voice: next })
+  return next
+}
+
+export { DEFAULT_VOICE_SETTINGS }
 
 /**
  * @deprecated Prefer upsertSavedAgent — kept so older callers upsert a named entry

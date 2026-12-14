@@ -869,6 +869,18 @@
   background-color: #262626;
 }
 
+.ide-mic-btn.is-listening {
+  color: #f87171;
+  background-color: rgba(248, 113, 113, 0.12);
+  box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.35);
+}
+
+.ide-center-keyform__sep {
+  border: none;
+  border-top: 1px solid #333;
+  margin: 12px 0;
+}
+
 .ide-voice-pill {
   width: 28px;
   height: 28px;

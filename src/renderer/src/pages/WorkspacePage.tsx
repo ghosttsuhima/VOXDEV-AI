@@ -8,6 +8,12 @@ import { CustomizeView } from '../components/CustomizeView'
 import { AutomationsView } from '../components/AutomationsView'
 import { RightFilesPanel } from '../components/RightFilesPanel'
 import { SettingsModal, type AppSettings } from '../components/SettingsModal'
+import {
+  ensureMicrophoneAccess,
+  speakAssistantReply,
+  startVoiceDictation,
+  type VoiceListenHandle
+} from '../lib/voiceAssistant'
 
 type NavTab = 'new-chat' | 'automations' | 'customize'
 type AgentProvider = 'groq' | 'google' | 'openrouter'
@@ -68,6 +74,12 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [provider, setProvider] = useState<AgentProvider>('groq')
   const [selectedModel, setSelectedModel] = useState('Groq')
   const [isVoiceActive, setIsVoiceActive] = useState(false)
+  const [hasVoiceKey, setHasVoiceKey] = useState(false)
+  const [voiceKeyDraft, setVoiceKeyDraft] = useState('')
+  const [voiceId, setVoiceId] = useState('nadine')
+  const [voiceProviderLabel, setVoiceProviderLabel] = useState(
+    'HeyGen Voice Turbo (via OpenRouter)'
+  )
   const [statusBarVisible, setStatusBarVisible] = useState(true)
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false)
   const [splitMode, setSplitMode] = useState<'none' | 'down' | 'right'>('none')
@@ -88,6 +100,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const keySaveFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const chatBusyRef = useRef(false)
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
+  const voiceListenRef = useRef<VoiceListenHandle | null>(null)
+  const voiceModeRef = useRef(false)
 
   useEffect(() => {
     return () => {
@@ -168,6 +182,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     hasGroqKey: boolean
     hasGoogleKey: boolean
     hasOpenRouterKey?: boolean
+    hasVoiceKey?: boolean
+    voiceProviderLabel?: string
+    voice?: { voiceId?: string }
     agentLabels?: Partial<AgentLabelMap>
     agents?: SavedAgentRow[]
     activeAgentId?: string | null
@@ -175,6 +192,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     setHasGroqKey(snap.hasGroqKey)
     setHasGoogleKey(snap.hasGoogleKey)
     setHasOpenRouterKey(!!snap.hasOpenRouterKey)
+    if (typeof snap.hasVoiceKey === 'boolean') setHasVoiceKey(snap.hasVoiceKey)
+    if (snap.voiceProviderLabel) setVoiceProviderLabel(snap.voiceProviderLabel)
+    if (snap.voice?.voiceId) setVoiceId(snap.voice.voiceId)
     if (snap.agentLabels) applyAgentLabels(snap.agentLabels)
     if (snap.agents) applySavedAgents(snap.agents, snap.activeAgentId ?? null)
   }
@@ -418,8 +438,29 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     }
   }
 
-  const handleSubmit = (): void => {
-    const text = prompt.trim()
+  const stopVoiceListen = (): void => {
+    voiceListenRef.current?.stop()
+    voiceListenRef.current = null
+  }
+
+  const speakReply = async (replyText: string): Promise<void> => {
+    if (!settings.voiceChat || !voiceModeRef.current) return
+    const spoken = await speakAssistantReply(replyText, voiceId || settings.agentVoiceName)
+    if (!spoken.ok) {
+      setMessages((current) => [
+        ...current,
+        {
+          role: 'note',
+          text: spoken.error
+            ? `Voice TTS: ${spoken.error}`
+            : 'Voice TTS failed.'
+        }
+      ])
+    }
+  }
+
+  const handleSubmit = (overrideText?: string): void => {
+    const text = (overrideText ?? prompt).trim()
     if (!text) return
     onSendMessage?.({
       prompt: text,
@@ -472,10 +513,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           setMessages((current) => [...current, { role: 'note', text: result.error }])
           return
         }
-        setMessages((current) => [
-          ...current,
-          { role: 'assistant', text: result.text || '(empty reply)' }
-        ])
+        const reply = result.text || '(empty reply)'
+        setMessages((current) => [...current, { role: 'assistant', text: reply }])
+        await speakReply(reply)
       } catch (error) {
         setMessages((current) => [
           ...current,
@@ -486,6 +526,88 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         setChatBusy(false)
       }
     })()
+  }
+
+  const toggleVoiceMode = async (): Promise<void> => {
+    if (isVoiceActive) {
+      voiceModeRef.current = false
+      stopVoiceListen()
+      setIsVoiceActive(false)
+      return
+    }
+
+    const mic = await ensureMicrophoneAccess()
+    if (!mic.ok) {
+      setMessages((current) => [
+        ...current,
+        { role: 'note', text: mic.error || 'Microphone unavailable' }
+      ])
+      return
+    }
+
+    voiceModeRef.current = true
+    setIsVoiceActive(true)
+    setMessages((current) => [
+      ...current,
+      {
+        role: 'note',
+        text: `Listening… speak your question (${voiceProviderLabel} will read the reply).`
+      }
+    ])
+
+    const handle = startVoiceDictation({
+      lang: settings.voiceLanguage === 'Hindi' ? 'hi-IN' : 'en-IN',
+      onPartial: (partial) => setPrompt(partial),
+      onFinal: (finalText) => {
+        stopVoiceListen()
+        setIsVoiceActive(false)
+        setPrompt(finalText)
+        handleSubmit(finalText)
+      },
+      onError: (message) => {
+        stopVoiceListen()
+        voiceModeRef.current = false
+        setIsVoiceActive(false)
+        setMessages((current) => [...current, { role: 'note', text: message }])
+      },
+      onEnd: () => {
+        voiceListenRef.current = null
+        if (voiceModeRef.current) setIsVoiceActive(false)
+      }
+    })
+
+    if ('error' in handle) {
+      voiceModeRef.current = false
+      setIsVoiceActive(false)
+      setMessages((current) => [...current, { role: 'note', text: handle.error }])
+      return
+    }
+    voiceListenRef.current = handle
+  }
+
+  useEffect(() => {
+    return () => {
+      voiceModeRef.current = false
+      stopVoiceListen()
+    }
+  }, [])
+
+  const saveVoiceKey = async (): Promise<void> => {
+    const key = voiceKeyDraft.trim()
+    if (!key || !window.electronAPI?.aiSettingsSetVoiceKey) return
+    const result = await window.electronAPI.aiSettingsSetVoiceKey({ key })
+    setVoiceKeyDraft('')
+    if (result.ok) {
+      setHasVoiceKey(!!result.hasVoiceKey)
+      if (result.voiceProviderLabel) setVoiceProviderLabel(result.voiceProviderLabel)
+      if (result.voice?.voiceId) setVoiceId(result.voice.voiceId)
+      flashKeySaved('HeyGen Voice Turbo key saved (encrypted).')
+    } else {
+      setMessages((current) => [
+        ...current,
+        { role: 'note', text: result.error || 'Voice key save failed' }
+      ])
+    }
   }
 
   useEffect(() => {
@@ -1079,6 +1201,49 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           </button>
                         )}
                       </div>
+                      <hr className="ide-center-keyform__sep" />
+                      <strong>Voice TTS — {voiceProviderLabel}</strong>
+                      <p>
+                        OpenRouter <code>sk-or-v1…</code> key for HeyGen Voice Turbo spoken replies.
+                        Stored as encrypted <code>voice.key</code> (does not replace chat OpenRouter).
+                        {hasVoiceKey ? ' Key on file ✓' : ' No voice key yet — chat OpenRouter can fall back.'}
+                      </p>
+                      <label className="ide-center-keyform__label" htmlFor="ide-home-voice-key">
+                        Voice / HeyGen key
+                      </label>
+                      <input
+                        id="ide-home-voice-key"
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder="sk-or-v1…"
+                        value={voiceKeyDraft}
+                        onChange={(event) => setVoiceKeyDraft(event.target.value)}
+                        onPaste={(event) => {
+                          const pasted = event.clipboardData.getData('text')
+                          if (pasted) {
+                            event.preventDefault()
+                            setVoiceKeyDraft(pasted.trim())
+                          }
+                        }}
+                      />
+                      <div className="ide-center-keyform__actions">
+                        <button type="button" onClick={() => void saveVoiceKey()}>
+                          Save voice key
+                        </button>
+                        {hasVoiceKey && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void window.electronAPI?.aiSettingsClearVoiceKey?.().then((snap) => {
+                                if (snap) applyKeyFlags(snap)
+                              })
+                            }}
+                          >
+                            Clear voice key
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                   {!showKeyForm && keySaveFlash && (
@@ -1344,9 +1509,14 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       {/* Mic Icon */}
                       <button
                         type="button"
-                        className="ide-mic-btn"
-                        title="Voice Dictation"
-                        onClick={() => setIsVoiceActive((prev) => !prev)}
+                        className={`ide-mic-btn ${isVoiceActive ? 'is-listening' : ''}`}
+                        title={
+                          isVoiceActive
+                            ? 'Stop listening'
+                            : `Voice assistant (${voiceProviderLabel})`
+                        }
+                        aria-pressed={isVoiceActive}
+                        onClick={() => void toggleVoiceMode()}
                       >
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
                           <rect
@@ -1372,7 +1542,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                         className={`ide-voice-pill ${isVoiceActive ? 'is-listening' : ''}`}
                         title={prompt.trim() ? 'Send Prompt' : 'Start Voice Mode'}
                         onClick={() =>
-                          prompt.trim() ? handleSubmit() : setIsVoiceActive((v) => !v)
+                          prompt.trim() ? handleSubmit() : void toggleVoiceMode()
                         }
                       >
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none">

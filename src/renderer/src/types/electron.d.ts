@@ -26,6 +26,12 @@ export type SavedAgent = {
   provider: 'groq' | 'google' | 'openrouter'
 }
 
+export type VoiceSettings = {
+  enabled: boolean
+  voiceId: string
+  model: string
+}
+
 export type AiSettingsSnapshot = {
   provider: 'groq' | 'google' | 'openrouter'
   model: string
@@ -38,6 +44,11 @@ export type AiSettingsSnapshot = {
   hasGroqKey: boolean
   hasGoogleKey: boolean
   hasOpenRouterKey: boolean
+  hasVoiceKey: boolean
+  voiceProviderLabel: string
+  voiceModel: string
+  voice: VoiceSettings
+  heygenVoices: string[]
   agentLabels: { groq: string; google: string; openrouter: string }
   agents: SavedAgent[]
   activeAgentId: string | null
@@ -143,6 +154,15 @@ export interface ElectronAPI {
     error?: string
   }>
   aiSettingsSetModel?: (payload: { model: string }) => Promise<AiSettingsSnapshot>
+  aiSettingsSetVoiceKey?: (payload: {
+    key: string
+  }) => Promise<AiSettingsSnapshot & { ok: boolean; error?: string }>
+  aiSettingsClearVoiceKey?: () => Promise<AiSettingsSnapshot & { ok: boolean; error?: string }>
+  aiSettingsSetVoice?: (payload: {
+    enabled?: boolean
+    voiceId?: string
+    model?: string
+  }) => Promise<AiSettingsSnapshot & { ok: boolean; error?: string }>
   aiListModels?: () => Promise<{
     ok: true
     models: Array<{
@@ -178,6 +198,31 @@ export interface ElectronAPI {
     | { ok: false; error: string }
   >
   aiClearHistory?: () => Promise<{ ok: boolean }>
+  aiTts?: (payload: {
+    text: string
+    voice?: string
+  }) => Promise<
+    | {
+        ok: true
+        audioBase64: string
+        mimeType: string
+        sampleRate: number
+        model: string
+        voice: string
+        providerLabel: string
+        bytes: number
+      }
+    | { ok: false; error: string; status?: number }
+  >
+  aiTtsStatus?: () => Promise<{
+    ok: true
+    enabled: boolean
+    hasVoiceKey: boolean
+    hasFallbackOpenRouterKey: boolean
+    providerLabel: string
+    model: string
+    voiceId: string
+  }>
 }
 
 export interface VoxdevAPI {

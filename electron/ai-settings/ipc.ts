@@ -2,24 +2,35 @@ import { ipcMain } from 'electron'
 import type { AiProvider } from '../ai/askAI'
 import {
   clearProviderApiKey,
+  clearVoiceApiKey,
   defaultAgentLabel,
   getAgentLabel,
   getAiSettingsDir,
   getDefaultModel,
   getDefaultProvider,
   getSecretsLocations,
+  getVoiceSettings,
   hasProviderApiKey,
+  hasVoiceApiKey,
   listSavedAgents,
   readAiConfig,
   registerProjectSecretsRoot,
   removeSavedAgent,
   setProviderApiKey,
+  setVoiceApiKey,
   upsertSavedAgent,
   writeAiConfig,
+  writeVoiceSettings,
   type AgentLabels,
-  type SavedAgent
+  type SavedAgent,
+  type VoiceSettings
 } from './store'
 import { detectKeyKind, providerDisplayName } from './keyFingerprint'
+import {
+  HEYGEN_DEFAULT_VOICES,
+  HEYGEN_VOICE_PROVIDER_LABEL,
+  HEYGEN_VOICE_TURBO_MODEL
+} from '../ai/tts'
 
 export type AiSettingsSnapshot = {
   provider: AiProvider
@@ -33,6 +44,12 @@ export type AiSettingsSnapshot = {
   hasGroqKey: boolean
   hasGoogleKey: boolean
   hasOpenRouterKey: boolean
+  /** Dedicated HeyGen TTS key slot (OpenRouter sk-or-v1). */
+  hasVoiceKey: boolean
+  voiceProviderLabel: string
+  voiceModel: string
+  voice: VoiceSettings
+  heygenVoices: string[]
   agentLabels: {
     groq: string
     google: string
@@ -54,6 +71,7 @@ function resolvedLabels(map?: AgentLabels | null): AiSettingsSnapshot['agentLabe
 function snapshot(): AiSettingsSnapshot {
   const config = readAiConfig()
   const locs = getSecretsLocations()
+  const voice = config.voice || getVoiceSettings()
   return {
     provider: config.provider,
     model: config.model,
@@ -66,6 +84,11 @@ function snapshot(): AiSettingsSnapshot {
     hasGroqKey: hasProviderApiKey('groq'),
     hasGoogleKey: hasProviderApiKey('google'),
     hasOpenRouterKey: hasProviderApiKey('openrouter'),
+    hasVoiceKey: hasVoiceApiKey(),
+    voiceProviderLabel: HEYGEN_VOICE_PROVIDER_LABEL,
+    voiceModel: voice.model || HEYGEN_VOICE_TURBO_MODEL,
+    voice,
+    heygenVoices: [...HEYGEN_DEFAULT_VOICES],
     agentLabels: resolvedLabels(config.agentLabels),
     agents: config.agents,
     activeAgentId: config.activeAgentId
@@ -321,6 +344,80 @@ export function registerAiSettingsIpc(): void {
       const model = typeof payload?.model === 'string' ? payload.model : getDefaultModel()
       writeAiConfig({ model })
       return snapshot()
+    }
+  )
+
+  ipcMain.handle(
+    'ai-settings:set-voice-key',
+    (
+      _event,
+      payload: { key?: string }
+    ): AiSettingsSnapshot & { ok: boolean; error?: string } => {
+      try {
+        const key = typeof payload?.key === 'string' ? payload.key.trim() : ''
+        if (!key) {
+          return { ok: false, ...snapshot(), error: 'Empty voice key' }
+        }
+        // sk-or-v1… is OpenRouter; HeyGen Voice Turbo is routed through OpenRouter speech API.
+        if (!/^sk-or-v1-/i.test(key) && !/^sk-or-/i.test(key)) {
+          return {
+            ok: false,
+            ...snapshot(),
+            error:
+              'HeyGen Voice Turbo in VOXDEV uses an OpenRouter key (sk-or-v1…). Native HeyGen keys are not wired here.'
+          }
+        }
+        setVoiceApiKey(key)
+        if (!hasVoiceApiKey()) {
+          return { ok: false, ...snapshot(), error: 'Voice key write did not persist' }
+        }
+        return { ok: true, ...snapshot() }
+      } catch (error) {
+        return {
+          ok: false,
+          ...snapshot(),
+          error: error instanceof Error ? error.message : String(error)
+        }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'ai-settings:clear-voice-key',
+    (): AiSettingsSnapshot & { ok: boolean; error?: string } => {
+      try {
+        clearVoiceApiKey()
+        return { ok: true, ...snapshot() }
+      } catch (error) {
+        return {
+          ok: false,
+          ...snapshot(),
+          error: error instanceof Error ? error.message : String(error)
+        }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'ai-settings:set-voice',
+    (
+      _event,
+      payload: { enabled?: boolean; voiceId?: string; model?: string }
+    ): AiSettingsSnapshot & { ok: boolean; error?: string } => {
+      try {
+        writeVoiceSettings({
+          ...(typeof payload?.enabled === 'boolean' ? { enabled: payload.enabled } : {}),
+          ...(typeof payload?.voiceId === 'string' ? { voiceId: payload.voiceId } : {}),
+          ...(typeof payload?.model === 'string' ? { model: payload.model } : {})
+        })
+        return { ok: true, ...snapshot() }
+      } catch (error) {
+        return {
+          ok: false,
+          ...snapshot(),
+          error: error instanceof Error ? error.message : String(error)
+        }
+      }
     }
   )
 }
