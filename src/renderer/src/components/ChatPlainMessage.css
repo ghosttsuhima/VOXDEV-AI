@@ -1,0 +1,67 @@
+/* Cursor/Glass-like plain chat: left-aligned text, no bubbles; only code is boxed */
+
+.vox-chat-msg {
+  align-self: stretch;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 2px 0;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #d4d4d4;
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: left;
+  user-select: text;
+}
+
+.vox-chat-msg--user {
+  color: #e8e8e8;
+}
+
+.vox-chat-msg--assistant {
+  color: #d0d0d0;
+}
+
+.vox-chat-msg--note {
+  color: #9a9a9a;
+  font-size: 12.5px;
+}
+
+.vox-chat-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0;
+  padding: 0;
+}
+
+.vox-chat-text:empty {
+  display: none;
+}
+
+.vox-chat-code {
+  display: block;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #2a2a2a;
+  background: #0e0e0e;
+  color: #e5e5e5;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre;
+}
+
+.vox-chat-code code {
+  font-family: inherit;
+  font-size: inherit;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+}

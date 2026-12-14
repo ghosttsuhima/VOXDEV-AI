@@ -26,6 +26,7 @@ import {
   type VoiceListenHandle,
   type VoicePhase
 } from '../lib/voiceAssistant'
+import { ChatPlainMessage } from '../components/ChatPlainMessage'
 
 interface IdeWindowPageProps {
   folderName: string
@@ -2261,18 +2262,18 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
             )}
             <div className="iwp-agent-messages">
               {messages.length === 0 && (
-                <div className="iwp-msg iwp-msg--note">
-                  Ask anything — replies use{' '}
-                  <strong>{provider === 'groq' ? 'Groq' : 'Google Gemini'}</strong>. Pick any model
-                  from providers you have keys for in the list below.
-                </div>
+                <ChatPlainMessage
+                  role="note"
+                  className="iwp-msg iwp-msg--note"
+                  text={`Ask anything — replies use ${provider === 'groq' ? 'Groq' : 'Google Gemini'}. Pick any model from providers you have keys for in the list below.`}
+                />
               )}
               {messages.map((message, index) => {
                 if (message.role === 'proposal') {
                   return (
                     <div key={`proposal-${message.proposal.id}-${index}`} className="iwp-msg iwp-msg--proposal">
-                      <div className="iwp-proposal__title">{message.text}</div>
-                      <pre className="iwp-proposal__diff">{message.proposal.diffPreview}</pre>
+                      <ChatPlainMessage role="assistant" text={message.text} />
+                      <pre className="iwp-proposal__diff vox-chat-code">{message.proposal.diffPreview}</pre>
                       <div className="iwp-proposal__actions">
                         <button
                           type="button"
@@ -2293,8 +2294,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   )
                 }
                 return (
-                  <div
+                  <ChatPlainMessage
                     key={`${message.role}-${index}`}
+                    role={message.role}
+                    text={message.text}
                     className={`iwp-msg ${
                       message.role === 'user'
                         ? 'iwp-msg--user'
@@ -2302,12 +2305,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                           ? 'iwp-msg--note'
                           : 'iwp-msg--assistant'
                     }`}
-                  >
-                    {message.text}
-                  </div>
+                  />
                 )
               })}
-              {agentBusy && <div className="iwp-msg iwp-msg--note">Thinking…</div>}
+              {agentBusy && (
+                <ChatPlainMessage role="note" text="Thinking…" className="iwp-msg iwp-msg--note" />
+              )}
             </div>
             <div className="iwp-agent-composer">
               <textarea

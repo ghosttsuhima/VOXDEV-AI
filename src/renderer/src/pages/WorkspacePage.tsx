@@ -8,6 +8,7 @@ import { CustomizeView } from '../components/CustomizeView'
 import { AutomationsView } from '../components/AutomationsView'
 import { RightFilesPanel } from '../components/RightFilesPanel'
 import { SettingsModal, type AppSettings } from '../components/SettingsModal'
+import { ChatPlainMessage } from '../components/ChatPlainMessage'
 import {
   ensureMicrophoneAccess,
   speakAssistantReply,
@@ -1311,14 +1312,16 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     </button>
                   )}
                   {messages.map((message, index) => (
-                    <div
+                    <ChatPlainMessage
                       key={`${message.role}-${index}`}
+                      role={message.role}
+                      text={message.text}
                       className={`ide-center-msg ide-center-msg--${message.role}`}
-                    >
-                      {message.text}
-                    </div>
+                    />
                   ))}
-                  {chatBusy && <div className="ide-center-msg ide-center-msg--note">Thinking…</div>}
+                  {chatBusy && (
+                    <ChatPlainMessage role="note" text="Thinking…" className="ide-center-msg ide-center-msg--note" />
+                  )}
                   <div ref={messagesEndRef} />
                 </div>
                 {/* Context Dropdown Row */}

@@ -966,43 +966,50 @@
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 14px;
+    padding: 2px 0;
   }
   
-  .iwp-msg {
-    padding: 8px 10px;
-    border-radius: 8px;
-    font-size: 12px;
-    line-height: 1.45;
+  /* Glass/Cursor plain chat — no speech bubbles; proposals keep interactive chrome */
+  .iwp-msg,
+  .iwp-msg--user,
+  .iwp-msg--assistant,
+  .iwp-msg--note {
+    padding: 2px 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: 12.5px;
+    line-height: 1.55;
+    text-align: left;
+    color: #d4d4d4;
     user-select: text;
+    white-space: pre-wrap;
   }
   
   .iwp-msg--user {
-    background-color: #222222;
-    color: #ffffff;
+    color: #e8e8e8;
   }
   
   .iwp-msg--assistant {
-    background-color: #181818;
-    border: 1px solid #262626;
-    color: #cfcfcf;
-    white-space: pre-wrap;
+    color: #d0d0d0;
   }
 
   .iwp-msg--note {
-    background-color: transparent;
-    border: 1px dashed #333333;
     color: #9a9a9a;
-    white-space: pre-wrap;
+    font-size: 12px;
   }
 
   .iwp-msg--proposal {
-    background-color: #141414;
-    border: 1px solid #3a3428;
+    background-color: transparent;
+    border: none;
+    border-radius: 0;
     color: #e8e0d0;
     display: flex;
     flex-direction: column;
     gap: 8px;
+    padding: 2px 0;
   }
 
   .iwp-proposal__title {
