@@ -812,15 +812,18 @@
     color: #ffffff;
   }
   
-  /* Right Agent Panel */
+  /* Right Agent Panel — transcript fills height; composer pinned bottom */
   .iwp-agent-panel {
-    width: 310px;
+    width: 360px;
+    min-width: 300px;
+    min-height: 0;
+    align-self: stretch;
     background-color: #111111;
     border-left: 1px solid #222222;
     display: flex;
     flex-direction: column;
-    padding: 8px 10px;
-    gap: 10px;
+    padding: 12px 14px;
+    gap: 12px;
     flex-shrink: 0;
   }
   
@@ -847,6 +850,7 @@
   }
   
   .iwp-agent-composer {
+    flex-shrink: 0;
     background-color: #191919;
     border: 1px solid #2b2b2b;
     border-radius: 10px;
@@ -854,6 +858,11 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+
+  .iwp-agent-header,
+  .iwp-agent-keyform {
+    flex-shrink: 0;
   }
   
   .iwp-agent-composer textarea {
@@ -962,12 +971,15 @@
   }
   
   .iwp-agent-messages {
-    flex: 1;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    padding: 2px 0;
+    gap: 22px;
+    padding: 10px 2px 24px;
+    scrollbar-width: thin;
   }
   
   /* Glass/Cursor plain chat — no speech bubbles; proposals keep interactive chrome */
