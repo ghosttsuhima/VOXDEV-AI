@@ -1,4 +1,5 @@
-import React from 'react'
+import React, { useMemo } from 'react'
+import { highlightChatCode } from './chatHighlight'
 import './ChatPlainMessage.css'
 
 type Segment =
@@ -30,6 +31,15 @@ export function splitChatSegments(raw: string): Segment[] {
   return segments.length ? segments : [{ kind: 'text', value: text }]
 }
 
+function CodeBlock({ lang, value }: { lang: string; value: string }) {
+  const { html, language } = useMemo(() => highlightChatCode(value, lang), [value, lang])
+  return (
+    <pre className="vox-chat-code hljs" data-lang={lang || language || undefined}>
+      <code className="vox-chat-code__hl" dangerouslySetInnerHTML={{ __html: html }} />
+    </pre>
+  )
+}
+
 type ChatPlainMessageProps = {
   text: string
   role?: 'user' | 'assistant' | 'note'
@@ -49,9 +59,7 @@ export const ChatPlainMessage: React.FC<ChatPlainMessageProps> = ({
     >
       {segments.map((seg, i) =>
         seg.kind === 'code' ? (
-          <pre key={`c-${i}`} className="vox-chat-code" data-lang={seg.lang || undefined}>
-            <code>{seg.value}</code>
-          </pre>
+          <CodeBlock key={`c-${i}`} lang={seg.lang} value={seg.value} />
         ) : (
           <div key={`t-${i}`} className="vox-chat-text">
             {seg.value}

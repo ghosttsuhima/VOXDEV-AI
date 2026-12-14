@@ -20,11 +20,11 @@
 }
 
 .vox-chat-msg--user {
-  color: #e8e8e8;
+  color: #f0f0f0;
 }
 
 .vox-chat-msg--assistant {
-  color: #d0d0d0;
+  color: #f0f0f0;
 }
 
 .vox-chat-msg--note {
@@ -50,7 +50,7 @@
   border-radius: 8px;
   border: 1px solid #2a2a2a;
   background: #0e0e0e;
-  color: #e5e5e5;
+  color: #d4d4d4;
   overflow-x: auto;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12.5px;
@@ -58,11 +58,82 @@
   white-space: pre;
 }
 
-.vox-chat-code code {
+.vox-chat-code code,
+.vox-chat-code__hl {
   font-family: inherit;
   font-size: inherit;
   background: transparent;
   border: none;
   padding: 0;
   color: inherit;
+}
+
+/* Dark IDE-like tokens — keywords orange/tan, strings lime (fenced code only) */
+.vox-chat-code.hljs .hljs-keyword,
+.vox-chat-code.hljs .hljs-selector-tag,
+.vox-chat-code.hljs .hljs-literal,
+.vox-chat-code.hljs .hljs-section,
+.vox-chat-code.hljs .hljs-link {
+  color: #e0a050;
+}
+
+.vox-chat-code.hljs .hljs-string,
+.vox-chat-code.hljs .hljs-meta .hljs-string,
+.vox-chat-code.hljs .hljs-doctag,
+.vox-chat-code.hljs .hljs-template-tag,
+.vox-chat-code.hljs .hljs-template-variable {
+  color: #b8e986;
+}
+
+.vox-chat-code.hljs .hljs-comment,
+.vox-chat-code.hljs .hljs-quote {
+  color: #6a9955;
+  font-style: italic;
+}
+
+.vox-chat-code.hljs .hljs-number,
+.vox-chat-code.hljs .hljs-regexp,
+.vox-chat-code.hljs .hljs-bullet {
+  color: #b5cea8;
+}
+
+.vox-chat-code.hljs .hljs-type,
+.vox-chat-code.hljs .hljs-built_in,
+.vox-chat-code.hljs .hljs-class .hljs-title,
+.vox-chat-code.hljs .hljs-title.class_,
+.vox-chat-code.hljs .hljs-title.class_.inherited__ {
+  color: #4ec9b0;
+}
+
+.vox-chat-code.hljs .hljs-title,
+.vox-chat-code.hljs .hljs-title.function_,
+.vox-chat-code.hljs .hljs-function .hljs-title {
+  color: #dcdcaa;
+}
+
+.vox-chat-code.hljs .hljs-attr,
+.vox-chat-code.hljs .hljs-attribute,
+.vox-chat-code.hljs .hljs-variable,
+.vox-chat-code.hljs .hljs-params,
+.vox-chat-code.hljs .hljs-property {
+  color: #9cdcfe;
+}
+
+.vox-chat-code.hljs .hljs-meta,
+.vox-chat-code.hljs .hljs-meta .hljs-keyword {
+  color: #c586c0;
+}
+
+.vox-chat-code.hljs .hljs-symbol,
+.vox-chat-code.hljs .hljs-name,
+.vox-chat-code.hljs .hljs-tag {
+  color: #569cd6;
+}
+
+.vox-chat-code.hljs .hljs-emphasis {
+  font-style: italic;
+}
+
+.vox-chat-code.hljs .hljs-strong {
+  font-weight: 700;
 }
