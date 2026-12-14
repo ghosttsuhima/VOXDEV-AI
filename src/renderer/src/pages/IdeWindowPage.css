@@ -207,12 +207,68 @@
     letter-spacing: 0.06em;
     color: #8a8a8a;
   }
+
+  .iwp-explorer__folder-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 4px 2px 6px;
+    min-height: 28px;
+  }
   
   .iwp-explorer__folder-title {
-    padding: 5px 10px;
+    flex: 1;
+    min-width: 0;
+    padding: 4px 4px;
     font-size: 11.5px;
     font-weight: 600;
     color: #d4d4d4;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .iwp-explorer__actions {
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    flex-shrink: 0;
+  }
+
+  .iwp-explorer__action {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: #c5c5c5;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .iwp-explorer__action:hover {
+    background: #2a2a2a;
+    color: #ffffff;
+  }
+
+  .iwp-explorer__create {
+    padding: 2px 4px 6px;
+  }
+
+  .iwp-explorer__create-input {
+    width: 100%;
+    box-sizing: border-box;
+    background: #1e1e1e;
+    border: 1px solid #0078d4;
+    color: #eeeeee;
+    border-radius: 3px;
+    padding: 4px 6px;
+    font: inherit;
+    font-size: 12px;
+    outline: none;
   }
   
   .iwp-explorer__tree {
@@ -266,13 +322,161 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+    min-height: 0;
+    overflow: hidden;
   }
   
+  .iwp-editor-column {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+    height: 100%;
+  }
+
+  .iwp-engine-bar {
+    height: 28px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    background: #121212;
+    border-bottom: 1px solid #222;
+    color: #9a9a9a;
+    font-size: 11px;
+  }
+
+  .iwp-engine-bar__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .iwp-engine-bar button {
+    background: #1c1c1c;
+    border: 1px solid #2e2e2e;
+    color: #d0d0d0;
+    border-radius: 4px;
+    font-size: 11px;
+    padding: 2px 8px;
+    cursor: pointer;
+  }
+
+  .iwp-engine-bar button:hover {
+    background: #262626;
+    color: #fff;
+  }
+
+  .iwp-run-btn {
+    background: #1f6f43 !important;
+    border-color: #2a8a55 !important;
+    color: #f0fff5 !important;
+    font-weight: 600;
+    padding: 3px 10px !important;
+  }
+
+  .iwp-run-btn:hover {
+    background: #258a52 !important;
+  }
+
   .iwp-editor-stage {
     flex: 1;
     display: flex;
     min-height: 0;
-    background-color: #141414;
+    min-width: 0;
+    background-color: #1e1e1e;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .iwp-editor-stage--workbench {
+    flex-direction: column;
+    flex: 1;
+    height: 100%;
+  }
+
+  .iwp-workbench-embed {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    position: absolute;
+    inset: 0;
+    background: #1e1e1e;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    box-shadow: none;
+    overflow: hidden;
+  }
+
+  .iwp-workbench-frame,
+  /* Guest webview is a native layer that paints ABOVE HTML siblings.
+     Keep it invisible until content-ready so HostMonacoFallback is what the user sees. */
+  .iwp-workbench-embed[data-content-ready='0'] .iwp-workbench-webview-host,
+  .iwp-workbench-embed[data-content-ready='0'] .iwp-workbench-webview-host webview {
+    visibility: hidden !important;
+    pointer-events: none !important;
+    opacity: 0 !important;
+  }
+
+  .iwp-workbench-webview-host,
+  .iwp-workbench-webview-host webview {
+    position: absolute;
+    inset: 0;
+    width: 100% !important;
+    height: 100% !important;
+    border: 0 !important;
+    outline: none !important;
+    box-shadow: none !important;
+    background: #1e1e1e;
+    display: flex;
+    overflow: hidden;
+  }
+
+  .iwp-workbench-status {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: #141414;
+    color: #b0b0b0;
+    font-size: 13px;
+    pointer-events: none;
+  }
+
+  .iwp-workbench-status.is-error {
+    pointer-events: auto;
+  }
+
+  .iwp-workbench-status__error {
+    color: #ffb4b4;
+    max-width: 480px;
+    text-align: center;
+    white-space: pre-wrap;
+    font-size: 12px;
+  }
+
+  /* Non-blocking open hint — never cover the editor with a black sheet. */
+  .iwp-workbench-open-banner {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 3;
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: rgba(20, 20, 20, 0.82);
+    color: #c8c8c8;
+    font-size: 12px;
+    pointer-events: none;
+    white-space: nowrap;
   }
   
   .iwp-welcome {
@@ -288,18 +492,31 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    width: 240px;
+    width: 260px;
   }
-  
-  .iwp-shortcuts > div {
+
+  .iwp-shortcut-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    width: 100%;
     font-size: 12px;
     color: #8a8a8a;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 6px 8px;
+    cursor: pointer;
+  }
+
+  .iwp-shortcut-row:hover {
+    color: #e0e0e0;
+    background-color: #1c1c1c;
+    border-color: #2e2e2e;
   }
   
-  .iwp-shortcuts kbd {
+  .iwp-shortcuts kbd,
+  .iwp-palette__item kbd {
     background-color: #1f1f1f;
     border: 1px solid #2e2e2e;
     border-radius: 4px;
@@ -313,6 +530,9 @@
     flex: 1;
     display: flex;
     flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    height: 100%;
   }
   
   .iwp-editor-tabbar {
@@ -333,12 +553,71 @@
     gap: 8px;
     font-size: 12px;
   }
+
+  .iwp-editor-tab.is-active {
+    background-color: #1c1c1c;
+  }
   
   .iwp-editor-tab button {
     background: none;
     border: none;
     color: #8a8a8a;
     cursor: pointer;
+  }
+
+  .iwp-editor-tab.is-active button {
+    color: #e8e8e8;
+  }
+
+  .iwp-monaco-host {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+    height: 100%;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* Instant buffer while Full engine opens — must sit above embed chrome (webview stays hidden until ready). */
+  .iwp-monaco-fallback {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    background: #1e1e1e;
+  }
+
+  .iwp-monaco-host .monaco-editor,
+  .iwp-monaco-host .overflow-guard {
+    width: 100% !important;
+    height: 100% !important;
+  }
+
+  .iwp-monaco-loading {
+    padding: 16px;
+    color: #9a9a9a;
+    font-size: 12px;
+  }
+
+  .iwp-monaco-preload {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    margin: 0;
+    padding: 8px 14px;
+    overflow: auto;
+    background: #1e1e1e;
+    color: #d4d4d4;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: pre;
+    pointer-events: none;
+  }
+
+  .iwp-monaco-fallback .monaco-editor {
+    position: relative;
+    z-index: 1;
   }
   
   .iwp-textarea {
@@ -420,11 +699,46 @@
   
   .iwp-terminal-output {
     flex: 1;
-    padding: 10px 12px;
+    padding: 0;
     font-family: Consolas, "Courier New", monospace;
     font-size: 12px;
-    overflow-y: auto;
+    overflow: hidden;
+    position: relative;
+    min-width: 0;
     user-select: text;
+  }
+
+  .iwp-terminal-output .iwp-term-muted {
+    padding: 10px 12px;
+  }
+
+  .iwp-xterm-pane {
+    position: absolute;
+    inset: 0;
+    padding: 4px 6px;
+    /* Keep layout size even when inactive so xterm/PTY stay healthy. */
+    visibility: hidden;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .iwp-xterm-pane.is-active {
+    visibility: visible;
+    pointer-events: auto;
+    z-index: 2;
+  }
+
+  .iwp-xterm-host {
+    width: 100%;
+    height: 100%;
+  }
+
+  .iwp-xterm-host .xterm {
+    height: 100%;
+  }
+
+  .iwp-xterm-host .xterm-viewport {
+    overflow-y: auto !important;
   }
   
   .iwp-term-line {
@@ -453,11 +767,17 @@
   }
   
   .iwp-terminal-list {
-    width: 130px;
+    width: 148px;
     border-left: 1px solid #1e1e1e;
     padding: 6px;
     display: flex;
     flex-direction: column;
+    gap: 2px;
+  }
+
+  .iwp-terminal-list__row {
+    display: flex;
+    align-items: center;
     gap: 2px;
   }
   
@@ -470,6 +790,21 @@
     font-size: 12px;
     text-align: left;
     cursor: pointer;
+  }
+
+  .iwp-terminal-list__row > button:first-child {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .iwp-term-close {
+    width: 22px;
+    flex: 0 0 auto;
+    padding: 2px 0 !important;
+    text-align: center !important;
   }
   
   .iwp-terminal-list button.is-active {
@@ -645,4 +980,67 @@
     padding: 6px 12px;
     border-radius: 6px;
     z-index: 2000;
+  }
+
+  .iwp-palette-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    background: rgba(0, 0, 0, 0.35);
+    display: flex;
+    justify-content: center;
+    padding-top: 72px;
+  }
+
+  .iwp-palette {
+    width: min(520px, calc(100vw - 32px));
+    max-height: min(420px, calc(100vh - 120px));
+    background: #1e1e1e;
+    border: 1px solid #3a3a3a;
+    border-radius: 8px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .iwp-palette__title {
+    padding: 10px 14px;
+    font-size: 12px;
+    color: #9a9a9a;
+    border-bottom: 1px solid #2a2a2a;
+  }
+
+  .iwp-palette__list {
+    overflow: auto;
+    padding: 6px;
+  }
+
+  .iwp-palette__item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: transparent;
+    border: none;
+    color: #e8e8e8;
+    font-size: 13px;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .iwp-palette__item:hover,
+  .iwp-palette__item:focus-visible {
+    background: #2a2a2a;
+    outline: none;
+  }
+
+  .iwp-palette__hint {
+    padding: 8px 14px;
+    font-size: 11px;
+    color: #777;
+    border-top: 1px solid #2a2a2a;
   }

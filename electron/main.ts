@@ -1,14 +1,24 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, Menu } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../resources/icon.png?asset'
+import { registerFsIpc } from './fsIpc'
+import { registerTerminalIpc } from './terminalHost'
+import {
+  attachCodeServerLifecycle,
+  startCodeServerForFolder,
+  stopCodeServer,
+  type EnsureProgress
+} from './codeServerHost'
+import { VOXDEV_DEBRAND_CSS } from './voxdevBranding'
+import { installFrameAllowPolicy } from './framePolicy'
+import { installWorkbenchGuestHooks } from './workbenchGuest'
 
 function createWindow(search = ''): BrowserWindow {
-  // Create the browser window.
   const mainWindow = new BrowserWindow({
-    width: 1024,
-    height: 640,
-    minWidth: 480,
+    width: 1280,
+    height: 800,
+    minWidth: 720,
     minHeight: 480,
     show: false,
     frame: false,
@@ -20,7 +30,9 @@ function createWindow(search = ''): BrowserWindow {
       preload: join(__dirname, '../preload/preload.js'),
       sandbox: false,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // Needed so IdeWindowPage can host the debranded workbench engine in-page.
+      webviewTag: true
     }
   })
 
@@ -29,12 +41,13 @@ function createWindow(search = ''): BrowserWindow {
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
+    if (details.url.startsWith('http://127.0.0.1') || details.url.startsWith('http://localhost')) {
+      return { action: 'allow' }
+    }
     shell.openExternal(details.url)
     return { action: 'deny' }
   })
 
-  // HMR for renderer base on electron-vite cli.
-  // Load the remote URL for development or the local html file for production.
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     const url = new URL(process.env['ELECTRON_RENDERER_URL'])
     if (search) {
@@ -53,22 +66,32 @@ function createWindow(search = ''): BrowserWindow {
   return mainWindow
 }
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
-  // Set app user model id for windows
-  electronApp.setAppUserModelId('com.voxdev.ai')
+function createIdeWindow(payload: { folderName: string; folderPath: string }): BrowserWindow {
+  const search = `view=ide&folder=${encodeURIComponent(payload.folderName)}&path=${encodeURIComponent(payload.folderPath)}`
+  const win = createWindow(search)
+  attachCodeServerLifecycle(win)
+  win.setTitle(`${payload.folderName || 'Folder'} — VOXDEV AI`)
+  return win
+}
 
-  // Default open or close DevTools by F12 in development
-  // and ignore CommandOrControl + R in production.
-  // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
+app.whenReady().then(() => {
+  electronApp.setAppUserModelId('com.voxdev.ai')
+  // Drop Electron's default Edit menu (Copy/Paste accelerators steal Ctrl+C/V
+  // from the integrated terminal — VOXDEV uses IdeMenuBar instead).
+  Menu.setApplicationMenu(null)
+  // Must run before any window loads so code-server iframes are not CSP-blocked.
+  installFrameAllowPolicy()
+  // Scrub Copilot/chat welcome inside the workbench iframe and open a real file.
+  installWorkbenchGuestHooks()
+
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  // IPC test
   ipcMain.on('ping', () => console.log('pong'))
+
+  registerFsIpc()
+  registerTerminalIpc()
 
   ipcMain.handle('app:get-version', () => {
     return app.getVersion()
@@ -110,28 +133,79 @@ app.whenReady().then(() => {
     controlWindow(event)?.close()
   })
 
+  // Primary IDE path: VOXDEV IdeWindowPage chrome + embedded workbench engine.
   ipcMain.handle(
     'window:open-ide',
     (_event, payload: { folderName: string; folderPath: string }) => {
-      const search = `view=ide&folder=${encodeURIComponent(payload.folderName)}&path=${encodeURIComponent(payload.folderPath)}`
-      createWindow(search)
-      return { success: true }
+      createIdeWindow(payload)
+      return { success: true, mode: 'voxdev-shell' as const }
     }
   )
+
+  ipcMain.handle(
+    'window:open-classic-ide',
+    (_event, payload: { folderName: string; folderPath: string }) => {
+      createIdeWindow(payload)
+      return { success: true, mode: 'classic' as const }
+    }
+  )
+
+  ipcMain.handle(
+    'workbench:start',
+    async (
+      event,
+      payload: { folderPath: string; openFilePath?: string | null }
+    ): Promise<{ url: string; port: number } | { error: string }> => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (!win) return { error: 'No window' }
+      try {
+        const { existsSync, mkdirSync } = await import('fs')
+        const target = payload.folderPath || process.cwd()
+        if (!existsSync(target)) {
+          mkdirSync(target, { recursive: true })
+        }
+        const result = await startCodeServerForFolder(
+          target,
+          win.id,
+          (_progress: EnsureProgress) => {
+            /* renderer shows its own status */
+          },
+          payload.openFilePath
+        )
+        return { url: result.url, port: result.port }
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : String(error) }
+      }
+    }
+  )
+
+  ipcMain.handle('workbench:debrand-css', () => VOXDEV_DEBRAND_CSS)
+
+  // Dev/proof: native window bitmap (includes compositing — not just host DOM).
+  ipcMain.handle('window:capture-page', async (event): Promise<{ pngBase64: string } | { error: string }> => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win) return { error: 'No window' }
+    try {
+      const image = await win.capturePage()
+      return { pngBase64: image.toPNG().toString('base64') }
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) }
+    }
+  })
 
   createWindow()
 
   app.on('activate', function () {
-    // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
+app.on('before-quit', () => {
+  void stopCodeServer()
+})
+
 app.on('window-all-closed', () => {
+  void stopCodeServer()
   if (process.platform !== 'darwin') {
     app.quit()
   }

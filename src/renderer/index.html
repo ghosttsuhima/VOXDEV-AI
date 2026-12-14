@@ -3,10 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <title>VOXDEV AI</title>
-    <!-- https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP -->
+    <!--
+      Intentionally permissive: the IDE embeds the portable code-server workbench from
+      http://127.0.0.1:<ephemeral-port>. A tight default-src 'self' caused ERR_BLOCKED_BY_CSP
+      and a blank center pane. Main-process framePolicy also strips guest framing headers.
+    -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+      content="default-src * 'unsafe-inline' 'unsafe-eval' data: blob:; script-src * 'unsafe-inline' 'unsafe-eval' blob:; style-src * 'unsafe-inline'; img-src * data: blob:; font-src * data: blob:; connect-src * ws: wss:; frame-src *; child-src *; worker-src * blob:;"
     />
   </head>
 

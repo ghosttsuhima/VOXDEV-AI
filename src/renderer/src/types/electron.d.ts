@@ -14,6 +14,12 @@ export interface LoginResponse {
   error?: string
 }
 
+export interface DirEntry {
+  name: string
+  path: string
+  isDirectory: boolean
+}
+
 export interface ElectronAPI {
   login: (credentials: LoginCredentials) => Promise<LoginResponse>
   oauthLogin: (provider: 'github' | 'google') => Promise<LoginResponse>
@@ -21,7 +27,51 @@ export interface ElectronAPI {
   windowMinimize?: () => void
   windowMaximize?: () => void
   windowClose?: () => void
-  openIdeWindow?: (payload: { folderName: string; folderPath: string }) => Promise<{ success: boolean }>
+  openIdeWindow?: (payload: { folderName: string; folderPath: string }) => Promise<{
+    success: boolean
+    mode?: 'voxdev-shell' | 'classic' | 'code-server'
+  }>
+  openClassicIde?: (payload: { folderName: string; folderPath: string }) => Promise<{
+    success: boolean
+    mode?: 'classic'
+  }>
+  workbenchStart?: (payload: {
+    folderPath: string
+    openFilePath?: string | null
+  }) => Promise<{ url: string; port: number } | { error: string }>
+  workbenchDebrandCss?: () => Promise<string>
+  capturePage?: () => Promise<{ pngBase64: string } | { error: string }>
+
+  listDir?: (dirPath: string) => Promise<DirEntry[]>
+  readFile?: (filePath: string) => Promise<string>
+  writeFile?: (payload: { path: string; content: string }) => Promise<{ success: boolean }>
+  createFile?: (payload: {
+    path: string
+    content?: string
+  }) => Promise<{ success: boolean; created: boolean }>
+  mkdir?: (payload: { path: string }) => Promise<{ success: boolean }>
+  pathExists?: (targetPath: string) => Promise<boolean>
+  ensureWorkspace?: (payload: {
+    folderName?: string
+    folderPath?: string
+  }) => Promise<{ folderName: string; folderPath: string; created: boolean; fallback: boolean }>
+  saveAs?: (payload: {
+    defaultPath?: string
+    content: string
+    workspaceRoot?: string
+  }) => Promise<{ path: string; name: string } | null>
+
+  terminalCreate?: (payload: {
+    cwd?: string
+    cols?: number
+    rows?: number
+  }) => Promise<{ id: string; backend: 'node-pty' | 'pipe' }>
+  terminalWrite?: (payload: { id: string; data: string }) => void
+  terminalResize?: (payload: { id: string; cols: number; rows: number }) => void
+  terminalKill?: (payload: { id: string }) => void
+  onTerminalData?: (handler: (payload: { id: string; data: string }) => void) => () => void
+  onTerminalExit?: (handler: (payload: { id: string; exitCode: number }) => void) => () => void
+  onRunActiveFile?: (handler: () => void) => () => void
 }
 
 export interface VoxdevAPI {
