@@ -12,13 +12,13 @@ import { appendTurn, clearHistory, getHistory } from './history'
 import { buildUserPrompt, createProposedEdit, isSecretFileName, previewDiff } from './edits'
 import {
   clearProviderApiKey,
-  defaultAgentLabel,
-  getAgentLabel,
+  getActiveAgent,
   getDefaultModel,
   getProviderApiKey,
   readAiConfig,
-  resolveProviderFromAgentLabel,
-  setProviderAgentLabel,
+  findAgentByName,
+  resolveProviderFromSavedAgents,
+  upsertSavedAgent,
   setProviderApiKey,
   writeAiConfig
 } from '../ai-settings/store'
@@ -106,20 +106,19 @@ function resolveProviderAndModel(
 ): { provider: AiProvider; model: string } {
   const config = readAiConfig()
   const fromUi = requestedModel?.trim()
-  // Composer sends agent labels (default or custom) / Auto — route to provider defaults.
+  // Composer sends agent names (or Auto) — route to that agent's provider defaults.
   if (fromUi === 'Auto' || !fromUi) {
-    const provider = requestedProvider || config.provider
+    const active = getActiveAgent()
+    const provider = requestedProvider || active?.provider || config.provider
     return { provider, model: getDefaultModelForProvider(provider) }
   }
-  const labeled = resolveProviderFromAgentLabel(fromUi, config.agentLabels)
+  const byName = findAgentByName(fromUi)
+  if (byName) {
+    return { provider: byName.provider, model: getDefaultModelForProvider(byName.provider) }
+  }
+  const labeled = resolveProviderFromSavedAgents(fromUi)
   if (labeled) {
     return { provider: labeled, model: getDefaultModelForProvider(labeled) }
-  }
-  // Also match live defaults even if labels map was empty.
-  for (const provider of ['groq', 'google', 'openrouter'] as const) {
-    if (fromUi === getAgentLabel(provider, config.agentLabels)) {
-      return { provider, model: getDefaultModelForProvider(provider) }
-    }
   }
   if (fromUi && UI_MODEL_MAP[fromUi]) {
     const mapped = UI_MODEL_MAP[fromUi]
@@ -195,10 +194,10 @@ export function registerAiIpc(): void {
         model = getDefaultModelForProvider(provider)
         setProviderApiKey(provider, apiKey)
         if (from) {
-          const fromLabel = getAgentLabel(from)
-          if (fromLabel !== defaultAgentLabel(from)) {
-            setProviderAgentLabel(provider, fromLabel)
-            setProviderAgentLabel(from, defaultAgentLabel(from))
+          // Move the active named agent onto the key's real provider — never wipe siblings.
+          const active = getActiveAgent()
+          if (active && active.provider === from) {
+            upsertSavedAgent({ id: active.id, name: active.name, provider })
           }
           clearProviderApiKey(from)
         }

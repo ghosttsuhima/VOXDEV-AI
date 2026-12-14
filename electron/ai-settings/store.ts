@@ -8,30 +8,34 @@ import {
   getDefaultModelForProvider,
   type AiProvider
 } from '../ai/askAI'
+import { defaultAgentLabel, sanitizeAgentLabel } from './agentLabels'
+import {
+  deriveAgentLabels,
+  findAgentById as findAgentByIdInList,
+  findAgentByName as findAgentByNameInList,
+  MAX_SAVED_AGENTS,
+  newAgentId,
+  normalizeSavedAgents,
+  removeAgentFromList,
+  upsertAgentInList,
+  type SavedAgent
+} from './agents'
 
+export type { SavedAgent }
+export { defaultAgentLabel, sanitizeAgentLabel, MAX_SAVED_AGENTS }
 export type AgentLabels = Partial<Record<AiProvider, string>>
 
 export type AiSettingsConfig = {
   model: string
   provider: AiProvider
-  /** Custom display names for composer agents (per provider key). */
+  /** @deprecated Prefer `agents` — kept as derived latest-name-per-provider. */
   agentLabels: AgentLabels
+  /** Named agent entries (many per provider). Cap 50. Never auto-removed on save. */
+  agents: SavedAgent[]
+  activeAgentId: string | null
 }
 
 const ALL_PROVIDERS: AiProvider[] = ['groq', 'google', 'openrouter']
-
-export function defaultAgentLabel(provider: AiProvider): string {
-  if (provider === 'google') return 'Google'
-  if (provider === 'openrouter') return 'OpenRouter'
-  return 'Groq'
-}
-
-export function sanitizeAgentLabel(raw: unknown, fallback: string): string {
-  const value = typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ') : ''
-  if (!value) return fallback
-  // Keep short UI-friendly names; strip control chars.
-  return value.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 40) || fallback
-}
 
 function normalizeAgentLabels(raw: unknown): AgentLabels {
   const source =
@@ -53,30 +57,111 @@ export function getAgentLabel(provider: AiProvider, labels?: AgentLabels | null)
   return defaultAgentLabel(provider)
 }
 
+function migrateAgentsFromLabels(labels: AgentLabels): SavedAgent[] {
+  const out: SavedAgent[] = []
+  for (const provider of ALL_PROVIDERS) {
+    const hasKey = hasProviderApiKey(provider)
+    const custom = labels[provider]
+    if (!hasKey && !custom) continue
+    out.push({
+      id: newAgentId(),
+      name: getAgentLabel(provider, labels),
+      provider
+    })
+  }
+  return out.slice(0, MAX_SAVED_AGENTS)
+}
+
 export function resolveProviderFromAgentLabel(
   label: string,
-  labels?: AgentLabels | null
+  labels?: AgentLabels | null,
+  agents?: SavedAgent[] | null
 ): AiProvider | null {
   const needle = label.trim().toLowerCase()
   if (!needle) return null
-  const map = labels ?? readAiConfig().agentLabels
-  const matches = ALL_PROVIDERS.filter(
-    (provider) => getAgentLabel(provider, map).toLowerCase() === needle
-  )
-  if (matches.length === 1) return matches[0]
-  if (matches.length > 1) {
-    // Prefer the slot that actually has a key; Meta/muse names lean OpenRouter.
-    const withKey = matches.find((p) => hasProviderApiKey(p))
-    if (withKey) return withKey
-    if (needle === 'meta' || needle.includes('muse') || needle.includes('openrouter')) {
-      if (matches.includes('openrouter')) return 'openrouter'
+  const list = agents ?? null
+  if (list) {
+    const byName = findAgentByNameInList(list, label)
+    if (byName) return byName.provider
+  }
+  const map = labels ?? null
+  if (map) {
+    const matches = ALL_PROVIDERS.filter(
+      (provider) => getAgentLabel(provider, map).toLowerCase() === needle
+    )
+    if (matches.length === 1) return matches[0]
+    if (matches.length > 1) {
+      if (needle === 'meta' || needle.includes('muse') || needle.includes('openrouter')) {
+        if (matches.includes('openrouter')) return 'openrouter'
+      }
+      return matches[0]
     }
-    return matches[0]
   }
   if (needle === 'groq') return 'groq'
   if (needle === 'google' || needle === 'google gemini' || needle === 'gemini') return 'google'
   if (needle === 'openrouter' || needle === 'meta') return 'openrouter'
   return null
+}
+
+/** Resolve using the persisted agents list (for ask / IPC). */
+export function resolveProviderFromSavedAgents(label: string): AiProvider | null {
+  const config = readAiConfig()
+  return resolveProviderFromAgentLabel(label, config.agentLabels, config.agents)
+}
+
+export function listSavedAgents(): SavedAgent[] {
+  return readAiConfig().agents
+}
+
+export function getActiveAgent(): SavedAgent | null {
+  const config = readAiConfig()
+  if (config.activeAgentId) {
+    const byId = findAgentByIdInList(config.agents, config.activeAgentId)
+    if (byId) return byId
+  }
+  return config.agents[0] ?? null
+}
+
+export function findAgentByName(name: string): SavedAgent | null {
+  return findAgentByNameInList(listSavedAgents(), name)
+}
+
+export function findAgentById(id: string): SavedAgent | null {
+  return findAgentByIdInList(listSavedAgents(), id)
+}
+
+/** Upsert one named agent; never removes siblings. */
+export function upsertSavedAgent(input: {
+  name: string
+  provider: AiProvider
+  id?: string
+}): { agents: SavedAgent[]; agent: SavedAgent; created: boolean } {
+  const config = readAiConfig()
+  const result = upsertAgentInList(config.agents, input)
+  writeAiConfig({
+    agents: result.agents,
+    provider: input.provider,
+    model: 'Auto',
+    activeAgentId: result.agent.id,
+    agentLabels: deriveAgentLabels(result.agents)
+  })
+  return result
+}
+
+/** Explicit delete only — never called from Save. */
+export function removeSavedAgent(id: string): SavedAgent[] {
+  const config = readAiConfig()
+  const agents = removeAgentFromList(config.agents, id)
+  const activeAgentId =
+    config.activeAgentId && agents.some((a) => a.id === config.activeAgentId)
+      ? config.activeAgentId
+      : (agents[0]?.id ?? null)
+  writeAiConfig({
+    agents,
+    activeAgentId,
+    agentLabels: deriveAgentLabels(agents)
+  })
+  return agents
 }
 
 function settingsDir(): string {
@@ -320,18 +405,37 @@ function normalizeProvider(value: unknown): AiProvider {
   return 'groq'
 }
 
+function emptyConfig(): AiSettingsConfig {
+  return {
+    model: DEFAULT_GROQ_MODEL,
+    provider: DEFAULT_PROVIDER,
+    agentLabels: {},
+    agents: [],
+    activeAgentId: null
+  }
+}
+
 export function readAiConfig(): AiSettingsConfig {
   ensureDir()
   const path = configPath()
-  if (!existsSync(path)) {
-    return { model: DEFAULT_GROQ_MODEL, provider: DEFAULT_PROVIDER, agentLabels: {} }
-  }
+  if (!existsSync(path)) return emptyConfig()
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<AiSettingsConfig> & {
       agentLabels?: unknown
+      agents?: unknown
+      activeAgentId?: unknown
     }
     const provider = normalizeProvider(parsed.provider)
-    const agentLabels = normalizeAgentLabels(parsed.agentLabels)
+    const legacyLabels = normalizeAgentLabels(parsed.agentLabels)
+    let agents = normalizeSavedAgents(parsed.agents)
+    if (!agents.length && (Object.keys(legacyLabels).length || ALL_PROVIDERS.some(hasProviderApiKey))) {
+      agents = migrateAgentsFromLabels(legacyLabels)
+    }
+    const agentLabels = deriveAgentLabels(agents)
+    const activeAgentId =
+      typeof parsed.activeAgentId === 'string' && agents.some((a) => a.id === parsed.activeAgentId)
+        ? parsed.activeAgentId
+        : (agents[0]?.id ?? null)
     const fallback = getDefaultModelForProvider(provider)
     let model =
       typeof parsed.model === 'string' && parsed.model.trim() ? parsed.model.trim() : fallback
@@ -346,36 +450,56 @@ export function readAiConfig(): AiSettingsConfig {
     ) {
       model = DEFAULT_GEMINI_MODEL
     }
-    // Composer agent labels (default or custom) are not real model ids.
     if (
       !model ||
       model === 'Auto' ||
-      resolveProviderFromAgentLabel(model, agentLabels) ||
+      findAgentByNameInList(agents, model) ||
+      resolveProviderFromAgentLabel(model, agentLabels, agents) ||
       model === 'Groq' ||
       model === 'Google' ||
       model === 'OpenRouter'
     ) {
       model = 'Auto'
     }
-    return { provider, model, agentLabels }
+    // Persist migration once so agents[] is on disk.
+    if (!Array.isArray(parsed.agents) || !parsed.agents.length) {
+      if (agents.length) {
+        writeFileSync(
+          path,
+          JSON.stringify({ provider, model, agentLabels, agents, activeAgentId }, null, 2),
+          'utf8'
+        )
+      }
+    }
+    return { provider, model, agentLabels, agents, activeAgentId }
   } catch {
-    return { model: DEFAULT_GROQ_MODEL, provider: DEFAULT_PROVIDER, agentLabels: {} }
+    return emptyConfig()
   }
 }
 
 export function writeAiConfig(patch: Partial<AiSettingsConfig>): AiSettingsConfig {
   const current = readAiConfig()
   const provider = normalizeProvider(patch.provider ?? current.provider)
-  // When agentLabels is provided, it is the full custom-label map (already normalized).
-  // Do not re-merge with current — that would resurrect deleted sibling labels.
+  const agents =
+    patch.agents !== undefined ? normalizeSavedAgents(patch.agents) : current.agents
   const agentLabels =
-    patch.agentLabels !== undefined ? normalizeAgentLabels(patch.agentLabels) : current.agentLabels
+    patch.agentLabels !== undefined
+      ? normalizeAgentLabels(patch.agentLabels)
+      : deriveAgentLabels(agents)
+  const activeAgentId =
+    patch.activeAgentId !== undefined
+      ? patch.activeAgentId && agents.some((a) => a.id === patch.activeAgentId)
+        ? patch.activeAgentId
+        : (agents[0]?.id ?? null)
+      : current.activeAgentId && agents.some((a) => a.id === current.activeAgentId)
+        ? current.activeAgentId
+        : (agents[0]?.id ?? null)
   let model = typeof patch.model === 'string' ? patch.model.trim() : current.model
-  // UI agent names (default or custom) collapse to Auto; main routes defaults at ask time.
   if (
     !model ||
     model === 'Auto' ||
-    resolveProviderFromAgentLabel(model, agentLabels) ||
+    findAgentByNameInList(agents, model) ||
+    resolveProviderFromAgentLabel(model, agentLabels, agents) ||
     model === 'Groq' ||
     model === 'Google' ||
     model === 'OpenRouter'
@@ -385,27 +509,28 @@ export function writeAiConfig(patch: Partial<AiSettingsConfig>): AiSettingsConfi
   if (patch.provider && patch.provider !== current.provider && !patch.model) {
     model = 'Auto'
   }
-  const next: AiSettingsConfig = { provider, model, agentLabels }
+  const next: AiSettingsConfig = {
+    provider,
+    model,
+    agentLabels: deriveAgentLabels(agents),
+    agents,
+    activeAgentId
+  }
   ensureDir()
   writeFileSync(configPath(), JSON.stringify(next, null, 2), 'utf8')
   return next
 }
 
-/** Sets display name for one provider; leaves sibling labels and keys intact. */
+/**
+ * @deprecated Prefer upsertSavedAgent — kept so older callers upsert a named entry
+ * instead of overwriting the only OpenRouter/Google/Groq slot.
+ */
 export function setProviderAgentLabel(provider: AiProvider, label: string): AgentLabels {
-  const fallback = defaultAgentLabel(provider)
-  const next = sanitizeAgentLabel(label, fallback)
-  const current = readAiConfig().agentLabels
-  // Copy siblings explicitly — never rebuild from a single provider.
-  const agentLabels: AgentLabels = { ...current }
-  if (next === fallback) delete agentLabels[provider]
-  else agentLabels[provider] = next
-  // Pass the full map so writeAiConfig does not resurrect a deleted label via merge.
-  writeAiConfig({ agentLabels })
+  upsertSavedAgent({ name: label, provider })
   return readAiConfig().agentLabels
 }
 
-/** UI-facing providers that always appear in the Agents list. */
+/** Provider tabs available in Add API key (not the Agents list — that uses `agents[]`). */
 export const UI_AGENT_PROVIDERS: AiProvider[] = ['groq', 'google', 'openrouter']
 
 export function getDefaultModel(): string {

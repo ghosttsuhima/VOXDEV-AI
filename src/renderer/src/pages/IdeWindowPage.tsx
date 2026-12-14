@@ -182,15 +182,19 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [agentMode, setAgentMode] = useState<AgentMode>('Agent')
   type AgentProvider = 'groq' | 'google' | 'openrouter'
   type AgentLabelMap = { groq: string; google: string; openrouter: string }
+  type SavedAgentRow = { id: string; name: string; provider: AgentProvider }
   const DEFAULT_AGENT_LABELS: AgentLabelMap = {
     groq: 'Groq',
     google: 'Google',
     openrouter: 'OpenRouter'
   }
+  const PROVIDER_FAMILY = DEFAULT_AGENT_LABELS
   const toUiProvider = (p: string | undefined | null): AgentProvider =>
     p === 'google' ? 'google' : p === 'openrouter' ? 'openrouter' : 'groq'
   const [provider, setProvider] = useState<AgentProvider>('groq')
   const [agentLabels, setAgentLabels] = useState<AgentLabelMap>(DEFAULT_AGENT_LABELS)
+  const [savedAgents, setSavedAgents] = useState<SavedAgentRow[]>([])
+  const [activeAgentId, setActiveAgentId] = useState<string | null>(null)
   const agentName = (p: AgentProvider, labels: AgentLabelMap = agentLabels): string =>
     labels[p] || DEFAULT_AGENT_LABELS[p]
   const applyAgentLabels = (labels?: Partial<AgentLabelMap> | null): AgentLabelMap => {
@@ -205,6 +209,15 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     }
     setAgentLabels(next)
     return next
+  }
+  const applySavedAgents = (
+    agents?: SavedAgentRow[] | null,
+    nextActiveId?: string | null
+  ): SavedAgentRow[] => {
+    const list = Array.isArray(agents) ? agents.slice(0, 50) : savedAgents
+    setSavedAgents(list)
+    if (nextActiveId !== undefined) setActiveAgentId(nextActiveId)
+    return list
   }
   const [model, setModel] = useState('Groq')
   const [modelMenu, setModelMenu] = useState(false)
@@ -223,7 +236,11 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const hasKeyFor = (p: AgentProvider): boolean =>
     p === 'groq' ? hasGroqKey : p === 'google' ? hasGoogleKey : hasOpenRouterKey
   const hasActiveKey = hasKeyFor(provider)
-  const agentLabel = agentName(provider)
+  const activeSaved =
+    (activeAgentId && savedAgents.find((a) => a.id === activeAgentId)) ||
+    savedAgents.find((a) => a.provider === provider) ||
+    null
+  const agentLabel = activeSaved?.name || agentName(provider)
   const [termTabs, setTermTabs] = useState<TermTab[]>([{ key: 'term-1', title: 'powershell' }])
   const [activeTermKey, setActiveTermKey] = useState('term-1')
   const [pendingRun, setPendingRun] = useState<{
@@ -269,6 +286,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         if (cancelled) return
         const uiProvider = toUiProvider(snap.provider)
         const labels = applyAgentLabels(snap.agentLabels)
+        const list = applySavedAgents(snap.agents, snap.activeAgentId ?? null)
         setProvider(uiProvider)
         setHasGroqKey(snap.hasGroqKey)
         setHasGoogleKey(snap.hasGoogleKey)
@@ -281,8 +299,13 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               : !!snap.hasOpenRouterKey
         setShowKeyForm(!activeHasKey)
         setKeyFormProvider(uiProvider)
-        setModel(agentName(uiProvider, labels))
-        setLabelDraft(agentName(uiProvider, labels))
+        const active =
+          (snap.activeAgentId && list.find((a) => a.id === snap.activeAgentId)) ||
+          list.find((a) => a.provider === uiProvider) ||
+          null
+        const display = active?.name || agentName(uiProvider, labels)
+        setModel(display)
+        setLabelDraft(display)
       } catch {
         /* ignore */
       }
@@ -857,20 +880,35 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     })
   }
 
-  const selectAgentProvider = async (next: AgentProvider): Promise<void> => {
+  const selectAgentProvider = async (
+    next: AgentProvider,
+    opts?: { agentId?: string; agentName?: string }
+  ): Promise<void> => {
     setProvider(next)
     setKeyFormProvider(next)
-    setModel(agentName(next))
-    setLabelDraft(agentName(next))
+    if (opts?.agentId) setActiveAgentId(opts.agentId)
+    const display = opts?.agentName || agentName(next)
+    setModel(display)
+    setLabelDraft(display)
     setShowKeyForm(!hasKeyFor(next))
     if (window.electronAPI?.aiSettingsSetProvider) {
-      const snap = await window.electronAPI.aiSettingsSetProvider({ provider: next })
+      const snap = await window.electronAPI.aiSettingsSetProvider({
+        provider: next,
+        agentId: opts?.agentId
+      })
       setHasGroqKey(snap.hasGroqKey)
       setHasGoogleKey(snap.hasGoogleKey)
       setHasOpenRouterKey(!!snap.hasOpenRouterKey)
       const labels = applyAgentLabels(snap.agentLabels)
-      setModel(agentName(next, labels))
-      setLabelDraft(agentName(next, labels))
+      const list = applySavedAgents(snap.agents, snap.activeAgentId ?? null)
+      const active =
+        (opts?.agentId && list.find((a) => a.id === opts.agentId)) ||
+        (snap.activeAgentId && list.find((a) => a.id === snap.activeAgentId)) ||
+        list.find((a) => a.provider === next) ||
+        null
+      const nextDisplay = active?.name || opts?.agentName || agentName(next, labels)
+      setModel(nextDisplay)
+      setLabelDraft(nextDisplay)
     }
     void window.electronAPI?.aiSettingsSetModel?.({ model: 'Auto' })
   }
@@ -909,30 +947,29 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         !!(snap?.hasOpenRouterKey ?? result.hasOpenRouterKey ?? hasOpenRouterKey)
       )
       const labels = applyAgentLabels(result.agentLabels ?? snap?.agentLabels)
+      const list = applySavedAgents(
+        result.agents ?? snap?.agents,
+        result.activeAgentId ?? snap?.activeAgentId ?? null
+      )
       const savedProvider = toUiProvider(result.provider ?? keyFormProvider)
       setProvider(savedProvider)
       setKeyFormProvider(savedProvider)
-      setModel(agentName(savedProvider, labels))
-      setLabelDraft(agentName(savedProvider, labels))
+      const active =
+        (result.activeAgentId && list.find((a) => a.id === result.activeAgentId)) ||
+        list.find((a) => a.name.toLowerCase() === agentLabelText.toLowerCase()) ||
+        list.find((a) => a.provider === savedProvider) ||
+        null
+      const saved = active?.name || agentName(savedProvider, labels)
+      setModel(saved)
+      setLabelDraft(saved)
       setShowKeyForm(false)
-      const saved = agentName(savedProvider, labels)
-      const keptParts: string[] = []
-      if (savedProvider !== 'groq' && (snap?.hasGroqKey ?? result.hasGroqKey)) {
-        keptParts.push(agentName('groq', labels))
-      }
-      if (savedProvider !== 'google' && (snap?.hasGoogleKey ?? result.hasGoogleKey)) {
-        keptParts.push(agentName('google', labels))
-      }
-      if (savedProvider !== 'openrouter' && (snap?.hasOpenRouterKey ?? result.hasOpenRouterKey)) {
-        keptParts.push(agentName('openrouter', labels))
-      }
-      const kept = keptParts.length ? ` ${keptParts.join(' + ')} kept.` : ''
+      const namesKept = list.map((a) => a.name).join(', ')
       const rebound =
         typeof result.reboundMessage === 'string' ? ` ${result.reboundMessage}` : ''
       showToast(
         result.labelOnly
-          ? `Agent name saved · ${saved}.${kept}`
-          : `${saved} API key saved (encrypted).${kept}${rebound}`
+          ? `Agent name saved · ${saved}.${list.length > 1 ? ` Agents: ${namesKept}.` : ''}`
+          : `${saved} API key saved (encrypted). Agents: ${namesKept || saved}.${rebound}`
       )
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Save failed')
@@ -947,18 +984,17 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       setHasGoogleKey(keyFormProvider === 'google' ? false : !!result?.hasGoogleKey)
       setHasOpenRouterKey(keyFormProvider === 'openrouter' ? false : !!result?.hasOpenRouterKey)
       if (result?.agentLabels) applyAgentLabels(result.agentLabels)
+      if (result?.agents) applySavedAgents(result.agents)
       setShowKeyForm(true)
       setKeyDraft('')
       setLabelDraft(agentName(keyFormProvider))
       if (keyInputRef.current) keyInputRef.current.value = ''
       const cleared = agentName(keyFormProvider)
-      const keptParts: string[] = []
-      if (keyFormProvider !== 'groq' && result?.hasGroqKey) keptParts.push(agentName('groq'))
-      if (keyFormProvider !== 'google' && result?.hasGoogleKey) keptParts.push(agentName('google'))
-      if (keyFormProvider !== 'openrouter' && result?.hasOpenRouterKey)
-        keptParts.push(agentName('openrouter'))
-      const kept = keptParts.length ? ` ${keptParts.join(' + ')} still saved.` : ''
-      showToast(`${cleared} API key cleared.${kept}`)
+      const agentsNote =
+        result?.agents && result.agents.length
+          ? ` Agents kept: ${result.agents.map((a) => a.name).join(', ')}.`
+          : ''
+      showToast(`${cleared} API key cleared.${agentsNote}`)
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Clear failed')
     }
@@ -2110,47 +2146,43 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   </button>
                   {modelMenu && (
                     <div className="iwp-model-menu" role="listbox" aria-label="Agents">
-                      {(
-                        [
-                          {
-                            id: agentName('groq'),
-                            provider: 'groq' as const,
-                            family: DEFAULT_AGENT_LABELS.groq,
-                            configured: hasGroqKey
-                          },
-                          {
-                            id: agentName('google'),
-                            provider: 'google' as const,
-                            family: DEFAULT_AGENT_LABELS.google,
-                            configured: hasGoogleKey
-                          },
-                          {
-                            id: agentName('openrouter'),
-                            provider: 'openrouter' as const,
-                            family: DEFAULT_AGENT_LABELS.openrouter,
-                            configured: hasOpenRouterKey
-                          }
-                        ] as const
-                      ).map((agent) => (
-                        <button
-                          key={agent.provider}
-                          type="button"
-                          className={provider === agent.provider ? 'is-selected' : ''}
-                          data-agent-provider={agent.provider}
-                          data-agent-label={agent.id}
-                          data-agent-family={agent.family}
-                          onClick={() => {
-                            setModelMenu(false)
-                            void selectAgentProvider(agent.provider)
-                          }}
-                        >
-                          {agent.id}
-                          <span style={{ opacity: 0.55, marginLeft: 6, fontSize: 11 }}>
-                            {agent.family}
-                          </span>
-                          {agent.configured ? '' : ' · add key'}
+                      {savedAgents.length === 0 ? (
+                        <button type="button" disabled>
+                          No agents yet — save a name in Add API key
                         </button>
-                      ))}
+                      ) : (
+                        savedAgents.map((agent) => (
+                          <button
+                            key={agent.id}
+                            type="button"
+                            className={
+                              activeAgentId === agent.id ||
+                              (!activeAgentId &&
+                                provider === agent.provider &&
+                                agentLabel === agent.name)
+                                ? 'is-selected'
+                                : ''
+                            }
+                            data-agent-id={agent.id}
+                            data-agent-provider={agent.provider}
+                            data-agent-label={agent.name}
+                            data-agent-family={PROVIDER_FAMILY[agent.provider]}
+                            onClick={() => {
+                              setModelMenu(false)
+                              void selectAgentProvider(agent.provider, {
+                                agentId: agent.id,
+                                agentName: agent.name
+                              })
+                            }}
+                          >
+                            {agent.name}
+                            <span style={{ opacity: 0.55, marginLeft: 6, fontSize: 11 }}>
+                              {PROVIDER_FAMILY[agent.provider]}
+                            </span>
+                            {hasKeyFor(agent.provider) ? '' : ' · add key'}
+                          </button>
+                        ))
+                      )}
                     </div>
                   )}
                 </div>

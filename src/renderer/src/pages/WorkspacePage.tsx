@@ -13,6 +13,7 @@ type NavTab = 'new-chat' | 'automations' | 'customize'
 type AgentProvider = 'groq' | 'google' | 'openrouter'
 type CenterChatMessage = { role: 'user' | 'assistant' | 'note'; text: string }
 type AgentLabelMap = { groq: string; google: string; openrouter: string }
+type SavedAgentRow = { id: string; name: string; provider: AgentProvider }
 
 const DEFAULT_AGENT_LABELS: AgentLabelMap = {
   groq: 'Groq',
@@ -20,10 +21,10 @@ const DEFAULT_AGENT_LABELS: AgentLabelMap = {
   openrouter: 'OpenRouter'
 }
 
+const PROVIDER_FAMILY: AgentLabelMap = DEFAULT_AGENT_LABELS
+
 const toUiProvider = (p: string | undefined | null): AgentProvider =>
   p === 'google' ? 'google' : p === 'openrouter' ? 'openrouter' : 'groq'
-
-const UI_AGENTS: AgentProvider[] = ['groq', 'google', 'openrouter']
 
 const keyPlaceholder = (p: AgentProvider): string =>
   p === 'groq' ? 'gsk_…' : p === 'openrouter' ? 'sk-or-…' : 'AIza…'
@@ -76,6 +77,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [hasGoogleKey, setHasGoogleKey] = useState(false)
   const [hasOpenRouterKey, setHasOpenRouterKey] = useState(false)
   const [agentLabels, setAgentLabels] = useState<AgentLabelMap>(DEFAULT_AGENT_LABELS)
+  const [savedAgents, setSavedAgents] = useState<SavedAgentRow[]>([])
+  const [activeAgentId, setActiveAgentId] = useState<string | null>(null)
   const [showKeyForm, setShowKeyForm] = useState(false)
   const [keyDraft, setKeyDraft] = useState('')
   const [labelDraft, setLabelDraft] = useState(DEFAULT_AGENT_LABELS.groq)
@@ -130,54 +133,76 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     return next
   }
 
-  // Always all UI slots (keyed by provider). Saving/renaming one never removes others.
+  const applySavedAgents = (
+    agents?: SavedAgentRow[] | null,
+    nextActiveId?: string | null
+  ): SavedAgentRow[] => {
+    const list = Array.isArray(agents) ? agents.slice(0, 50) : savedAgents
+    setSavedAgents(list)
+    if (nextActiveId !== undefined) setActiveAgentId(nextActiveId)
+    return list
+  }
+
+  // All named saved agents (many per provider). Never auto-removed on Save.
   const agentChoices: Array<{
     id: string
+    name: string
     provider: AgentProvider
     family: string
     configured: boolean
-  }> = UI_AGENTS.map((p) => ({
-    id: agentName(p),
-    provider: p,
-    family: DEFAULT_AGENT_LABELS[p],
-    configured: hasKeyFor(p)
+  }> = savedAgents.map((a) => ({
+    id: a.id,
+    name: a.name,
+    provider: a.provider,
+    family: PROVIDER_FAMILY[a.provider],
+    configured: hasKeyFor(a.provider)
   }))
 
-  const selectedAgentLabel = agentName(provider)
+  const activeSaved =
+    (activeAgentId && savedAgents.find((a) => a.id === activeAgentId)) ||
+    savedAgents.find((a) => a.provider === provider) ||
+    null
+  const selectedAgentLabel = activeSaved?.name || agentName(provider)
 
   const applyKeyFlags = (snap: {
     hasGroqKey: boolean
     hasGoogleKey: boolean
     hasOpenRouterKey?: boolean
     agentLabels?: Partial<AgentLabelMap>
+    agents?: SavedAgentRow[]
+    activeAgentId?: string | null
   }): void => {
     setHasGroqKey(snap.hasGroqKey)
     setHasGoogleKey(snap.hasGoogleKey)
     setHasOpenRouterKey(!!snap.hasOpenRouterKey)
     if (snap.agentLabels) applyAgentLabels(snap.agentLabels)
+    if (snap.agents) applySavedAgents(snap.agents, snap.activeAgentId ?? null)
   }
 
-  const pickAgent = async (next: AgentProvider): Promise<void> => {
-    setProvider(next)
-    setSelectedModel(agentName(next))
-    setLabelDraft(agentName(next))
+  const pickAgent = async (agent: SavedAgentRow): Promise<void> => {
+    setProvider(agent.provider)
+    setActiveAgentId(agent.id)
+    setSelectedModel(agent.name)
+    setLabelDraft(agent.name)
     setOpenDropdown(null)
-    setShowKeyForm(!hasKeyFor(next))
+    setShowKeyForm(!hasKeyFor(agent.provider))
     if (window.electronAPI?.aiSettingsSetProvider) {
-      const snap = await window.electronAPI.aiSettingsSetProvider({ provider: next })
+      const snap = await window.electronAPI.aiSettingsSetProvider({
+        provider: agent.provider,
+        agentId: agent.id
+      })
       applyKeyFlags(snap)
-      const labels = applyAgentLabels(snap.agentLabels)
-      setSelectedModel(agentName(next, labels))
-      setLabelDraft(agentName(next, labels))
+      setSelectedModel(agent.name)
+      setLabelDraft(agent.name)
     }
     void window.electronAPI?.aiSettingsSetModel?.({ model: 'Auto' })
   }
 
   const resolveChatModel = (label: string): string => {
-    const known = [agentName('groq'), agentName('google'), agentName('openrouter'), 'Auto']
-    if (known.includes(label) || !label.trim()) return 'Auto'
+    if (!label.trim() || label === 'Auto') return 'Auto'
+    if (savedAgents.some((a) => a.name === label)) return label
     if (label.includes('/') || label.startsWith('gemini-')) return label
-    return 'Auto'
+    return label
   }
 
   const applySnapshot = (
@@ -189,6 +214,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       hasGoogleKey: boolean
       hasOpenRouterKey?: boolean
       agentLabels?: Partial<AgentLabelMap>
+      agents?: SavedAgentRow[]
+      activeAgentId?: string | null
     },
     opts?: { revealKeyForm?: boolean }
   ): void => {
@@ -196,6 +223,11 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     setProvider(uiProvider)
     applyKeyFlags(snap)
     const labels = applyAgentLabels(snap.agentLabels)
+    const list = applySavedAgents(snap.agents, snap.activeAgentId ?? null)
+    const active =
+      (snap.activeAgentId && list.find((a) => a.id === snap.activeAgentId)) ||
+      list.find((a) => a.provider === uiProvider) ||
+      null
     const activeHasKey =
       uiProvider === 'groq'
         ? snap.hasGroqKey
@@ -204,8 +236,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           : !!snap.hasOpenRouterKey
     if (opts?.revealKeyForm) setShowKeyForm(true)
     else setShowKeyForm(!activeHasKey)
-    setSelectedModel(agentName(uiProvider, labels))
-    setLabelDraft(agentName(uiProvider, labels))
+    const display = active?.name || agentName(uiProvider, labels)
+    setSelectedModel(display)
+    setLabelDraft(display)
   }
 
   useEffect(() => {
@@ -307,20 +340,31 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       setHasGoogleKey(!!googleSaved)
       setHasOpenRouterKey(!!openRouterSaved)
       const labels = applyAgentLabels(result.agentLabels ?? snap?.agentLabels)
+      const list = applySavedAgents(
+        result.agents ?? snap?.agents,
+        result.activeAgentId ?? snap?.activeAgentId ?? null
+      )
       const uiProvider = toUiProvider(result.provider ?? snap?.provider ?? provider)
       setProvider(uiProvider)
-      setSelectedModel(agentName(uiProvider, labels))
-      setLabelDraft(agentName(uiProvider, labels))
+      const active =
+        (result.activeAgentId && list.find((a) => a.id === result.activeAgentId)) ||
+        list.find((a) => a.name.toLowerCase() === agentLabel.toLowerCase()) ||
+        list.find((a) => a.provider === uiProvider) ||
+        null
+      const display = active?.name || agentName(uiProvider, labels)
+      setSelectedModel(display)
+      setLabelDraft(display)
       setShowKeyForm(false)
       setKeyDraft('')
       if (keyInputRef.current) keyInputRef.current.value = ''
       const savedCount = [groqSaved, googleSaved, openRouterSaved].filter(Boolean).length
       const reboundNote = result.reboundMessage ? ` ${result.reboundMessage}` : ''
+      const namesKept = list.map((a) => a.name).join(', ')
       const flash = result.labelOnly
-        ? `Agent name saved · ${agentName(uiProvider, labels)}`
+        ? `Agent name saved · ${display}${list.length > 1 ? ` · ${list.length} agents` : ''}`
         : savedCount >= 2
-          ? `Add / update API key · ${savedCount} saved${reboundNote}`
-          : `Add / update API key · ${agentName(uiProvider, labels)} saved${reboundNote}`
+          ? `Add / update API key · ${savedCount} keys · agents: ${namesKept}${reboundNote}`
+          : `Add / update API key · ${display} saved${reboundNote}`
       flashKeySaved(flash)
     } catch (error) {
       setMessages((current) => [
@@ -343,6 +387,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       setHasGoogleKey(provider === 'google' ? false : !!result?.hasGoogleKey)
       setHasOpenRouterKey(provider === 'openrouter' ? false : !!result?.hasOpenRouterKey)
       if (result?.agentLabels) applyAgentLabels(result.agentLabels)
+      if (result?.agents) applySavedAgents(result.agents)
       setShowKeyForm(true)
       setKeyDraft('')
       setLabelDraft(agentName(provider))
@@ -353,10 +398,14 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       if (provider !== 'google' && result?.hasGoogleKey) keptParts.push(agentName('google'))
       if (provider !== 'openrouter' && result?.hasOpenRouterKey)
         keptParts.push(agentName('openrouter'))
+      const agentsNote =
+        result?.agents && result.agents.length
+          ? ` Agents kept: ${result.agents.map((a) => a.name).join(', ')}.`
+          : ''
       const kept = keptParts.length ? ` ${keptParts.join(' + ')} still saved.` : ''
       setMessages((current) => [
         ...current,
-        { role: 'note', text: `${cleared} API key cleared.${kept}` }
+        { role: 'note', text: `${cleared} API key cleared.${kept}${agentsNote}` }
       ])
     } catch (error) {
       setMessages((current) => [
@@ -1216,7 +1265,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     </button>
 
                     <div className="ide-prompt-actions__right" onClick={(e) => e.stopPropagation()}>
-                      {/* Agents list: only Groq + Google; backend picks the model */}
+                      {/* Agents list: every named saved agent (cap 50); Save never removes siblings */}
                       <div className="ide-dropdown">
                         <button
                           type="button"
@@ -1248,23 +1297,46 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                             role="listbox"
                             aria-label="Agents"
                           >
-                            {agentChoices.map((agent) => (
-                              <button
-                                key={agent.provider}
-                                type="button"
-                                className={provider === agent.provider ? 'is-selected' : ''}
-                                onClick={() => void pickAgent(agent.provider)}
-                                data-agent-provider={agent.provider}
-                                data-agent-label={agent.id}
-                                data-agent-family={agent.family}
-                              >
-                                <span className="ide-agent-choice__name">{agent.id}</span>
-                                <span className="ide-agent-choice__family">{agent.family}</span>
-                                {!agent.configured ? (
-                                  <span className="ide-agent-choice__need"> · add key</span>
-                                ) : null}
+                            {agentChoices.length === 0 ? (
+                              <button type="button" disabled>
+                                <span className="ide-agent-choice__name">No agents yet</span>
+                                <span className="ide-agent-choice__family">
+                                  Save a name in Add API key
+                                </span>
                               </button>
-                            ))}
+                            ) : (
+                              agentChoices.map((agent) => (
+                                <button
+                                  key={agent.id}
+                                  type="button"
+                                  className={
+                                    activeAgentId === agent.id ||
+                                    (!activeAgentId &&
+                                      provider === agent.provider &&
+                                      selectedAgentLabel === agent.name)
+                                      ? 'is-selected'
+                                      : ''
+                                  }
+                                  onClick={() =>
+                                    void pickAgent({
+                                      id: agent.id,
+                                      name: agent.name,
+                                      provider: agent.provider
+                                    })
+                                  }
+                                  data-agent-id={agent.id}
+                                  data-agent-provider={agent.provider}
+                                  data-agent-label={agent.name}
+                                  data-agent-family={agent.family}
+                                >
+                                  <span className="ide-agent-choice__name">{agent.name}</span>
+                                  <span className="ide-agent-choice__family">{agent.family}</span>
+                                  {!agent.configured ? (
+                                    <span className="ide-agent-choice__need"> · add key</span>
+                                  ) : null}
+                                </button>
+                              ))
+                            )}
                           </div>
                         )}
                       </div>

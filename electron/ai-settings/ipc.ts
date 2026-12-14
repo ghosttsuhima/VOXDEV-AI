@@ -9,12 +9,15 @@ import {
   getDefaultProvider,
   getSecretsLocations,
   hasProviderApiKey,
+  listSavedAgents,
   readAiConfig,
   registerProjectSecretsRoot,
-  setProviderAgentLabel,
+  removeSavedAgent,
   setProviderApiKey,
+  upsertSavedAgent,
   writeAiConfig,
-  type AgentLabels
+  type AgentLabels,
+  type SavedAgent
 } from './store'
 import { detectKeyKind, providerDisplayName } from './keyFingerprint'
 
@@ -35,6 +38,8 @@ export type AiSettingsSnapshot = {
     google: string
     openrouter: string
   }
+  agents: SavedAgent[]
+  activeAgentId: string | null
 }
 
 function resolvedLabels(map?: AgentLabels | null): AiSettingsSnapshot['agentLabels'] {
@@ -61,7 +66,9 @@ function snapshot(): AiSettingsSnapshot {
     hasGroqKey: hasProviderApiKey('groq'),
     hasGoogleKey: hasProviderApiKey('google'),
     hasOpenRouterKey: hasProviderApiKey('openrouter'),
-    agentLabels: resolvedLabels(config.agentLabels)
+    agentLabels: resolvedLabels(config.agentLabels),
+    agents: config.agents,
+    activeAgentId: config.activeAgentId
   }
 }
 
@@ -91,9 +98,14 @@ export function registerAiSettingsIpc(): void {
 
   ipcMain.handle(
     'ai-settings:set-provider',
-    (_event, payload: { provider: string }): AiSettingsSnapshot => {
+    (_event, payload: { provider: string; agentId?: string }): AiSettingsSnapshot => {
       const provider = asProvider(payload?.provider)
-      writeAiConfig({ provider, model: 'Auto' })
+      const agentId = typeof payload?.agentId === 'string' ? payload.agentId : undefined
+      writeAiConfig({
+        provider,
+        model: 'Auto',
+        ...(agentId ? { activeAgentId: agentId } : {})
+      })
       return snapshot()
     }
   )
@@ -102,7 +114,7 @@ export function registerAiSettingsIpc(): void {
     'ai-settings:set-key',
     (
       _event,
-      payload: { key: string; provider?: string; agentLabel?: string }
+      payload: { key: string; provider?: string; agentLabel?: string; agentId?: string }
     ): {
       ok: boolean
       hasApiKey?: boolean
@@ -111,6 +123,8 @@ export function registerAiSettingsIpc(): void {
       hasOpenRouterKey?: boolean
       provider?: AiProvider
       agentLabels?: AiSettingsSnapshot['agentLabels']
+      agents?: SavedAgent[]
+      activeAgentId?: string | null
       labelOnly?: boolean
       reboundFrom?: AiProvider
       reboundTo?: AiProvider
@@ -124,32 +138,43 @@ export function registerAiSettingsIpc(): void {
           typeof payload?.agentLabel === 'string'
             ? payload.agentLabel
             : defaultAgentLabel(tabProvider)
+        const agentId = typeof payload?.agentId === 'string' ? payload.agentId : undefined
         const flagsOf = () => ({
           hasGroqKey: hasProviderApiKey('groq'),
           hasGoogleKey: hasProviderApiKey('google'),
           hasOpenRouterKey: hasProviderApiKey('openrouter')
         })
 
-        // Label-only update when key field is empty but this provider already has a key.
-        // Never clears sibling keys/labels.
+        // Label-only: upsert named agent; never remove siblings; never clear keys.
         if (!key) {
           if (!hasProviderApiKey(tabProvider)) {
-            return { ok: false, hasApiKey: false, provider: tabProvider, ...flagsOf(), error: 'Empty key' }
+            return {
+              ok: false,
+              hasApiKey: false,
+              provider: tabProvider,
+              ...flagsOf(),
+              error: 'Empty key'
+            }
           }
-          setProviderAgentLabel(tabProvider, labelRaw)
-          writeAiConfig({ provider: tabProvider, model: 'Auto' })
+          const { agent } = upsertSavedAgent({
+            name: labelRaw,
+            provider: tabProvider,
+            id: agentId
+          })
+          writeAiConfig({ provider: tabProvider, model: 'Auto', activeAgentId: agent.id })
+          const snap = snapshot()
           return {
             ok: true,
             hasApiKey: true,
             ...flagsOf(),
             provider: tabProvider,
-            agentLabels: resolvedLabels(),
+            agentLabels: snap.agentLabels,
+            agents: snap.agents,
+            activeAgentId: snap.activeAgentId,
             labelOnly: true
           }
         }
 
-        // Bind by key fingerprint when the prefix clearly disagrees with the tab.
-        // Agent name alone never forces Google — sk-or-… always lands on OpenRouter.
         const kind = detectKeyKind(key)
         let provider: AiProvider = tabProvider
         let reboundFrom: AiProvider | undefined
@@ -158,23 +183,26 @@ export function registerAiSettingsIpc(): void {
           reboundFrom = tabProvider
         }
 
-        // Side-by-side: only writes this provider's file; never clears siblings.
+        // Side-by-side key file; upsert named agent only — never removes other agents.
         setProviderApiKey(provider, key)
-        setProviderAgentLabel(provider, labelRaw)
-        // If we rebound off another tab, reset that tab's label so "meta" isn't stuck on Google.
-        if (reboundFrom) {
-          setProviderAgentLabel(reboundFrom, defaultAgentLabel(reboundFrom))
-        }
-        writeAiConfig({ provider, model: 'Auto' })
+        const { agent } = upsertSavedAgent({
+          name: labelRaw,
+          provider,
+          id: agentId
+        })
+        writeAiConfig({ provider, model: 'Auto', activeAgentId: agent.id })
         const flags = flagsOf()
         const saved = hasProviderApiKey(provider)
+        const snap = snapshot()
         if (!saved) {
           return {
             ok: false,
             hasApiKey: false,
             ...flags,
             provider,
-            agentLabels: resolvedLabels(),
+            agentLabels: snap.agentLabels,
+            agents: snap.agents,
+            activeAgentId: snap.activeAgentId,
             error: 'Key write did not persist'
           }
         }
@@ -183,14 +211,14 @@ export function registerAiSettingsIpc(): void {
           hasApiKey: true,
           ...flags,
           provider,
-          agentLabels: resolvedLabels(),
+          agentLabels: snap.agentLabels,
+          agents: snap.agents,
+          activeAgentId: snap.activeAgentId,
           ...(reboundFrom
             ? {
-                error: undefined,
-                // Surface rebinding as a soft note via optional field on the wire.
                 reboundFrom,
                 reboundTo: provider,
-                reboundMessage: `Key looks like ${providerDisplayName(provider)} — saved under ${providerDisplayName(provider)} (not ${providerDisplayName(reboundFrom)}).`
+                reboundMessage: `Key looks like ${providerDisplayName(provider)} — saved under ${providerDisplayName(provider)} (not ${providerDisplayName(reboundFrom)}). Agent “${agent.name}” kept; other agents unchanged.`
               }
             : {})
         }
@@ -203,6 +231,28 @@ export function registerAiSettingsIpc(): void {
             hasGoogleKey: hasProviderApiKey('google'),
             hasOpenRouterKey: hasProviderApiKey('openrouter')
           },
+          agents: listSavedAgents(),
+          error: error instanceof Error ? error.message : String(error)
+        }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'ai-settings:remove-agent',
+    (
+      _event,
+      payload: { agentId?: string }
+    ): AiSettingsSnapshot & { ok: boolean; error?: string } => {
+      try {
+        const id = typeof payload?.agentId === 'string' ? payload.agentId.trim() : ''
+        if (!id) return { ok: false, ...snapshot(), error: 'Missing agent id' }
+        removeSavedAgent(id)
+        return { ok: true, ...snapshot() }
+      } catch (error) {
+        return {
+          ok: false,
+          ...snapshot(),
           error: error instanceof Error ? error.message : String(error)
         }
       }
@@ -213,15 +263,14 @@ export function registerAiSettingsIpc(): void {
     'ai-settings:set-agent-label',
     (
       _event,
-      payload: { provider?: string; agentLabel?: string }
+      payload: { provider?: string; agentLabel?: string; agentId?: string }
     ): AiSettingsSnapshot & { ok: boolean; error?: string } => {
       try {
         const provider = asProvider(payload?.provider ?? readAiConfig().provider)
         const labelRaw =
           typeof payload?.agentLabel === 'string' ? payload.agentLabel : defaultAgentLabel(provider)
-        // Only touches this provider's label; sibling labels + all keys stay.
-        setProviderAgentLabel(provider, labelRaw)
-        writeAiConfig({ provider, model: 'Auto' })
+        const agentId = typeof payload?.agentId === 'string' ? payload.agentId : undefined
+        upsertSavedAgent({ name: labelRaw, provider, id: agentId })
         return { ok: true, ...snapshot() }
       } catch (error) {
         return {
@@ -244,17 +293,21 @@ export function registerAiSettingsIpc(): void {
       hasGoogleKey?: boolean
       hasOpenRouterKey?: boolean
       agentLabels?: AiSettingsSnapshot['agentLabels']
+      agents?: SavedAgent[]
       error?: string
     } => {
       try {
         const provider = asProvider(payload?.provider ?? readAiConfig().provider)
+        // Clears key only — named agents stay in the list until explicitly removed.
         clearProviderApiKey(provider)
+        const snap = snapshot()
         return {
           ok: true,
-          hasGroqKey: hasProviderApiKey('groq'),
-          hasGoogleKey: hasProviderApiKey('google'),
-          hasOpenRouterKey: hasProviderApiKey('openrouter'),
-          agentLabels: resolvedLabels()
+          hasGroqKey: snap.hasGroqKey,
+          hasGoogleKey: snap.hasGoogleKey,
+          hasOpenRouterKey: snap.hasOpenRouterKey,
+          agentLabels: snap.agentLabels,
+          agents: snap.agents
         }
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) }

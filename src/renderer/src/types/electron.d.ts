@@ -20,6 +20,29 @@ export interface DirEntry {
   isDirectory: boolean
 }
 
+export type SavedAgent = {
+  id: string
+  name: string
+  provider: 'groq' | 'google' | 'openrouter'
+}
+
+export type AiSettingsSnapshot = {
+  provider: 'groq' | 'google' | 'openrouter'
+  model: string
+  settingsDir: string
+  projectSecretsDir: string | null
+  projectRoot: string | null
+  defaultModel: string
+  defaultProvider: 'groq' | 'google' | 'openrouter'
+  hasApiKey: boolean
+  hasGroqKey: boolean
+  hasGoogleKey: boolean
+  hasOpenRouterKey: boolean
+  agentLabels: { groq: string; google: string; openrouter: string }
+  agents: SavedAgent[]
+  activeAgentId: string | null
+}
+
 export interface ElectronAPI {
   login: (credentials: LoginCredentials) => Promise<LoginResponse>
   oauthLogin: (provider: 'github' | 'google') => Promise<LoginResponse>
@@ -73,52 +96,17 @@ export interface ElectronAPI {
   onTerminalExit?: (handler: (payload: { id: string; exitCode: number }) => void) => () => void
   onRunActiveFile?: (handler: () => void) => () => void
 
-  aiSettingsGet?: () => Promise<{
+  aiSettingsGet?: () => Promise<AiSettingsSnapshot>
+  aiSettingsRegisterProject?: (payload: { folderPath: string }) => Promise<AiSettingsSnapshot>
+  aiSettingsSetProvider?: (payload: {
     provider: 'groq' | 'google' | 'openrouter'
-    model: string
-    settingsDir: string
-    projectSecretsDir: string | null
-    projectRoot: string | null
-    defaultModel: string
-    defaultProvider: 'groq' | 'google' | 'openrouter'
-    hasApiKey: boolean
-    hasGroqKey: boolean
-    hasGoogleKey: boolean
-    hasOpenRouterKey: boolean
-    agentLabels: { groq: string; google: string; openrouter: string }
-  }>
-  aiSettingsRegisterProject?: (payload: { folderPath: string }) => Promise<{
-    provider: 'groq' | 'google' | 'openrouter'
-    model: string
-    settingsDir: string
-    projectSecretsDir: string | null
-    projectRoot: string | null
-    defaultModel: string
-    defaultProvider: 'groq' | 'google' | 'openrouter'
-    hasApiKey: boolean
-    hasGroqKey: boolean
-    hasGoogleKey: boolean
-    hasOpenRouterKey: boolean
-    agentLabels: { groq: string; google: string; openrouter: string }
-  }>
-  aiSettingsSetProvider?: (payload: { provider: 'groq' | 'google' | 'openrouter' }) => Promise<{
-    provider: 'groq' | 'google' | 'openrouter'
-    model: string
-    settingsDir: string
-    projectSecretsDir: string | null
-    projectRoot: string | null
-    defaultModel: string
-    defaultProvider: 'groq' | 'google' | 'openrouter'
-    hasApiKey: boolean
-    hasGroqKey: boolean
-    hasGoogleKey: boolean
-    hasOpenRouterKey: boolean
-    agentLabels: { groq: string; google: string; openrouter: string }
-  }>
+    agentId?: string
+  }) => Promise<AiSettingsSnapshot>
   aiSettingsSetKey?: (payload: {
     key: string
     provider?: 'groq' | 'google' | 'openrouter'
     agentLabel?: string
+    agentId?: string
   }) => Promise<{
     ok: boolean
     hasApiKey?: boolean
@@ -127,6 +115,8 @@ export interface ElectronAPI {
     hasOpenRouterKey?: boolean
     provider?: 'groq' | 'google' | 'openrouter'
     agentLabels?: { groq: string; google: string; openrouter: string }
+    agents?: SavedAgent[]
+    activeAgentId?: string | null
     labelOnly?: boolean
     reboundFrom?: 'groq' | 'google' | 'openrouter'
     reboundTo?: 'groq' | 'google' | 'openrouter'
@@ -136,16 +126,11 @@ export interface ElectronAPI {
   aiSettingsSetAgentLabel?: (payload: {
     provider?: 'groq' | 'google' | 'openrouter'
     agentLabel?: string
-  }) => Promise<{
-    ok: boolean
-    provider: 'groq' | 'google' | 'openrouter'
-    model: string
-    hasGroqKey: boolean
-    hasGoogleKey: boolean
-    hasOpenRouterKey: boolean
-    agentLabels: { groq: string; google: string; openrouter: string }
-    error?: string
-  }>
+    agentId?: string
+  }) => Promise<AiSettingsSnapshot & { ok: boolean; error?: string }>
+  aiSettingsRemoveAgent?: (payload: {
+    agentId: string
+  }) => Promise<AiSettingsSnapshot & { ok: boolean; error?: string }>
   aiSettingsClearKey?: (payload?: {
     provider?: 'groq' | 'google' | 'openrouter'
   }) => Promise<{
@@ -154,20 +139,10 @@ export interface ElectronAPI {
     hasGoogleKey?: boolean
     hasOpenRouterKey?: boolean
     agentLabels?: { groq: string; google: string; openrouter: string }
+    agents?: SavedAgent[]
     error?: string
   }>
-  aiSettingsSetModel?: (payload: { model: string }) => Promise<{
-    provider: 'groq' | 'google' | 'openrouter'
-    model: string
-    settingsDir: string
-    defaultModel: string
-    defaultProvider: 'groq' | 'google' | 'openrouter'
-    hasApiKey: boolean
-    hasGroqKey: boolean
-    hasGoogleKey: boolean
-    hasOpenRouterKey: boolean
-    agentLabels: { groq: string; google: string; openrouter: string }
-  }>
+  aiSettingsSetModel?: (payload: { model: string }) => Promise<AiSettingsSnapshot>
   aiListModels?: () => Promise<{
     ok: true
     models: Array<{

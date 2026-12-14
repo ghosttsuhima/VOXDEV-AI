@@ -8,6 +8,29 @@ export interface DirEntry {
   isDirectory: boolean
 }
 
+type SavedAgent = {
+  id: string
+  name: string
+  provider: 'groq' | 'google' | 'openrouter'
+}
+
+type AiSettingsSnapshot = {
+  provider: 'groq' | 'google' | 'openrouter'
+  model: string
+  settingsDir: string
+  projectSecretsDir: string | null
+  projectRoot: string | null
+  defaultModel: string
+  defaultProvider: 'groq' | 'google' | 'openrouter'
+  hasApiKey: boolean
+  hasGroqKey: boolean
+  hasGoogleKey: boolean
+  hasOpenRouterKey: boolean
+  agentLabels: { groq: string; google: string; openrouter: string }
+  agents: SavedAgent[]
+  activeAgentId: string | null
+}
+
 // Window controls for the frameless titlebar
 const api = {
   minimizeWindow: (): void => ipcRenderer.send('window:minimize'),
@@ -104,52 +127,19 @@ const authAPI = {
     return () => ipcRenderer.removeListener('ide:run-active-file', listener)
   },
 
-  aiSettingsGet: (): Promise<{
+  aiSettingsGet: (): Promise<AiSettingsSnapshot> => ipcRenderer.invoke('ai-settings:get'),
+  aiSettingsRegisterProject: (payload: {
+    folderPath: string
+  }): Promise<AiSettingsSnapshot> => ipcRenderer.invoke('ai-settings:register-project', payload),
+  aiSettingsSetProvider: (payload: {
     provider: 'groq' | 'google' | 'openrouter'
-    model: string
-    settingsDir: string
-    projectSecretsDir: string | null
-    projectRoot: string | null
-    defaultModel: string
-    defaultProvider: 'groq' | 'google' | 'openrouter'
-    hasApiKey: boolean
-    hasGroqKey: boolean
-    hasGoogleKey: boolean
-    hasOpenRouterKey: boolean
-    agentLabels: { groq: string; google: string; openrouter: string }
-  }> => ipcRenderer.invoke('ai-settings:get'),
-  aiSettingsRegisterProject: (payload: { folderPath: string }): Promise<{
-    provider: 'groq' | 'google' | 'openrouter'
-    model: string
-    settingsDir: string
-    projectSecretsDir: string | null
-    projectRoot: string | null
-    defaultModel: string
-    defaultProvider: 'groq' | 'google' | 'openrouter'
-    hasApiKey: boolean
-    hasGroqKey: boolean
-    hasGoogleKey: boolean
-    hasOpenRouterKey: boolean
-    agentLabels: { groq: string; google: string; openrouter: string }
-  }> => ipcRenderer.invoke('ai-settings:register-project', payload),
-  aiSettingsSetProvider: (payload: { provider: 'groq' | 'google' | 'openrouter' }): Promise<{
-    provider: 'groq' | 'google' | 'openrouter'
-    model: string
-    settingsDir: string
-    projectSecretsDir: string | null
-    projectRoot: string | null
-    defaultModel: string
-    defaultProvider: 'groq' | 'google' | 'openrouter'
-    hasApiKey: boolean
-    hasGroqKey: boolean
-    hasGoogleKey: boolean
-    hasOpenRouterKey: boolean
-    agentLabels: { groq: string; google: string; openrouter: string }
-  }> => ipcRenderer.invoke('ai-settings:set-provider', payload),
+    agentId?: string
+  }): Promise<AiSettingsSnapshot> => ipcRenderer.invoke('ai-settings:set-provider', payload),
   aiSettingsSetKey: (payload: {
     key: string
     provider?: 'groq' | 'google' | 'openrouter'
     agentLabel?: string
+    agentId?: string
   }): Promise<{
     ok: boolean
     hasApiKey?: boolean
@@ -158,6 +148,8 @@ const authAPI = {
     hasOpenRouterKey?: boolean
     provider?: 'groq' | 'google' | 'openrouter'
     agentLabels?: { groq: string; google: string; openrouter: string }
+    agents?: SavedAgent[]
+    activeAgentId?: string | null
     labelOnly?: boolean
     reboundFrom?: 'groq' | 'google' | 'openrouter'
     reboundTo?: 'groq' | 'google' | 'openrouter'
@@ -167,16 +159,13 @@ const authAPI = {
   aiSettingsSetAgentLabel: (payload: {
     provider?: 'groq' | 'google' | 'openrouter'
     agentLabel?: string
-  }): Promise<{
-    ok: boolean
-    provider: 'groq' | 'google' | 'openrouter'
-    model: string
-    hasGroqKey: boolean
-    hasGoogleKey: boolean
-    hasOpenRouterKey: boolean
-    agentLabels: { groq: string; google: string; openrouter: string }
-    error?: string
-  }> => ipcRenderer.invoke('ai-settings:set-agent-label', payload),
+    agentId?: string
+  }): Promise<AiSettingsSnapshot & { ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('ai-settings:set-agent-label', payload),
+  aiSettingsRemoveAgent: (payload: {
+    agentId: string
+  }): Promise<AiSettingsSnapshot & { ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('ai-settings:remove-agent', payload),
   aiSettingsClearKey: (payload?: {
     provider?: 'groq' | 'google' | 'openrouter'
   }): Promise<{
@@ -185,20 +174,11 @@ const authAPI = {
     hasGoogleKey?: boolean
     hasOpenRouterKey?: boolean
     agentLabels?: { groq: string; google: string; openrouter: string }
+    agents?: SavedAgent[]
     error?: string
   }> => ipcRenderer.invoke('ai-settings:clear-key', payload),
-  aiSettingsSetModel: (payload: { model: string }): Promise<{
-    provider: 'groq' | 'google' | 'openrouter'
-    model: string
-    settingsDir: string
-    defaultModel: string
-    defaultProvider: 'groq' | 'google' | 'openrouter'
-    hasApiKey: boolean
-    hasGroqKey: boolean
-    hasGoogleKey: boolean
-    hasOpenRouterKey: boolean
-    agentLabels: { groq: string; google: string; openrouter: string }
-  }> => ipcRenderer.invoke('ai-settings:set-model', payload),
+  aiSettingsSetModel: (payload: { model: string }): Promise<AiSettingsSnapshot> =>
+    ipcRenderer.invoke('ai-settings:set-model', payload),
 
   aiAsk: (payload: {
     question: string
