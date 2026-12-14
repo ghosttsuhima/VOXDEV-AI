@@ -1044,7 +1044,14 @@
     flex-direction: column;
     gap: 16px;
     padding: 4px 2px 8px;
-    scrollbar-width: thin;
+    scrollbar-width: none; /* Firefox — hide bar, keep wheel/keys scroll */
+    -ms-overflow-style: none;
+  }
+
+  .iwp-agent-messages::-webkit-scrollbar {
+    display: none; /* Chromium / Electron */
+    width: 0;
+    height: 0;
   }
   
   /* Glass/Cursor plain chat — no speech bubbles; proposals keep interactive chrome */

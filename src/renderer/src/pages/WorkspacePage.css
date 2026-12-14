@@ -485,7 +485,14 @@
   overflow-y: auto;
   margin-bottom: 6px;
   padding: 8px 4px 12px;
-  scrollbar-width: thin;
+  scrollbar-width: none; /* Firefox — hide bar, keep wheel/keys scroll */
+  -ms-overflow-style: none;
+}
+
+.ide-center-chat::-webkit-scrollbar {
+  display: none; /* Chromium / Electron */
+  width: 0;
+  height: 0;
 }
 
 .ide-composer-wrap--chatting .ide-below-composer {
