@@ -694,7 +694,7 @@
   right: 0;
 }
 
-/* Agents list (up to 50 names) — must scroll when taller than the viewport */
+/* Agents list (up to 50 names) — scroll via wheel/trackpad/keys; no visible scrollbar */
 .ide-dropdown__menu--agents,
 .ide-dropdown__menu[aria-label='Agents'] {
   max-height: min(50vh, 320px);
@@ -702,7 +702,15 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  scrollbar-gutter: stable;
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* legacy Edge */
+}
+
+.ide-dropdown__menu--agents::-webkit-scrollbar,
+.ide-dropdown__menu[aria-label='Agents']::-webkit-scrollbar {
+  display: none; /* Chromium / Electron */
+  width: 0;
+  height: 0;
 }
 
 .ide-dropdown__menu--models {

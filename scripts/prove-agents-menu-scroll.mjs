@@ -18,10 +18,14 @@ const cssIde = fs.readFileSync(
 
 const homeHas =
   /ide-dropdown__menu--agents[\s\S]*?max-height:\s*min\(50vh,\s*320px\)/.test(cssHome) &&
-  /ide-dropdown__menu--agents[\s\S]*?overflow-y:\s*auto/.test(cssHome)
+  /ide-dropdown__menu--agents[\s\S]*?overflow-y:\s*auto/.test(cssHome) &&
+  /ide-dropdown__menu--agents[\s\S]*?scrollbar-width:\s*none/.test(cssHome) &&
+  /ide-dropdown__menu--agents::-webkit-scrollbar[\s\S]*?display:\s*none/.test(cssHome)
 const ideHas =
   /\.iwp-model-menu\s*\{[\s\S]*?max-height:\s*min\(50vh,\s*320px\)/.test(cssIde) &&
-  /\.iwp-model-menu\s*\{[\s\S]*?overflow-y:\s*auto/.test(cssIde)
+  /\.iwp-model-menu\s*\{[\s\S]*?overflow-y:\s*auto/.test(cssIde) &&
+  /\.iwp-model-menu\s*\{[\s\S]*?scrollbar-width:\s*none/.test(cssIde) &&
+  /\.iwp-model-menu::-webkit-scrollbar[\s\S]*?display:\s*none/.test(cssIde)
 
 const staticProof = { homeHas, ideHas }
 
@@ -146,6 +150,19 @@ try {
           last &&
           last.getBoundingClientRect().bottom <= menu.getBoundingClientRect().bottom + 2
 
+        // Scrollbar must be visually hidden while overflow still scrolls.
+        const scrollbarWidth = cs.scrollbarWidth || null
+        const msOverflowStyle = cs.msOverflowStyle || null
+        const webkitBar = getComputedStyle(menu, '::-webkit-scrollbar')
+        const webkitBarDisplay = webkitBar?.display || null
+        const webkitBarWidth = webkitBar?.width || null
+        const layoutDelta = Math.abs(menu.offsetWidth - menu.clientWidth)
+        const noVisibleBar =
+          scrollbarWidth === 'none' ||
+          webkitBarDisplay === 'none' ||
+          webkitBarWidth === '0px' ||
+          layoutDelta <= 1
+
         pad.remove()
 
         return {
@@ -153,8 +170,13 @@ try {
           className: menu.className,
           maxHeight: cs.maxHeight,
           overflowY: cs.overflowY,
+          scrollbarWidth,
+          msOverflowStyle,
+          webkitBarDisplay,
+          webkitBarWidth,
+          layoutDelta,
+          noVisibleBar,
           clientHeight: menu.clientHeight,
-          scrollHeightBeforePadRemoved: null,
           canOverflow,
           scrolled,
           lastVisible: !!lastVisible,
@@ -178,7 +200,8 @@ const liveOk =
   !live.error &&
   /auto|scroll/i.test(String(live.overflowY || '')) &&
   live.canOverflow === true &&
-  live.scrolled === true
+  live.scrolled === true &&
+  live.noVisibleBar === true
 
 const ok = cssOk && (live.skipped ? true : liveOk)
 
