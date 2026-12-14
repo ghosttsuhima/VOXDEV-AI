@@ -232,7 +232,11 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       if (!window.electronAPI?.aiSettingsGet) return
       try {
         const snap = await window.electronAPI.aiSettingsGet()
-        if (!cancelled) setHasAiKey(snap.hasApiKey)
+        if (!cancelled) {
+          setHasAiKey(snap.hasApiKey)
+          // Make key entry obvious until a key is saved.
+          if (!snap.hasApiKey) setShowApiKeyForm(true)
+        }
       } catch {
         /* ignore */
       }
@@ -1711,10 +1715,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               <div className="iwp-agent-header__actions">
                 <button
                   type="button"
-                  title={hasAiKey ? 'Update API key' : 'Set API key'}
+                  className={`iwp-agent-key-btn ${hasAiKey ? 'is-set' : 'is-needed'}`}
+                  title={hasAiKey ? 'Update Anthropic API key' : 'Set Anthropic API key'}
+                  aria-label={hasAiKey ? 'Update Anthropic API key' : 'Set Anthropic API key'}
                   onClick={() => setShowApiKeyForm((open) => !open)}
                 >
-                  ⌂
+                  API Key
                 </button>
                 <button
                   type="button"
@@ -1736,8 +1742,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               </div>
             </div>
             {showApiKeyForm && (
-              <div className="iwp-agent-keyform">
-                <label htmlFor="iwp-anthropic-key">Anthropic API key</label>
+              <div className="iwp-agent-keyform" role="region" aria-label="Anthropic API key">
+                <strong className="iwp-agent-keyform__title">Enter Anthropic API key</strong>
+                <label htmlFor="iwp-anthropic-key">Paste your key here (not in chat)</label>
                 <input
                   id="iwp-anthropic-key"
                   type="password"
@@ -1745,10 +1752,16 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   placeholder="sk-ant-…"
                   value={apiKeyDraft}
                   onChange={(event) => setApiKeyDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      void saveApiKey()
+                    }
+                  }}
                 />
                 <div className="iwp-agent-keyform__actions">
                   <button type="button" onClick={() => void saveApiKey()}>
-                    Save
+                    Save key
                   </button>
                   {hasAiKey && (
                     <button type="button" onClick={() => void clearApiKey()}>
@@ -1756,15 +1769,21 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                     </button>
                   )}
                   <button type="button" onClick={() => setShowApiKeyForm(false)}>
-                    Cancel
+                    {hasAiKey ? 'Close' : 'Later'}
                   </button>
                 </div>
                 <p className="iwp-agent-keyform__hint">
-                  Stored encrypted under userData/ai-settings (never in source).
+                  Encrypted in app userData/ai-settings (never committed to source).
                 </p>
               </div>
             )}
             <div className="iwp-agent-messages">
+              {!hasAiKey && !showApiKeyForm && messages.length === 0 && (
+                <div className="iwp-msg iwp-msg--note">
+                  Set your Anthropic API key first — click <strong>API Key</strong> in the Agents header,
+                  paste in the app, then Save.
+                </div>
+              )}
               {messages.map((message, index) => {
                 if (message.role === 'proposal') {
                   return (

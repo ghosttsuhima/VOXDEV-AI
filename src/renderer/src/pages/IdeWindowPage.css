@@ -983,13 +983,41 @@
     color: #cfcfcf;
   }
 
+  .iwp-agent-key-btn {
+    border: 1px solid #4a4030 !important;
+    border-radius: 999px !important;
+    padding: 2px 8px !important;
+    font-size: 10px !important;
+    line-height: 1.2 !important;
+    background: #2a2418 !important;
+    color: #e8d5a3 !important;
+    cursor: pointer;
+  }
+
+  .iwp-agent-key-btn.is-needed {
+    border-color: #d4b46a !important;
+    background: #d4b46a !important;
+    color: #0a0f1c !important;
+    font-weight: 700 !important;
+  }
+
+  .iwp-agent-key-btn.is-set {
+    opacity: 0.9;
+  }
+
   .iwp-agent-keyform {
-    padding: 8px 10px;
-    border-bottom: 1px solid #222222;
+    padding: 10px;
+    border-bottom: 1px solid #3a3428;
+    background: #16140f;
     display: flex;
     flex-direction: column;
     gap: 6px;
     flex-shrink: 0;
+  }
+
+  .iwp-agent-keyform__title {
+    font-size: 12px;
+    color: #f0e6c8;
   }
 
   .iwp-agent-keyform label {
