@@ -44,18 +44,21 @@ type ChatPlainMessageProps = {
   text: string
   role?: 'user' | 'assistant' | 'note'
   className?: string
+  'data-chat-index'?: number
 }
 
 export const ChatPlainMessage: React.FC<ChatPlainMessageProps> = ({
   text,
   role = 'assistant',
-  className
+  className,
+  'data-chat-index': chatIndex
 }) => {
   const segments = splitChatSegments(text)
   return (
     <div
       className={['vox-chat-msg', `vox-chat-msg--${role}`, className].filter(Boolean).join(' ')}
       data-chat-role={role}
+      data-chat-index={chatIndex}
     >
       {segments.map((seg, i) =>
         seg.kind === 'code' ? (

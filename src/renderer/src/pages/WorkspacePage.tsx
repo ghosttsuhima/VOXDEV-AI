@@ -103,9 +103,19 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const keyInputRef = useRef<HTMLInputElement | null>(null)
   const keySaveFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const chatBusyRef = useRef(false)
+  const chatScrollRef = useRef<HTMLDivElement | null>(null)
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
   const voiceListenRef = useRef<VoiceListenHandle | null>(null)
   const voiceModeRef = useRef(false)
+
+  const scrollChatToBottom = (): void => {
+    const root = chatScrollRef.current
+    const end = messagesEndRef.current
+    requestAnimationFrame(() => {
+      if (root) root.scrollTop = root.scrollHeight
+      end?.scrollIntoView({ block: 'end', behavior: 'auto' })
+    })
+  }
 
   useEffect(() => {
     return () => {
@@ -658,8 +668,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     }
   }
 
+  // Chronological chat: oldest at top, newest at bottom — pin viewport to latest.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    scrollChatToBottom()
   }, [messages, chatBusy])
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
@@ -1154,7 +1165,12 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
               <div
                 className={`ide-composer-wrap${messages.length > 0 || chatBusy ? ' ide-composer-wrap--chatting' : ''}`}
               >
-                <div className="ide-center-chat" aria-live="polite">
+                <div
+                  ref={chatScrollRef}
+                  className="ide-center-chat"
+                  aria-live="polite"
+                  data-chat-order="oldest-top"
+                >
                   {showKeyForm && (
                     <div className="ide-center-keyform" role="region" aria-label="Add API key">
                       <strong>Add API key</strong>
@@ -1313,18 +1329,20 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       Add API key
                     </button>
                   )}
+                  {/* Oldest → newest (array order); never reverse */}
                   {messages.map((message, index) => (
                     <ChatPlainMessage
-                      key={`${message.role}-${index}`}
+                      key={`m-${index}-${message.role}`}
                       role={message.role}
                       text={message.text}
                       className={`ide-center-msg ide-center-msg--${message.role}`}
+                      data-chat-index={index}
                     />
                   ))}
                   {chatBusy && (
                     <ChatPlainMessage role="note" text="Thinking…" className="ide-center-msg ide-center-msg--note" />
                   )}
-                  <div ref={messagesEndRef} />
+                  <div ref={messagesEndRef} data-chat-end="" />
                 </div>
                 {/* Context Dropdown Row */}
                 <div className="ide-context-row" onClick={(e) => e.stopPropagation()}>

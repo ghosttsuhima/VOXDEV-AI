@@ -479,7 +479,8 @@
   min-height: 0;
   max-height: none;
   display: flex;
-  flex-direction: column;
+  flex-direction: column; /* oldest → newest, top → bottom */
+  justify-content: flex-start;
   gap: 18px;
   overflow-x: hidden;
   overflow-y: auto;

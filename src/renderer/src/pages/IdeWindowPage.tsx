@@ -248,8 +248,25 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [labelDraft, setLabelDraft] = useState(DEFAULT_AGENT_LABELS.groq)
   const agentBusyRef = useRef(false)
   const keyInputRef = useRef<HTMLInputElement | null>(null)
+  const agentChatScrollRef = useRef<HTMLDivElement | null>(null)
+  const agentMessagesEndRef = useRef<HTMLDivElement | null>(null)
   const voiceListenRef = useRef<VoiceListenHandle | null>(null)
   const voiceModeRef = useRef(false)
+
+  const scrollAgentChatToBottom = (): void => {
+    const root = agentChatScrollRef.current
+    const end = agentMessagesEndRef.current
+    requestAnimationFrame(() => {
+      if (root) root.scrollTop = root.scrollHeight
+      end?.scrollIntoView({ block: 'end', behavior: 'auto' })
+    })
+  }
+
+  // Chronological chat: oldest at top, newest at bottom — pin viewport to latest.
+  useEffect(() => {
+    scrollAgentChatToBottom()
+  }, [messages, agentBusy])
+
   const hasKeyFor = (p: AgentProvider): boolean =>
     p === 'groq' ? hasGroqKey : p === 'google' ? hasGoogleKey : hasOpenRouterKey
   const hasActiveKey = hasKeyFor(provider)
@@ -2258,7 +2275,11 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                 </div>
               </div>
             )}
-            <div className="iwp-agent-messages">
+            <div
+              ref={agentChatScrollRef}
+              className="iwp-agent-messages"
+              data-chat-order="oldest-top"
+            >
               {messages.length === 0 && (
                 <ChatPlainMessage
                   role="note"
@@ -2266,10 +2287,15 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   text={`Ask anything — replies use ${provider === 'groq' ? 'Groq' : 'Google Gemini'}. Pick any model from providers you have keys for in the list below.`}
                 />
               )}
+              {/* Oldest → newest (array order); never reverse */}
               {messages.map((message, index) => {
                 if (message.role === 'proposal') {
                   return (
-                    <div key={`proposal-${message.proposal.id}-${index}`} className="iwp-msg iwp-msg--proposal">
+                    <div
+                      key={`proposal-${message.proposal.id}-${index}`}
+                      className="iwp-msg iwp-msg--proposal"
+                      data-chat-index={index}
+                    >
                       <ChatPlainMessage role="assistant" text={message.text} />
                       <pre className="iwp-proposal__diff vox-chat-code">{message.proposal.diffPreview}</pre>
                       <div className="iwp-proposal__actions">
@@ -2293,9 +2319,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                 }
                 return (
                   <ChatPlainMessage
-                    key={`${message.role}-${index}`}
+                    key={`m-${index}-${message.role}`}
                     role={message.role}
                     text={message.text}
+                    data-chat-index={index}
                     className={`iwp-msg ${
                       message.role === 'user'
                         ? 'iwp-msg--user'
@@ -2309,6 +2336,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               {agentBusy && (
                 <ChatPlainMessage role="note" text="Thinking…" className="iwp-msg iwp-msg--note" />
               )}
+              <div ref={agentMessagesEndRef} data-chat-end="" />
             </div>
             <div className="iwp-agent-composer">
               <button type="button" className="iwp-add-btn" title="Add context" aria-label="Add">
