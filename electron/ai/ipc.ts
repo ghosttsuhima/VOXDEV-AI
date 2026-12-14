@@ -47,6 +47,8 @@ export type AiAskResult =
 
 const UI_MODEL_MAP: Record<string, { provider: AiProvider; model: string }> = {
   Auto: { provider: 'groq', model: DEFAULT_GROQ_MODEL },
+  Groq: { provider: 'groq', model: DEFAULT_GROQ_MODEL },
+  Google: { provider: 'google', model: DEFAULT_GEMINI_MODEL },
   'GPT OSS 120B': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
   'Llama 3.3 70B': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
   'Groq Llama 3.3': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
@@ -85,7 +87,27 @@ function resolveProviderAndModel(
 ): { provider: AiProvider; model: string } {
   const config = readAiConfig()
   const fromUi = requestedModel?.trim()
-  if (fromUi && UI_MODEL_MAP[fromUi]) return UI_MODEL_MAP[fromUi]
+  // Composer only sends Groq / Google / Auto — always route to provider defaults.
+  if (fromUi === 'Groq') return { provider: 'groq', model: DEFAULT_GROQ_MODEL }
+  if (fromUi === 'Google') return { provider: 'google', model: DEFAULT_GEMINI_MODEL }
+  if (fromUi === 'Auto' || !fromUi) {
+    const provider = requestedProvider || config.provider
+    return {
+      provider,
+      model: provider === 'groq' ? DEFAULT_GROQ_MODEL : DEFAULT_GEMINI_MODEL
+    }
+  }
+  if (fromUi && UI_MODEL_MAP[fromUi]) {
+    const mapped = UI_MODEL_MAP[fromUi]
+    if (requestedProvider) {
+      return {
+        provider: requestedProvider,
+        model:
+          requestedProvider === 'groq' ? DEFAULT_GROQ_MODEL : DEFAULT_GEMINI_MODEL
+      }
+    }
+    return mapped
+  }
   if (fromUi?.startsWith('gemini-') || fromUi?.startsWith('models/gemini')) {
     return { provider: 'google', model: fromUi.replace(/^models\//, '') }
   }

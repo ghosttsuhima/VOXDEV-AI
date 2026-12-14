@@ -69,7 +69,9 @@ export function registerAiSettingsIpc(): void {
   ipcMain.handle(
     'ai-settings:set-provider',
     (_event, payload: { provider: string }): AiSettingsSnapshot => {
-      writeAiConfig({ provider: asProvider(payload?.provider) })
+      const provider = asProvider(payload?.provider)
+      // Switch agent name only — store Auto so askAI routes to that provider’s default model.
+      writeAiConfig({ provider, model: 'Auto' })
       return snapshot()
     }
   )

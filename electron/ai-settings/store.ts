@@ -284,10 +284,12 @@ export function writeAiConfig(patch: Partial<AiSettingsConfig>): AiSettingsConfi
   const current = readAiConfig()
   const provider = normalizeProvider(patch.provider ?? current.provider)
   let model = typeof patch.model === 'string' ? patch.model.trim() : current.model
+  // UI agent names collapse to Auto; main process routes to provider defaults at ask time.
+  if (!model || model === 'Groq' || model === 'Google' || model === 'Auto') {
+    model = 'Auto'
+  }
   if (patch.provider && patch.provider !== current.provider && !patch.model) {
-    model = getDefaultModelForProvider(provider)
-  } else if (!model) {
-    model = getDefaultModelForProvider(provider)
+    model = 'Auto'
   }
   const next: AiSettingsConfig = { provider, model }
   ensureDir()
