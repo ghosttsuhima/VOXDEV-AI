@@ -72,6 +72,42 @@ export interface ElectronAPI {
   onTerminalData?: (handler: (payload: { id: string; data: string }) => void) => () => void
   onTerminalExit?: (handler: (payload: { id: string; exitCode: number }) => void) => () => void
   onRunActiveFile?: (handler: () => void) => () => void
+
+  aiSettingsGet?: () => Promise<{
+    hasApiKey: boolean
+    model: string
+    settingsDir: string
+    defaultModel: string
+  }>
+  aiSettingsSetKey?: (payload: { key: string }) => Promise<{ ok: boolean }>
+  aiSettingsClearKey?: () => Promise<{ ok: boolean }>
+  aiSettingsSetModel?: (payload: { model: string }) => Promise<{
+    hasApiKey: boolean
+    model: string
+    settingsDir: string
+    defaultModel: string
+  }>
+  aiAsk?: (payload: {
+    question: string
+    file?: { name: string; path?: string; content: string; version?: number } | null
+    model?: string
+  }) => Promise<
+    | {
+        ok: true
+        text: string
+        proposal?: {
+          id: string
+          fileName: string
+          filePath?: string
+          originalContent: string
+          proposedContent: string
+          version?: number
+          diffPreview: string
+        }
+      }
+    | { ok: false; error: string }
+  >
+  aiClearHistory?: () => Promise<{ ok: boolean }>
 }
 
 export interface VoxdevAPI {

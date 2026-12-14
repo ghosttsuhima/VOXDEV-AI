@@ -102,7 +102,45 @@ const authAPI = {
     }
     ipcRenderer.on('ide:run-active-file', listener)
     return () => ipcRenderer.removeListener('ide:run-active-file', listener)
-  }
+  },
+
+  aiSettingsGet: (): Promise<{
+    hasApiKey: boolean
+    model: string
+    settingsDir: string
+    defaultModel: string
+  }> => ipcRenderer.invoke('ai-settings:get'),
+  aiSettingsSetKey: (payload: { key: string }): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('ai-settings:set-key', payload),
+  aiSettingsClearKey: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('ai-settings:clear-key'),
+  aiSettingsSetModel: (payload: { model: string }): Promise<{
+    hasApiKey: boolean
+    model: string
+    settingsDir: string
+    defaultModel: string
+  }> => ipcRenderer.invoke('ai-settings:set-model', payload),
+
+  aiAsk: (payload: {
+    question: string
+    file?: { name: string; path?: string; content: string; version?: number } | null
+    model?: string
+  }): Promise<
+    | {
+        ok: true
+        text: string
+        proposal?: {
+          id: string
+          fileName: string
+          filePath?: string
+          originalContent: string
+          proposedContent: string
+          version?: number
+          diffPreview: string
+        }
+      }
+    | { ok: false; error: string }
+  > => ipcRenderer.invoke('ai:ask', payload),
+  aiClearHistory: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('ai:clear-history')
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

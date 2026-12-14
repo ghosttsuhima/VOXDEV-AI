@@ -4,6 +4,8 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../resources/icon.png?asset'
 import { registerFsIpc } from './fsIpc'
 import { registerTerminalIpc } from './terminalHost'
+import { registerAiSettingsIpc } from './ai-settings/ipc'
+import { registerAiIpc } from './ai/ipc'
 import {
   attachCodeServerLifecycle,
   startCodeServerForFolder,
@@ -92,6 +94,8 @@ app.whenReady().then(() => {
 
   registerFsIpc()
   registerTerminalIpc()
+  registerAiSettingsIpc()
+  registerAiIpc()
 
   ipcMain.handle('app:get-version', () => {
     return app.getVersion()

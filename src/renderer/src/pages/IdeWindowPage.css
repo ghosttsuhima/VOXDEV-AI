@@ -920,6 +920,119 @@
     background-color: #181818;
     border: 1px solid #262626;
     color: #cfcfcf;
+    white-space: pre-wrap;
+  }
+
+  .iwp-msg--note {
+    background-color: transparent;
+    border: 1px dashed #333333;
+    color: #9a9a9a;
+    white-space: pre-wrap;
+  }
+
+  .iwp-msg--proposal {
+    background-color: #141414;
+    border: 1px solid #3a3428;
+    color: #e8e0d0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .iwp-proposal__title {
+    font-weight: 600;
+    font-size: 12px;
+  }
+
+  .iwp-proposal__diff {
+    margin: 0;
+    max-height: 180px;
+    overflow: auto;
+    padding: 8px;
+    border-radius: 6px;
+    background: #0c0c0c;
+    border: 1px solid #2a2a2a;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+  }
+
+  .iwp-proposal__actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .iwp-proposal__apply,
+  .iwp-proposal__reject {
+    border: none;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .iwp-proposal__apply {
+    background: #d4b46a;
+    color: #0a0f1c;
+    font-weight: 600;
+  }
+
+  .iwp-proposal__reject {
+    background: #2a2a2a;
+    color: #cfcfcf;
+  }
+
+  .iwp-agent-keyform {
+    padding: 8px 10px;
+    border-bottom: 1px solid #222222;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .iwp-agent-keyform label {
+    font-size: 11px;
+    color: #9a9a9a;
+  }
+
+  .iwp-agent-keyform input {
+    width: 100%;
+    box-sizing: border-box;
+    background: #121212;
+    border: 1px solid #333333;
+    color: #e5e5e5;
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+
+  .iwp-agent-keyform__actions {
+    display: flex;
+    gap: 6px;
+  }
+
+  .iwp-agent-keyform__actions button {
+    border: none;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 11px;
+    cursor: pointer;
+    background: #2a2a2a;
+    color: #e5e5e5;
+  }
+
+  .iwp-agent-keyform__actions button:first-child {
+    background: #d4b46a;
+    color: #0a0f1c;
+    font-weight: 600;
+  }
+
+  .iwp-agent-keyform__hint {
+    margin: 0;
+    font-size: 10px;
+    color: #777777;
   }
   
   /* Status Bar */
