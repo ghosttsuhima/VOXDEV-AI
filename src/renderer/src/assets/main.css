@@ -10,6 +10,7 @@ body {
   flex-direction: column;
   height: 100vh;
   overflow: hidden;
+  font-family: var(--vox-font-ui);
 }
 
 /* Frameless window ka custom titlebar (drag region + caption buttons) */

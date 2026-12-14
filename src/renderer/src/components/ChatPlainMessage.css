@@ -12,6 +12,7 @@
   background: transparent;
   box-shadow: none;
   color: #d4d4d4;
+  font-family: var(--vox-font-ui);
   font-size: 13.5px;
   line-height: 1.65;
   text-align: left;

@@ -19,7 +19,7 @@
   height: 100vh;
   background-color: #141414;
   color: #e5e5e5;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
+  font-family: var(--vox-font-ui);
   font-size: 13px;
   overflow: hidden;
   user-select: none;
