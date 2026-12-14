@@ -381,17 +381,21 @@ export function writeAiConfig(patch: Partial<AiSettingsConfig>): AiSettingsConfi
   return next
 }
 
-/** Sets display name for one provider; leaves sibling labels intact. */
+/** Sets display name for one provider; leaves sibling labels and keys intact. */
 export function setProviderAgentLabel(provider: AiProvider, label: string): AgentLabels {
   const fallback = defaultAgentLabel(provider)
   const next = sanitizeAgentLabel(label, fallback)
   const current = readAiConfig().agentLabels
+  // Copy siblings explicitly — never rebuild from a single provider.
   const agentLabels: AgentLabels = { ...current }
   if (next === fallback) delete agentLabels[provider]
   else agentLabels[provider] = next
   writeAiConfig({ agentLabels })
   return readAiConfig().agentLabels
 }
+
+/** UI-facing providers that always appear in the Agents list (OpenRouter stays backend-only). */
+export const UI_AGENT_PROVIDERS: Array<'groq' | 'google'> = ['groq', 'google']
 
 export function getDefaultModel(): string {
   return getDefaultModelForProvider(readAiConfig().provider)

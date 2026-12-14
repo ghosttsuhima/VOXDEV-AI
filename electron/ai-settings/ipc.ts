@@ -110,25 +110,44 @@ export function registerAiSettingsIpc(): void {
       hasOpenRouterKey?: boolean
       provider?: AiProvider
       agentLabels?: AiSettingsSnapshot['agentLabels']
+      labelOnly?: boolean
       error?: string
     } => {
       try {
         const provider = asProvider(payload?.provider ?? readAiConfig().provider)
-        const key = typeof payload?.key === 'string' ? payload.key : ''
-        if (!key.trim()) return { ok: false, hasApiKey: false, provider, error: 'Empty key' }
-        // Side-by-side: only writes this provider's file; never clears siblings.
-        setProviderApiKey(provider, key)
+        const key = typeof payload?.key === 'string' ? payload.key.trim() : ''
         const labelRaw =
           typeof payload?.agentLabel === 'string' ? payload.agentLabel : defaultAgentLabel(provider)
-        // Persist custom agent name with the key save (siblings' labels kept).
-        setProviderAgentLabel(provider, labelRaw)
-        writeAiConfig({ provider, model: 'Auto' })
-        const saved = hasProviderApiKey(provider)
-        const flags = {
+        const flagsOf = () => ({
           hasGroqKey: hasProviderApiKey('groq'),
           hasGoogleKey: hasProviderApiKey('google'),
           hasOpenRouterKey: hasProviderApiKey('openrouter')
+        })
+
+        // Label-only update when key field is empty but this provider already has a key.
+        // Never clears sibling keys/labels.
+        if (!key) {
+          if (!hasProviderApiKey(provider)) {
+            return { ok: false, hasApiKey: false, provider, ...flagsOf(), error: 'Empty key' }
+          }
+          setProviderAgentLabel(provider, labelRaw)
+          writeAiConfig({ provider, model: 'Auto' })
+          return {
+            ok: true,
+            hasApiKey: true,
+            ...flagsOf(),
+            provider,
+            agentLabels: resolvedLabels(),
+            labelOnly: true
+          }
         }
+
+        // Side-by-side: only writes this provider's file; never clears siblings.
+        setProviderApiKey(provider, key)
+        setProviderAgentLabel(provider, labelRaw)
+        writeAiConfig({ provider, model: 'Auto' })
+        const flags = flagsOf()
+        const saved = hasProviderApiKey(provider)
         if (!saved) {
           return {
             ok: false,
@@ -144,6 +163,35 @@ export function registerAiSettingsIpc(): void {
         return {
           ok: false,
           hasApiKey: false,
+          ...{
+            hasGroqKey: hasProviderApiKey('groq'),
+            hasGoogleKey: hasProviderApiKey('google'),
+            hasOpenRouterKey: hasProviderApiKey('openrouter')
+          },
+          error: error instanceof Error ? error.message : String(error)
+        }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'ai-settings:set-agent-label',
+    (
+      _event,
+      payload: { provider?: string; agentLabel?: string }
+    ): AiSettingsSnapshot & { ok: boolean; error?: string } => {
+      try {
+        const provider = asProvider(payload?.provider ?? readAiConfig().provider)
+        const labelRaw =
+          typeof payload?.agentLabel === 'string' ? payload.agentLabel : defaultAgentLabel(provider)
+        // Only touches this provider's label; sibling labels + all keys stay.
+        setProviderAgentLabel(provider, labelRaw)
+        writeAiConfig({ provider, model: 'Auto' })
+        return { ok: true, ...snapshot() }
+      } catch (error) {
+        return {
+          ok: false,
+          ...snapshot(),
           error: error instanceof Error ? error.message : String(error)
         }
       }

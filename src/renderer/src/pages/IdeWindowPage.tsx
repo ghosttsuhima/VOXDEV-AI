@@ -190,9 +190,16 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const agentName = (p: AgentProvider, labels: AgentLabelMap = agentLabels): string =>
     labels[p] || DEFAULT_AGENT_LABELS[p]
   const applyAgentLabels = (labels?: Partial<AgentLabelMap> | null): AgentLabelMap => {
+    // Merge — partial label payloads must never wipe the other provider's name.
     const next: AgentLabelMap = {
-      groq: labels?.groq?.trim() || DEFAULT_AGENT_LABELS.groq,
-      google: labels?.google?.trim() || DEFAULT_AGENT_LABELS.google
+      groq:
+        labels && typeof labels.groq === 'string' && labels.groq.trim()
+          ? labels.groq.trim()
+          : agentLabels.groq || DEFAULT_AGENT_LABELS.groq,
+      google:
+        labels && typeof labels.google === 'string' && labels.google.trim()
+          ? labels.google.trim()
+          : agentLabels.google || DEFAULT_AGENT_LABELS.google
     }
     setAgentLabels(next)
     return next
@@ -864,14 +871,14 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       showToast('Cannot save key: Electron API missing.')
       return
     }
-    if (!key) {
+    const agentLabelText =
+      (labelDraft || agentName(keyFormProvider)).trim() || agentName(keyFormProvider)
+    if (!key && !hasKeyFor(keyFormProvider)) {
       showToast('Key field is empty — paste the key, then Save.')
       input?.focus()
       return
     }
     try {
-      const agentLabelText =
-        (labelDraft || agentName(keyFormProvider)).trim() || agentName(keyFormProvider)
       const result = await window.electronAPI.aiSettingsSetKey({
         key,
         provider: keyFormProvider,
@@ -883,20 +890,29 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       }
       setKeyDraft('')
       if (input) input.value = ''
-      setHasGroqKey(!!result.hasGroqKey)
-      setHasGoogleKey(!!result.hasGoogleKey)
-      const labels = applyAgentLabels(result.agentLabels)
+      const snap = await window.electronAPI.aiSettingsGet?.()
+      // Never clear sibling key flags on save — only Clear does that.
+      setHasGroqKey(!!(snap?.hasGroqKey ?? result.hasGroqKey ?? hasGroqKey))
+      setHasGoogleKey(!!(snap?.hasGoogleKey ?? result.hasGoogleKey ?? hasGoogleKey))
+      const labels = applyAgentLabels(result.agentLabels ?? snap?.agentLabels)
       setProvider(keyFormProvider)
       setModel(agentName(keyFormProvider, labels))
       setLabelDraft(agentName(keyFormProvider, labels))
       setShowKeyForm(false)
       const saved = agentName(keyFormProvider, labels)
       const keptParts: string[] = []
-      if (keyFormProvider !== 'groq' && result.hasGroqKey) keptParts.push(agentName('groq', labels))
-      if (keyFormProvider !== 'google' && result.hasGoogleKey)
+      if (keyFormProvider !== 'groq' && (snap?.hasGroqKey ?? result.hasGroqKey)) {
+        keptParts.push(agentName('groq', labels))
+      }
+      if (keyFormProvider !== 'google' && (snap?.hasGoogleKey ?? result.hasGoogleKey)) {
         keptParts.push(agentName('google', labels))
+      }
       const kept = keptParts.length ? ` ${keptParts.join(' + ')} kept.` : ''
-      showToast(`${saved} API key saved (encrypted).${kept}`)
+      showToast(
+        result.labelOnly
+          ? `Agent name saved · ${saved}.${kept}`
+          : `${saved} API key saved (encrypted).${kept}`
+      )
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Save failed')
     }
@@ -2051,11 +2067,13 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                           {
                             id: agentName('groq'),
                             provider: 'groq' as const,
+                            family: DEFAULT_AGENT_LABELS.groq,
                             configured: hasGroqKey
                           },
                           {
                             id: agentName('google'),
                             provider: 'google' as const,
+                            family: DEFAULT_AGENT_LABELS.google,
                             configured: hasGoogleKey
                           }
                         ] as const
@@ -2064,12 +2082,18 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                           key={agent.provider}
                           type="button"
                           className={provider === agent.provider ? 'is-selected' : ''}
+                          data-agent-provider={agent.provider}
+                          data-agent-label={agent.id}
+                          data-agent-family={agent.family}
                           onClick={() => {
                             setModelMenu(false)
                             void selectAgentProvider(agent.provider)
                           }}
                         >
                           {agent.id}
+                          <span style={{ opacity: 0.55, marginLeft: 6, fontSize: 11 }}>
+                            {agent.family}
+                          </span>
                           {agent.configured ? '' : ' · add key'}
                         </button>
                       ))}

@@ -158,8 +158,22 @@ const authAPI = {
     hasOpenRouterKey?: boolean
     provider?: 'groq' | 'google' | 'openrouter'
     agentLabels?: { groq: string; google: string; openrouter: string }
+    labelOnly?: boolean
     error?: string
   }> => ipcRenderer.invoke('ai-settings:set-key', payload),
+  aiSettingsSetAgentLabel: (payload: {
+    provider?: 'groq' | 'google' | 'openrouter'
+    agentLabel?: string
+  }): Promise<{
+    ok: boolean
+    provider: 'groq' | 'google' | 'openrouter'
+    model: string
+    hasGroqKey: boolean
+    hasGoogleKey: boolean
+    hasOpenRouterKey: boolean
+    agentLabels: { groq: string; google: string; openrouter: string }
+    error?: string
+  }> => ipcRenderer.invoke('ai-settings:set-agent-label', payload),
   aiSettingsClearKey: (payload?: {
     provider?: 'groq' | 'google' | 'openrouter'
   }): Promise<{

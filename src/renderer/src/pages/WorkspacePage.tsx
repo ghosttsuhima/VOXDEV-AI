@@ -108,23 +108,34 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     labels[p] || DEFAULT_AGENT_LABELS[p]
 
   const applyAgentLabels = (labels?: Partial<AgentLabelMap> | null): AgentLabelMap => {
+    // Merge — a partial payload must never wipe the other provider's label.
     const next: AgentLabelMap = {
-      groq: labels?.groq?.trim() || DEFAULT_AGENT_LABELS.groq,
-      google: labels?.google?.trim() || DEFAULT_AGENT_LABELS.google
+      groq:
+        labels && typeof labels.groq === 'string' && labels.groq.trim()
+          ? labels.groq.trim()
+          : agentLabels.groq || DEFAULT_AGENT_LABELS.groq,
+      google:
+        labels && typeof labels.google === 'string' && labels.google.trim()
+          ? labels.google.trim()
+          : agentLabels.google || DEFAULT_AGENT_LABELS.google
     }
     setAgentLabels(next)
     return next
   }
 
-  // Composer agents list: Groq + Google only (OpenRouter backend kept, UI hidden for now).
+  // Always both slots (keyed by provider). Saving/renaming one never removes the other.
+  const UI_AGENTS: AgentProvider[] = ['groq', 'google']
   const agentChoices: Array<{
     id: string
     provider: AgentProvider
+    family: string
     configured: boolean
-  }> = [
-    { id: agentName('groq'), provider: 'groq', configured: hasGroqKey },
-    { id: agentName('google'), provider: 'google', configured: hasGoogleKey }
-  ]
+  }> = UI_AGENTS.map((p) => ({
+    id: agentName(p),
+    provider: p,
+    family: DEFAULT_AGENT_LABELS[p],
+    configured: hasKeyFor(p)
+  }))
 
   const selectedAgentLabel = agentName(provider)
 
@@ -240,7 +251,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       ])
       return
     }
-    if (!key) {
+    const agentLabel = (labelDraft || agentName(provider)).trim() || agentName(provider)
+    // Allow label-only save when this provider already has a key (empty key field).
+    if (!key && !hasActiveKey) {
       setMessages((current) => [
         ...current,
         {
@@ -254,7 +267,6 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     if (keySaveBusy) return
     setKeySaveBusy(true)
     try {
-      const agentLabel = (labelDraft || agentName(provider)).trim() || agentName(provider)
       const result = await window.electronAPI.aiSettingsSetKey({ key, provider, agentLabel })
       if (!result?.ok) {
         setMessages((current) => [
@@ -267,8 +279,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         return
       }
       const snap = await window.electronAPI.aiSettingsGet?.()
-      const groqSaved = result.hasGroqKey ?? snap?.hasGroqKey ?? provider === 'groq'
-      const googleSaved = result.hasGoogleKey ?? snap?.hasGoogleKey ?? provider === 'google'
+      // Sibling keys: never force false on save — trust snapshot, keep prior if snap missing.
+      const groqSaved = snap?.hasGroqKey ?? result.hasGroqKey ?? hasGroqKey
+      const googleSaved = snap?.hasGoogleKey ?? result.hasGoogleKey ?? hasGoogleKey
       setHasGroqKey(!!groqSaved)
       setHasGoogleKey(!!googleSaved)
       const labels = applyAgentLabels(result.agentLabels ?? snap?.agentLabels)
@@ -280,8 +293,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       setKeyDraft('')
       if (keyInputRef.current) keyInputRef.current.value = ''
       const savedCount = [groqSaved, googleSaved].filter(Boolean).length
-      const flash =
-        savedCount >= 2
+      const flash = result.labelOnly
+        ? `Agent name saved · ${agentName(uiProvider, labels)}`
+        : savedCount >= 2
           ? `Add / update API key · ${savedCount} saved`
           : `Add / update API key · ${agentName(uiProvider, labels)} saved`
       flashKeySaved(flash)
@@ -898,10 +912,10 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     <div className="ide-center-keyform" role="region" aria-label="Add API key">
                       <strong>Add API key</strong>
                       <p>
-                        Paste your key <em>here on the home chat</em> (not in coordinator chat). Saving one
-                        provider never removes the other. Set an agent name for the composer list.
-                        Encrypted in userData/ai-settings and mirrored to gitignored{' '}
-                        <code>.voxdev/secrets</code>. Groq: console.groq.com/keys · Google:
+                        Paste your key <em>here on the home chat</em> (not in coordinator chat). Saving or
+                        renaming one agent never removes the other. If a key is already saved, you can
+                        update the agent name alone. Encrypted in userData/ai-settings and mirrored to
+                        gitignored <code>.voxdev/secrets</code>. Groq: console.groq.com/keys · Google:
                         aistudio.google.com/api-keys
                       </p>
                       <div className="ide-center-keyform__providers">
@@ -1209,9 +1223,13 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                                 onClick={() => void pickAgent(agent.provider)}
                                 data-agent-provider={agent.provider}
                                 data-agent-label={agent.id}
+                                data-agent-family={agent.family}
                               >
-                                {agent.id}
-                                {agent.configured ? '' : ' · add key'}
+                                <span className="ide-agent-choice__name">{agent.id}</span>
+                                <span className="ide-agent-choice__family">{agent.family}</span>
+                                {!agent.configured ? (
+                                  <span className="ide-agent-choice__need"> · add key</span>
+                                ) : null}
                               </button>
                             ))}
                           </div>

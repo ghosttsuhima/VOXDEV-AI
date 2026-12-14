@@ -754,6 +754,20 @@
   font-weight: 500;
 }
 
+.ide-agent-choice__name {
+  font-weight: 500;
+}
+
+.ide-agent-choice__family {
+  margin-left: 6px;
+  opacity: 0.55;
+  font-size: 11px;
+}
+
+.ide-agent-choice__need {
+  opacity: 0.7;
+}
+
 /* Prompt Input Box */
 .ide-prompt-box {
   background-color: #1b1b1b;
