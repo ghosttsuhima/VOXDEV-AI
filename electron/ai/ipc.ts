@@ -11,13 +11,23 @@ import { listConfiguredProviderModels } from './listModels'
 import { appendTurn, clearHistory, getHistory } from './history'
 import { buildUserPrompt, createProposedEdit, isSecretFileName, previewDiff } from './edits'
 import {
+  clearProviderApiKey,
+  defaultAgentLabel,
   getAgentLabel,
   getDefaultModel,
   getProviderApiKey,
   readAiConfig,
   resolveProviderFromAgentLabel,
+  setProviderAgentLabel,
+  setProviderApiKey,
   writeAiConfig
 } from '../ai-settings/store'
+import {
+  assertKeyMatchesProvider,
+  coerceProviderForKey,
+  detectKeyKind,
+  providerDisplayName
+} from '../ai-settings/keyFingerprint'
 
 export type AiAskFile = {
   name: string
@@ -155,16 +165,59 @@ export function registerAiIpc(): void {
     const question = typeof payload?.question === 'string' ? payload.question.trim() : ''
     if (!question) return { ok: false, error: 'Empty question' }
 
-    const { provider, model } = resolveProviderAndModel(payload.model, payload.provider)
-    // Persist last choice so Home/Agents stay in sync.
-    writeAiConfig({ provider, model })
-    const apiKey = getProviderApiKey(provider)
+    let { provider, model } = resolveProviderAndModel(payload.model, payload.provider)
+    // Prefer explicit UI provider when the model string is Auto / agent label.
+    if (payload.provider && (payload.model === 'Auto' || !payload.model?.trim())) {
+      provider = payload.provider
+      model = getDefaultModelForProvider(provider)
+    }
+
+    let apiKey = getProviderApiKey(provider)
+    // If OpenRouter/Groq was selected but the matching key was mis-filed under another slot, find it.
+    if (!apiKey) {
+      for (const other of ['groq', 'google', 'openrouter'] as const) {
+        if (other === provider) continue
+        const candidate = getProviderApiKey(other)
+        if (candidate && detectKeyKind(candidate) === provider) {
+          apiKey = candidate
+          setProviderApiKey(provider, candidate)
+          break
+        }
+      }
+    }
+    // Mis-filed keys (e.g. sk-or-… saved under Google because agent was named "meta"):
+    // never send them to Gemini — migrate + coerce to the key's real provider.
+    if (apiKey) {
+      const coerced = coerceProviderForKey(provider, apiKey)
+      if (coerced.rebound) {
+        const from = coerced.from
+        provider = coerced.provider
+        model = getDefaultModelForProvider(provider)
+        setProviderApiKey(provider, apiKey)
+        if (from) {
+          const fromLabel = getAgentLabel(from)
+          if (fromLabel !== defaultAgentLabel(from)) {
+            setProviderAgentLabel(provider, fromLabel)
+            setProviderAgentLabel(from, defaultAgentLabel(from))
+          }
+          clearProviderApiKey(from)
+        }
+      }
+    }
     if (!apiKey) {
       return {
         ok: false,
-        error: `${provider === 'groq' ? 'Groq' : 'Google'} API key not set. Use Add API key on the home chat block, paste in-app, then Save.`
+        error: `${providerDisplayName(provider)} API key not set. Use Add API key on the home chat block, pick the ${providerDisplayName(provider)} tab, paste in-app, then Save.`
       }
     }
+    try {
+      assertKeyMatchesProvider(provider, apiKey)
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+
+    // Persist last choice so Home/Agents stay in sync.
+    writeAiConfig({ provider, model })
 
     let file = payload.file ?? null
     if (file && isSecretFileName(file.name)) file = null

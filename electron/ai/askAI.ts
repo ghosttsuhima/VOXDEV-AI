@@ -1,3 +1,4 @@
+import { assertKeyMatchesProvider } from '../ai-settings/keyFingerprint'
 import { askOpenRouter, DEFAULT_OPENROUTER_MODEL } from './openrouter/ask'
 
 export type Msg = { role: 'user' | 'assistant' | 'system'; content: string }
@@ -148,6 +149,9 @@ export async function askAI(
       `${providerLabel(provider)} API key missing. Paste it in the home chat “Add API key” form and Save (never paste keys in chat).`
     )
   }
+  // Defense in depth: never send Groq/OpenRouter keys to Gemini (or reverse).
+  assertKeyMatchesProvider(provider, apiKey)
+
   const model = options?.model?.trim() || getDefaultModelForProvider(provider)
 
   try {

@@ -159,6 +159,9 @@ const authAPI = {
     provider?: 'groq' | 'google' | 'openrouter'
     agentLabels?: { groq: string; google: string; openrouter: string }
     labelOnly?: boolean
+    reboundFrom?: 'groq' | 'google' | 'openrouter'
+    reboundTo?: 'groq' | 'google' | 'openrouter'
+    reboundMessage?: string
     error?: string
   }> => ipcRenderer.invoke('ai-settings:set-key', payload),
   aiSettingsSetAgentLabel: (payload: {

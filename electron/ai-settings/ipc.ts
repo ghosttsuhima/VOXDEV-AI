@@ -16,6 +16,7 @@ import {
   writeAiConfig,
   type AgentLabels
 } from './store'
+import { detectKeyKind, providerDisplayName } from './keyFingerprint'
 
 export type AiSettingsSnapshot = {
   provider: AiProvider
@@ -111,13 +112,18 @@ export function registerAiSettingsIpc(): void {
       provider?: AiProvider
       agentLabels?: AiSettingsSnapshot['agentLabels']
       labelOnly?: boolean
+      reboundFrom?: AiProvider
+      reboundTo?: AiProvider
+      reboundMessage?: string
       error?: string
     } => {
       try {
-        const provider = asProvider(payload?.provider ?? readAiConfig().provider)
+        const tabProvider = asProvider(payload?.provider ?? readAiConfig().provider)
         const key = typeof payload?.key === 'string' ? payload.key.trim() : ''
         const labelRaw =
-          typeof payload?.agentLabel === 'string' ? payload.agentLabel : defaultAgentLabel(provider)
+          typeof payload?.agentLabel === 'string'
+            ? payload.agentLabel
+            : defaultAgentLabel(tabProvider)
         const flagsOf = () => ({
           hasGroqKey: hasProviderApiKey('groq'),
           hasGoogleKey: hasProviderApiKey('google'),
@@ -127,24 +133,38 @@ export function registerAiSettingsIpc(): void {
         // Label-only update when key field is empty but this provider already has a key.
         // Never clears sibling keys/labels.
         if (!key) {
-          if (!hasProviderApiKey(provider)) {
-            return { ok: false, hasApiKey: false, provider, ...flagsOf(), error: 'Empty key' }
+          if (!hasProviderApiKey(tabProvider)) {
+            return { ok: false, hasApiKey: false, provider: tabProvider, ...flagsOf(), error: 'Empty key' }
           }
-          setProviderAgentLabel(provider, labelRaw)
-          writeAiConfig({ provider, model: 'Auto' })
+          setProviderAgentLabel(tabProvider, labelRaw)
+          writeAiConfig({ provider: tabProvider, model: 'Auto' })
           return {
             ok: true,
             hasApiKey: true,
             ...flagsOf(),
-            provider,
+            provider: tabProvider,
             agentLabels: resolvedLabels(),
             labelOnly: true
           }
         }
 
+        // Bind by key fingerprint when the prefix clearly disagrees with the tab.
+        // Agent name alone never forces Google — sk-or-… always lands on OpenRouter.
+        const kind = detectKeyKind(key)
+        let provider: AiProvider = tabProvider
+        let reboundFrom: AiProvider | undefined
+        if (kind !== 'unknown' && kind !== tabProvider) {
+          provider = kind
+          reboundFrom = tabProvider
+        }
+
         // Side-by-side: only writes this provider's file; never clears siblings.
         setProviderApiKey(provider, key)
         setProviderAgentLabel(provider, labelRaw)
+        // If we rebound off another tab, reset that tab's label so "meta" isn't stuck on Google.
+        if (reboundFrom) {
+          setProviderAgentLabel(reboundFrom, defaultAgentLabel(reboundFrom))
+        }
         writeAiConfig({ provider, model: 'Auto' })
         const flags = flagsOf()
         const saved = hasProviderApiKey(provider)
@@ -158,7 +178,22 @@ export function registerAiSettingsIpc(): void {
             error: 'Key write did not persist'
           }
         }
-        return { ok: true, hasApiKey: true, ...flags, provider, agentLabels: resolvedLabels() }
+        return {
+          ok: true,
+          hasApiKey: true,
+          ...flags,
+          provider,
+          agentLabels: resolvedLabels(),
+          ...(reboundFrom
+            ? {
+                error: undefined,
+                // Surface rebinding as a soft note via optional field on the wire.
+                reboundFrom,
+                reboundTo: provider,
+                reboundMessage: `Key looks like ${providerDisplayName(provider)} — saved under ${providerDisplayName(provider)} (not ${providerDisplayName(reboundFrom)}).`
+              }
+            : {})
+        }
       } catch (error) {
         return {
           ok: false,

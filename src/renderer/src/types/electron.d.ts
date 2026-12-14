@@ -128,6 +128,9 @@ export interface ElectronAPI {
     provider?: 'groq' | 'google' | 'openrouter'
     agentLabels?: { groq: string; google: string; openrouter: string }
     labelOnly?: boolean
+    reboundFrom?: 'groq' | 'google' | 'openrouter'
+    reboundTo?: 'groq' | 'google' | 'openrouter'
+    reboundMessage?: string
     error?: string
   }>
   aiSettingsSetAgentLabel?: (payload: {

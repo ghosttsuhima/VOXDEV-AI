@@ -10,17 +10,23 @@ import { RightFilesPanel } from '../components/RightFilesPanel'
 import { SettingsModal, type AppSettings } from '../components/SettingsModal'
 
 type NavTab = 'new-chat' | 'automations' | 'customize'
-type AgentProvider = 'groq' | 'google'
+type AgentProvider = 'groq' | 'google' | 'openrouter'
 type CenterChatMessage = { role: 'user' | 'assistant' | 'note'; text: string }
-type AgentLabelMap = { groq: string; google: string }
+type AgentLabelMap = { groq: string; google: string; openrouter: string }
 
 const DEFAULT_AGENT_LABELS: AgentLabelMap = {
   groq: 'Groq',
-  google: 'Google'
+  google: 'Google',
+  openrouter: 'OpenRouter'
 }
 
 const toUiProvider = (p: string | undefined | null): AgentProvider =>
-  p === 'google' ? 'google' : 'groq'
+  p === 'google' ? 'google' : p === 'openrouter' ? 'openrouter' : 'groq'
+
+const UI_AGENTS: AgentProvider[] = ['groq', 'google', 'openrouter']
+
+const keyPlaceholder = (p: AgentProvider): string =>
+  p === 'groq' ? 'gsk_…' : p === 'openrouter' ? 'sk-or-…' : 'AIza…'
 
 interface WorkspaceUser {
   id: string
@@ -68,6 +74,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [chatBusy, setChatBusy] = useState(false)
   const [hasGroqKey, setHasGroqKey] = useState(false)
   const [hasGoogleKey, setHasGoogleKey] = useState(false)
+  const [hasOpenRouterKey, setHasOpenRouterKey] = useState(false)
   const [agentLabels, setAgentLabels] = useState<AgentLabelMap>(DEFAULT_AGENT_LABELS)
   const [showKeyForm, setShowKeyForm] = useState(false)
   const [keyDraft, setKeyDraft] = useState('')
@@ -102,29 +109,28 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const branches = ['main', 'develop', 'feat/ui-panel']
   const targets = ['This Computer', 'Remote SSH', 'Cloud Sandbox']
 
-  const hasKeyFor = (p: AgentProvider): boolean => (p === 'groq' ? hasGroqKey : hasGoogleKey)
+  const hasKeyFor = (p: AgentProvider): boolean =>
+    p === 'groq' ? hasGroqKey : p === 'google' ? hasGoogleKey : hasOpenRouterKey
   const hasActiveKey = hasKeyFor(provider)
   const agentName = (p: AgentProvider, labels: AgentLabelMap = agentLabels): string =>
     labels[p] || DEFAULT_AGENT_LABELS[p]
 
   const applyAgentLabels = (labels?: Partial<AgentLabelMap> | null): AgentLabelMap => {
     // Merge — a partial payload must never wipe the other provider's label.
+    const pick = (p: AgentProvider): string =>
+      labels && typeof labels[p] === 'string' && labels[p]!.trim()
+        ? labels[p]!.trim()
+        : agentLabels[p] || DEFAULT_AGENT_LABELS[p]
     const next: AgentLabelMap = {
-      groq:
-        labels && typeof labels.groq === 'string' && labels.groq.trim()
-          ? labels.groq.trim()
-          : agentLabels.groq || DEFAULT_AGENT_LABELS.groq,
-      google:
-        labels && typeof labels.google === 'string' && labels.google.trim()
-          ? labels.google.trim()
-          : agentLabels.google || DEFAULT_AGENT_LABELS.google
+      groq: pick('groq'),
+      google: pick('google'),
+      openrouter: pick('openrouter')
     }
     setAgentLabels(next)
     return next
   }
 
-  // Always both slots (keyed by provider). Saving/renaming one never removes the other.
-  const UI_AGENTS: AgentProvider[] = ['groq', 'google']
+  // Always all UI slots (keyed by provider). Saving/renaming one never removes others.
   const agentChoices: Array<{
     id: string
     provider: AgentProvider
@@ -142,10 +148,12 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const applyKeyFlags = (snap: {
     hasGroqKey: boolean
     hasGoogleKey: boolean
+    hasOpenRouterKey?: boolean
     agentLabels?: Partial<AgentLabelMap>
   }): void => {
     setHasGroqKey(snap.hasGroqKey)
     setHasGoogleKey(snap.hasGoogleKey)
+    setHasOpenRouterKey(!!snap.hasOpenRouterKey)
     if (snap.agentLabels) applyAgentLabels(snap.agentLabels)
   }
 
@@ -166,7 +174,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   }
 
   const resolveChatModel = (label: string): string => {
-    const known = [agentName('groq'), agentName('google'), 'Auto']
+    const known = [agentName('groq'), agentName('google'), agentName('openrouter'), 'Auto']
     if (known.includes(label) || !label.trim()) return 'Auto'
     if (label.includes('/') || label.startsWith('gemini-')) return label
     return 'Auto'
@@ -179,6 +187,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       hasApiKey: boolean
       hasGroqKey: boolean
       hasGoogleKey: boolean
+      hasOpenRouterKey?: boolean
       agentLabels?: Partial<AgentLabelMap>
     },
     opts?: { revealKeyForm?: boolean }
@@ -187,7 +196,12 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     setProvider(uiProvider)
     applyKeyFlags(snap)
     const labels = applyAgentLabels(snap.agentLabels)
-    const activeHasKey = uiProvider === 'groq' ? snap.hasGroqKey : snap.hasGoogleKey
+    const activeHasKey =
+      uiProvider === 'groq'
+        ? snap.hasGroqKey
+        : uiProvider === 'google'
+          ? snap.hasGoogleKey
+          : !!snap.hasOpenRouterKey
     if (opts?.revealKeyForm) setShowKeyForm(true)
     else setShowKeyForm(!activeHasKey)
     setSelectedModel(agentName(uiProvider, labels))
@@ -232,7 +246,12 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       const labels = applyAgentLabels(snap.agentLabels)
       if (opts?.fromKeyForm) setShowKeyForm(true)
       else {
-        const activeHas = uiProvider === 'groq' ? snap.hasGroqKey : snap.hasGoogleKey
+        const activeHas =
+          uiProvider === 'groq'
+            ? snap.hasGroqKey
+            : uiProvider === 'google'
+              ? snap.hasGoogleKey
+              : !!snap.hasOpenRouterKey
         setShowKeyForm(!activeHas)
       }
       setSelectedModel(agentName(uiProvider, labels))
@@ -282,8 +301,11 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       // Sibling keys: never force false on save — trust snapshot, keep prior if snap missing.
       const groqSaved = snap?.hasGroqKey ?? result.hasGroqKey ?? hasGroqKey
       const googleSaved = snap?.hasGoogleKey ?? result.hasGoogleKey ?? hasGoogleKey
+      const openRouterSaved =
+        snap?.hasOpenRouterKey ?? result.hasOpenRouterKey ?? hasOpenRouterKey
       setHasGroqKey(!!groqSaved)
       setHasGoogleKey(!!googleSaved)
+      setHasOpenRouterKey(!!openRouterSaved)
       const labels = applyAgentLabels(result.agentLabels ?? snap?.agentLabels)
       const uiProvider = toUiProvider(result.provider ?? snap?.provider ?? provider)
       setProvider(uiProvider)
@@ -292,12 +314,13 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       setShowKeyForm(false)
       setKeyDraft('')
       if (keyInputRef.current) keyInputRef.current.value = ''
-      const savedCount = [groqSaved, googleSaved].filter(Boolean).length
+      const savedCount = [groqSaved, googleSaved, openRouterSaved].filter(Boolean).length
+      const reboundNote = result.reboundMessage ? ` ${result.reboundMessage}` : ''
       const flash = result.labelOnly
         ? `Agent name saved · ${agentName(uiProvider, labels)}`
         : savedCount >= 2
-          ? `Add / update API key · ${savedCount} saved`
-          : `Add / update API key · ${agentName(uiProvider, labels)} saved`
+          ? `Add / update API key · ${savedCount} saved${reboundNote}`
+          : `Add / update API key · ${agentName(uiProvider, labels)} saved${reboundNote}`
       flashKeySaved(flash)
     } catch (error) {
       setMessages((current) => [
@@ -318,6 +341,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       const result = await window.electronAPI.aiSettingsClearKey({ provider })
       setHasGroqKey(provider === 'groq' ? false : !!result?.hasGroqKey)
       setHasGoogleKey(provider === 'google' ? false : !!result?.hasGoogleKey)
+      setHasOpenRouterKey(provider === 'openrouter' ? false : !!result?.hasOpenRouterKey)
       if (result?.agentLabels) applyAgentLabels(result.agentLabels)
       setShowKeyForm(true)
       setKeyDraft('')
@@ -327,6 +351,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       const keptParts: string[] = []
       if (provider !== 'groq' && result?.hasGroqKey) keptParts.push(agentName('groq'))
       if (provider !== 'google' && result?.hasGoogleKey) keptParts.push(agentName('google'))
+      if (provider !== 'openrouter' && result?.hasOpenRouterKey)
+        keptParts.push(agentName('openrouter'))
       const kept = keptParts.length ? ` ${keptParts.join(' + ')} still saved.` : ''
       setMessages((current) => [
         ...current,
@@ -912,11 +938,11 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     <div className="ide-center-keyform" role="region" aria-label="Add API key">
                       <strong>Add API key</strong>
                       <p>
-                        Paste your key <em>here on the home chat</em> (not in coordinator chat). Saving or
-                        renaming one agent never removes the other. If a key is already saved, you can
-                        update the agent name alone. Encrypted in userData/ai-settings and mirrored to
-                        gitignored <code>.voxdev/secrets</code>. Groq: console.groq.com/keys · Google:
-                        aistudio.google.com/api-keys
+                        Paste your key <em>here on the home chat</em> (not in coordinator chat). Pick the
+                        matching provider tab (Groq / Google / OpenRouter) — the agent name alone does not
+                        choose the API. OpenRouter keys start with <code>sk-or-</code>. Saving one never
+                        removes the others. Encrypted in userData/ai-settings + gitignored{' '}
+                        <code>.voxdev/secrets</code>.
                       </p>
                       <div className="ide-center-keyform__providers">
                         <button
@@ -932,6 +958,13 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           onClick={() => void selectProvider('google', { fromKeyForm: true })}
                         >
                           {agentName('google')} {hasGoogleKey ? '✓' : ''}
+                        </button>
+                        <button
+                          type="button"
+                          className={provider === 'openrouter' ? 'is-active' : ''}
+                          onClick={() => void selectProvider('openrouter', { fromKeyForm: true })}
+                        >
+                          {agentName('openrouter')} {hasOpenRouterKey ? '✓' : ''}
                         </button>
                       </div>
                       <label className="ide-center-keyform__label" htmlFor="ide-home-agent-name">
@@ -956,7 +989,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                         type="password"
                         autoComplete="off"
                         spellCheck={false}
-                        placeholder={provider === 'groq' ? 'gsk_…' : 'AIza…'}
+                        placeholder={keyPlaceholder(provider)}
                         value={keyDraft}
                         onChange={(event) => setKeyDraft(event.target.value)}
                         onInput={(event) => setKeyDraft((event.target as HTMLInputElement).value)}

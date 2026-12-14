@@ -60,12 +60,22 @@ export function resolveProviderFromAgentLabel(
   const needle = label.trim().toLowerCase()
   if (!needle) return null
   const map = labels ?? readAiConfig().agentLabels
-  for (const provider of ALL_PROVIDERS) {
-    if (getAgentLabel(provider, map).toLowerCase() === needle) return provider
+  const matches = ALL_PROVIDERS.filter(
+    (provider) => getAgentLabel(provider, map).toLowerCase() === needle
+  )
+  if (matches.length === 1) return matches[0]
+  if (matches.length > 1) {
+    // Prefer the slot that actually has a key; Meta/muse names lean OpenRouter.
+    const withKey = matches.find((p) => hasProviderApiKey(p))
+    if (withKey) return withKey
+    if (needle === 'meta' || needle.includes('muse') || needle.includes('openrouter')) {
+      if (matches.includes('openrouter')) return 'openrouter'
+    }
+    return matches[0]
   }
   if (needle === 'groq') return 'groq'
   if (needle === 'google' || needle === 'google gemini' || needle === 'gemini') return 'google'
-  if (needle === 'openrouter') return 'openrouter'
+  if (needle === 'openrouter' || needle === 'meta') return 'openrouter'
   return null
 }
 
@@ -356,10 +366,10 @@ export function readAiConfig(): AiSettingsConfig {
 export function writeAiConfig(patch: Partial<AiSettingsConfig>): AiSettingsConfig {
   const current = readAiConfig()
   const provider = normalizeProvider(patch.provider ?? current.provider)
+  // When agentLabels is provided, it is the full custom-label map (already normalized).
+  // Do not re-merge with current — that would resurrect deleted sibling labels.
   const agentLabels =
-    patch.agentLabels !== undefined
-      ? normalizeAgentLabels({ ...current.agentLabels, ...patch.agentLabels })
-      : current.agentLabels
+    patch.agentLabels !== undefined ? normalizeAgentLabels(patch.agentLabels) : current.agentLabels
   let model = typeof patch.model === 'string' ? patch.model.trim() : current.model
   // UI agent names (default or custom) collapse to Auto; main routes defaults at ask time.
   if (
@@ -390,12 +400,13 @@ export function setProviderAgentLabel(provider: AiProvider, label: string): Agen
   const agentLabels: AgentLabels = { ...current }
   if (next === fallback) delete agentLabels[provider]
   else agentLabels[provider] = next
+  // Pass the full map so writeAiConfig does not resurrect a deleted label via merge.
   writeAiConfig({ agentLabels })
   return readAiConfig().agentLabels
 }
 
-/** UI-facing providers that always appear in the Agents list (OpenRouter stays backend-only). */
-export const UI_AGENT_PROVIDERS: Array<'groq' | 'google'> = ['groq', 'google']
+/** UI-facing providers that always appear in the Agents list. */
+export const UI_AGENT_PROVIDERS: AiProvider[] = ['groq', 'google', 'openrouter']
 
 export function getDefaultModel(): string {
   return getDefaultModelForProvider(readAiConfig().provider)
