@@ -61,9 +61,26 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [showKeyForm, setShowKeyForm] = useState(false)
   const [keyDraft, setKeyDraft] = useState('')
   const [keySaveBusy, setKeySaveBusy] = useState(false)
+  const [keySaveFlash, setKeySaveFlash] = useState<string | null>(null)
   const keyInputRef = useRef<HTMLInputElement | null>(null)
+  const keySaveFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const chatBusyRef = useRef(false)
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (keySaveFlashTimerRef.current) clearTimeout(keySaveFlashTimerRef.current)
+    }
+  }, [])
+
+  const flashKeySaved = (text: string): void => {
+    if (keySaveFlashTimerRef.current) clearTimeout(keySaveFlashTimerRef.current)
+    setKeySaveFlash(text)
+    keySaveFlashTimerRef.current = setTimeout(() => {
+      setKeySaveFlash(null)
+      keySaveFlashTimerRef.current = null
+    }, 2000)
+  }
 
   const [openDropdown, setOpenDropdown] = useState<
     'project' | 'branch' | 'target' | 'model' | null
@@ -220,22 +237,11 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       setShowKeyForm(false)
       setKeyDraft('')
       if (keyInputRef.current) keyInputRef.current.value = ''
-      const savedLabel = provider === 'groq' ? 'Groq' : 'Google'
-      const otherKept =
-        provider === 'groq'
-          ? googleSaved
-            ? ' Google key kept.'
-            : ''
-          : groqSaved
-            ? ' Groq key kept.'
-            : ''
-      setMessages((current) => [
-        ...current,
-        {
-          role: 'note',
-          text: `${savedLabel} API key saved encrypted locally.${otherKept} Switch providers anytime below.`
-        }
-      ])
+      const flash =
+        groqSaved && googleSaved
+          ? 'Add / update API key · both saved'
+          : `Add / update API key · ${provider === 'groq' ? 'Groq' : 'Google'} saved`
+      flashKeySaved(flash)
     } catch (error) {
       setMessages((current) => [
         ...current,
@@ -921,15 +927,18 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       </div>
                     </div>
                   )}
-                  {!showKeyForm && (
+                  {!showKeyForm && keySaveFlash && (
+                    <div className="ide-center-key-flash" role="status" aria-live="polite">
+                      {keySaveFlash}
+                    </div>
+                  )}
+                  {!showKeyForm && !keySaveFlash && (
                     <button
                       type="button"
                       className="ide-center-key-toggle"
                       onClick={() => setShowKeyForm(true)}
                     >
-                      {hasGroqKey || hasGoogleKey
-                        ? `Add / update API key${hasGroqKey && hasGoogleKey ? ' · both saved' : hasActiveKey ? ' · saved' : ''}`
-                        : 'Add API key'}
+                      Add API key
                     </button>
                   )}
                   {messages.length === 0 && !chatBusy && (

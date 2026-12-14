@@ -577,6 +577,29 @@
   margin-bottom: 4px;
 }
 
+.ide-center-key-flash {
+  align-self: flex-start;
+  border: 1px solid #4a4030;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  background: #2a2418;
+  color: #e8d5a3;
+  margin-bottom: 4px;
+  pointer-events: none;
+  animation: ide-key-flash-fade 2s ease forwards;
+}
+
+@keyframes ide-key-flash-fade {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 .ide-center-msg {
   padding: 10px 12px;
   border-radius: 10px;
