@@ -910,14 +910,14 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           className={provider === 'groq' ? 'is-active' : ''}
                           onClick={() => void selectProvider('groq', { fromKeyForm: true })}
                         >
-                          Groq {hasGroqKey ? '✓' : ''}
+                          {agentName('groq')} {hasGroqKey ? '✓' : ''}
                         </button>
                         <button
                           type="button"
                           className={provider === 'google' ? 'is-active' : ''}
                           onClick={() => void selectProvider('google', { fromKeyForm: true })}
                         >
-                          Google {hasGoogleKey ? '✓' : ''}
+                          {agentName('google')} {hasGoogleKey ? '✓' : ''}
                         </button>
                       </div>
                       <label className="ide-center-keyform__label" htmlFor="ide-home-agent-name">
@@ -994,7 +994,10 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     <button
                       type="button"
                       className="ide-center-key-toggle"
-                      onClick={() => setShowKeyForm(true)}
+                      onClick={() => {
+                        setLabelDraft(agentName(provider))
+                        setShowKeyForm(true)
+                      }}
                     >
                       Add API key
                     </button>
@@ -1200,10 +1203,12 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           >
                             {agentChoices.map((agent) => (
                               <button
-                                key={agent.id}
+                                key={agent.provider}
                                 type="button"
                                 className={provider === agent.provider ? 'is-selected' : ''}
                                 onClick={() => void pickAgent(agent.provider)}
+                                data-agent-provider={agent.provider}
+                                data-agent-label={agent.id}
                               >
                                 {agent.id}
                                 {agent.configured ? '' : ' · add key'}

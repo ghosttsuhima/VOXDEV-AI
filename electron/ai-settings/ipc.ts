@@ -120,8 +120,9 @@ export function registerAiSettingsIpc(): void {
         setProviderApiKey(provider, key)
         const labelRaw =
           typeof payload?.agentLabel === 'string' ? payload.agentLabel : defaultAgentLabel(provider)
+        // Persist custom agent name with the key save (siblings' labels kept).
         setProviderAgentLabel(provider, labelRaw)
-        writeAiConfig({ provider })
+        writeAiConfig({ provider, model: 'Auto' })
         const saved = hasProviderApiKey(provider)
         const flags = {
           hasGroqKey: hasProviderApiKey('groq'),

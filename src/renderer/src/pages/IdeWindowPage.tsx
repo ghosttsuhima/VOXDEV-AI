@@ -1860,14 +1860,16 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                 className={`iwp-provider-switch__btn ${provider === 'groq' ? 'is-active' : ''} ${hasGroqKey ? 'is-configured' : ''}`}
                 onClick={() => void selectAgentProvider('groq')}
               >
-                Groq{hasGroqKey ? ' ✓' : ''}
+                {agentName('groq')}
+                {hasGroqKey ? ' ✓' : ''}
               </button>
               <button
                 type="button"
                 className={`iwp-provider-switch__btn ${provider === 'google' ? 'is-active' : ''} ${hasGoogleKey ? 'is-configured' : ''}`}
                 onClick={() => void selectAgentProvider('google')}
               >
-                Google{hasGoogleKey ? ' ✓' : ''}
+                {agentName('google')}
+                {hasGoogleKey ? ' ✓' : ''}
               </button>
             </div>
             {showKeyForm && (
@@ -1884,7 +1886,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                       setLabelDraft(agentName('groq'))
                     }}
                   >
-                    Groq {hasGroqKey ? '✓' : ''}
+                    {agentName('groq')} {hasGroqKey ? '✓' : ''}
                   </button>
                   <button
                     type="button"
@@ -1894,7 +1896,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                       setLabelDraft(agentName('google'))
                     }}
                   >
-                    Google {hasGoogleKey ? '✓' : ''}
+                    {agentName('google')} {hasGoogleKey ? '✓' : ''}
                   </button>
                 </div>
                 <label htmlFor="iwp-agent-name">Agent name</label>
