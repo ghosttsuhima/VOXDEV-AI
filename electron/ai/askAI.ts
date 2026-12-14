@@ -1,7 +1,7 @@
 export type Msg = { role: 'user' | 'assistant' | 'system'; content: string }
 export type Reply = { text: string; newContent?: string }
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.0-flash'
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash'
 export const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta'
 
 const SYSTEM = `You are VOXDEV AI, a coding assistant. Reply in the user's language (Hinglish is fine).

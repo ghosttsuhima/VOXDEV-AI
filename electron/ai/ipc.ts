@@ -36,9 +36,11 @@ export type AiAskResult =
 
 const UI_MODEL_MAP: Record<string, string> = {
   Auto: DEFAULT_GEMINI_MODEL,
+  'Gemini 3.8 Flash': DEFAULT_GEMINI_MODEL,
   'Gemini 2.0 Flash': DEFAULT_GEMINI_MODEL,
   'Gemini 2.5 Flash': 'gemini-2.5-flash',
   'Gemini 2.5 Pro': 'gemini-2.5-pro',
+  'gemini-3.8-flash': DEFAULT_GEMINI_MODEL,
   [DEFAULT_GEMINI_MODEL]: DEFAULT_GEMINI_MODEL
 }
 

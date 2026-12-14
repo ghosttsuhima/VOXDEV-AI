@@ -31,15 +31,33 @@ function snapshot(): AiSettingsSnapshot {
 export function registerAiSettingsIpc(): void {
   ipcMain.handle('ai-settings:get', (): AiSettingsSnapshot => snapshot())
 
-  ipcMain.handle('ai-settings:set-key', (_event, payload: { key: string }): { ok: boolean } => {
-    const key = typeof payload?.key === 'string' ? payload.key : ''
-    setGoogleApiKey(key)
-    return { ok: true }
-  })
+  ipcMain.handle(
+    'ai-settings:set-key',
+    (_event, payload: { key: string }): { ok: boolean; hasApiKey?: boolean; error?: string } => {
+      try {
+        const key = typeof payload?.key === 'string' ? payload.key : ''
+        if (!key.trim()) return { ok: false, hasApiKey: false, error: 'Empty key' }
+        setGoogleApiKey(key)
+        const saved = hasGoogleApiKey()
+        if (!saved) return { ok: false, hasApiKey: false, error: 'Key write did not persist' }
+        return { ok: true, hasApiKey: true }
+      } catch (error) {
+        return {
+          ok: false,
+          hasApiKey: false,
+          error: error instanceof Error ? error.message : String(error)
+        }
+      }
+    }
+  )
 
-  ipcMain.handle('ai-settings:clear-key', (): { ok: boolean } => {
-    clearGoogleApiKey()
-    return { ok: true }
+  ipcMain.handle('ai-settings:clear-key', (): { ok: boolean; error?: string } => {
+    try {
+      clearGoogleApiKey()
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
   })
 
   ipcMain.handle(

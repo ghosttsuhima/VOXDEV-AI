@@ -80,8 +80,10 @@ export interface ElectronAPI {
     defaultModel: string
     hasApiKey: boolean
   }>
-  aiSettingsSetKey?: (payload: { key: string }) => Promise<{ ok: boolean }>
-  aiSettingsClearKey?: () => Promise<{ ok: boolean }>
+  aiSettingsSetKey?: (
+    payload: { key: string }
+  ) => Promise<{ ok: boolean; hasApiKey?: boolean; error?: string }>
+  aiSettingsClearKey?: () => Promise<{ ok: boolean; error?: string }>
   aiSettingsSetModel?: (payload: { model: string }) => Promise<{
     provider: 'google'
     model: string

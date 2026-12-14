@@ -92,7 +92,7 @@ function LayoutIcon({
   )
 }
 
-const MODELS = ['Gemini 2.0 Flash', 'Gemini 2.5 Flash', 'Auto']
+const MODELS = ['Gemini 3.8 Flash', 'Gemini 2.5 Flash', 'Auto']
 
 function joinPath(root: string, name: string): string {
   const left = root.replace(/[/\\]+$/, '')
@@ -236,7 +236,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         setHasGoogleKey(snap.hasApiKey)
         setShowGoogleKeyForm(!snap.hasApiKey)
         if (snap.model?.includes('2.5')) setModel('Gemini 2.5 Flash')
-        else setModel('Gemini 2.0 Flash')
+        else setModel('Gemini 3.8 Flash')
       } catch {
         /* ignore */
       }
@@ -812,21 +812,44 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   }
 
   const saveGoogleKey = async (): Promise<void> => {
-    const key = googleKeyDraft.trim()
-    if (!key || !window.electronAPI?.aiSettingsSetKey) return
-    await window.electronAPI.aiSettingsSetKey({ key })
-    setGoogleKeyDraft('')
-    setHasGoogleKey(true)
-    setShowGoogleKeyForm(false)
-    showToast('Google API key saved (encrypted in ai-settings).')
+    const input = document.getElementById('iwp-google-key') as HTMLInputElement | null
+    const key = (input?.value || googleKeyDraft).trim()
+    if (!window.electronAPI?.aiSettingsSetKey) {
+      showToast('Cannot save key: Electron API missing.')
+      return
+    }
+    if (!key) {
+      showToast('Key field is empty — paste the key, then Save.')
+      input?.focus()
+      return
+    }
+    try {
+      const result = await window.electronAPI.aiSettingsSetKey({ key })
+      if (!result?.ok) {
+        showToast('Save failed — try again.')
+        return
+      }
+      setGoogleKeyDraft('')
+      if (input) input.value = ''
+      setHasGoogleKey(true)
+      setShowGoogleKeyForm(false)
+      showToast('Google API key saved (encrypted in ai-settings).')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Save failed')
+    }
   }
 
   const clearGoogleKey = async (): Promise<void> => {
     if (!window.electronAPI?.aiSettingsClearKey) return
-    await window.electronAPI.aiSettingsClearKey()
-    setHasGoogleKey(false)
-    setShowGoogleKeyForm(true)
-    showToast('Google API key cleared.')
+    try {
+      await window.electronAPI.aiSettingsClearKey()
+      setHasGoogleKey(false)
+      setShowGoogleKeyForm(true)
+      setGoogleKeyDraft('')
+      showToast('Google API key cleared.')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Clear failed')
+    }
   }
 
   const rejectProposal = (proposalId: string, note = 'Change apply nahi kiya.'): void => {
@@ -1747,9 +1770,18 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   id="iwp-google-key"
                   type="password"
                   autoComplete="off"
+                  spellCheck={false}
                   placeholder="AIza…"
                   value={googleKeyDraft}
                   onChange={(event) => setGoogleKeyDraft(event.target.value)}
+                  onInput={(event) => setGoogleKeyDraft((event.target as HTMLInputElement).value)}
+                  onPaste={(event) => {
+                    const pasted = event.clipboardData.getData('text')
+                    if (pasted) {
+                      event.preventDefault()
+                      setGoogleKeyDraft(pasted.trim())
+                    }
+                  }}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') {
                       event.preventDefault()
@@ -1758,7 +1790,14 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   }}
                 />
                 <div className="iwp-agent-keyform__actions">
-                  <button type="button" onClick={() => void saveGoogleKey()}>
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      void saveGoogleKey()
+                    }}
+                  >
                     Save key
                   </button>
                   {hasGoogleKey && (

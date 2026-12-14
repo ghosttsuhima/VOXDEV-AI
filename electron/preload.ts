@@ -111,9 +111,12 @@ const authAPI = {
     defaultModel: string
     hasApiKey: boolean
   }> => ipcRenderer.invoke('ai-settings:get'),
-  aiSettingsSetKey: (payload: { key: string }): Promise<{ ok: boolean }> =>
+  aiSettingsSetKey: (
+    payload: { key: string }
+  ): Promise<{ ok: boolean; hasApiKey?: boolean; error?: string }> =>
     ipcRenderer.invoke('ai-settings:set-key', payload),
-  aiSettingsClearKey: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('ai-settings:clear-key'),
+  aiSettingsClearKey: (): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('ai-settings:clear-key'),
   aiSettingsSetModel: (payload: { model: string }): Promise<{
     provider: 'google'
     model: string

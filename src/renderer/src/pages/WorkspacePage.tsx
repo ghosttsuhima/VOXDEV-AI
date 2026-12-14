@@ -48,7 +48,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [selectedProject, setSelectedProject] = useState('inventory-management')
   const [selectedBranch, setSelectedBranch] = useState('main')
   const [selectedTarget, setSelectedTarget] = useState('This Computer')
-  const [selectedModel, setSelectedModel] = useState('Gemini 2.0 Flash')
+  const [selectedModel, setSelectedModel] = useState('Gemini 3.8 Flash')
   const [isVoiceActive, setIsVoiceActive] = useState(false)
   const [statusBarVisible, setStatusBarVisible] = useState(true)
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false)
@@ -58,6 +58,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [hasGoogleKey, setHasGoogleKey] = useState(false)
   const [showKeyForm, setShowKeyForm] = useState(true)
   const [keyDraft, setKeyDraft] = useState('')
+  const [keySaveBusy, setKeySaveBusy] = useState(false)
+  const keyInputRef = useRef<HTMLInputElement | null>(null)
   const chatBusyRef = useRef(false)
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
 
@@ -68,10 +70,12 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const projects = ['inventory-management', 'VOXDEV-AI', 'backend-api']
   const branches = ['main', 'develop', 'feat/ui-panel']
   const targets = ['This Computer', 'Remote SSH', 'Cloud Sandbox']
-  const models = ['Gemini 2.0 Flash', 'Gemini 2.5 Flash', 'Gemini 2.5 Pro', 'Auto']
+  const models = ['Gemini 3.8 Flash', 'Gemini 2.5 Flash', 'Gemini 2.5 Pro', 'Auto']
 
   const resolveGeminiModel = (label: string): string => {
-    if (label === 'Gemini 2.0 Flash' || label === 'Auto') return 'gemini-2.0-flash'
+    if (label === 'Gemini 3.8 Flash' || label === 'Gemini 2.0 Flash' || label === 'Auto') {
+      return 'gemini-3.8-flash'
+    }
     if (label === 'Gemini 2.5 Flash') return 'gemini-2.5-flash'
     if (label === 'Gemini 2.5 Pro') return 'gemini-2.5-pro'
     return label
@@ -89,7 +93,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         if (snap.model?.startsWith('gemini-')) {
           if (snap.model.includes('2.5-pro')) setSelectedModel('Gemini 2.5 Pro')
           else if (snap.model.includes('2.5')) setSelectedModel('Gemini 2.5 Flash')
-          else setSelectedModel('Gemini 2.0 Flash')
+          else setSelectedModel('Gemini 3.8 Flash')
         }
       } catch {
         /* ignore */
@@ -102,26 +106,87 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   }, [])
 
   const saveGoogleKey = async (): Promise<void> => {
-    const key = keyDraft.trim()
-    if (!key || !window.electronAPI?.aiSettingsSetKey) return
-    await window.electronAPI.aiSettingsSetKey({ key })
-    setKeyDraft('')
-    setHasGoogleKey(true)
-    setShowKeyForm(false)
-    setMessages((current) => [
-      ...current,
-      {
-        role: 'note',
-        text: 'Google API key saved encrypted locally (userData/ai-settings). You can chat now.'
+    // Prefer live DOM value — Electron paste sometimes skips React onChange, leaving keyDraft empty.
+    const fromDom = keyInputRef.current?.value ?? ''
+    const key = (fromDom || keyDraft).trim()
+    if (!window.electronAPI?.aiSettingsSetKey) {
+      setMessages((current) => [
+        ...current,
+        { role: 'note', text: 'Cannot save key: Electron API missing. Restart the app.' }
+      ])
+      return
+    }
+    if (!key) {
+      setMessages((current) => [
+        ...current,
+        { role: 'note', text: 'Key field is empty. Paste the Google API key into the box, then Save key.' }
+      ])
+      keyInputRef.current?.focus()
+      return
+    }
+    if (keySaveBusy) return
+    setKeySaveBusy(true)
+    try {
+      const result = await window.electronAPI.aiSettingsSetKey({ key })
+      if (!result?.ok) {
+        setMessages((current) => [
+          ...current,
+          {
+            role: 'note',
+            text: `Save failed${result?.error ? `: ${result.error}` : ' (store returned not ok)'}. Try again.`
+          }
+        ])
+        return
       }
-    ])
+      const snap = await window.electronAPI.aiSettingsGet?.()
+      if (snap && !snap.hasApiKey) {
+        setMessages((current) => [
+          ...current,
+          { role: 'note', text: 'Save reported ok but key is still missing. Check ai-settings store.' }
+        ])
+        return
+      }
+      setKeyDraft('')
+      if (keyInputRef.current) keyInputRef.current.value = ''
+      setHasGoogleKey(true)
+      setShowKeyForm(false)
+      setMessages((current) => [
+        ...current,
+        {
+          role: 'note',
+          text: 'Google API key saved encrypted locally (userData/ai-settings). You can chat now.'
+        }
+      ])
+    } catch (error) {
+      setMessages((current) => [
+        ...current,
+        {
+          role: 'note',
+          text: `Save failed: ${error instanceof Error ? error.message : 'unknown error'}`
+        }
+      ])
+    } finally {
+      setKeySaveBusy(false)
+    }
   }
 
   const clearGoogleKey = async (): Promise<void> => {
     if (!window.electronAPI?.aiSettingsClearKey) return
-    await window.electronAPI.aiSettingsClearKey()
-    setHasGoogleKey(false)
-    setShowKeyForm(true)
+    try {
+      await window.electronAPI.aiSettingsClearKey()
+      setHasGoogleKey(false)
+      setShowKeyForm(true)
+      setKeyDraft('')
+      if (keyInputRef.current) keyInputRef.current.value = ''
+    } catch (error) {
+      setMessages((current) => [
+        ...current,
+        {
+          role: 'note',
+          text: `Clear failed: ${error instanceof Error ? error.message : 'unknown error'}`
+        }
+      ])
+    }
   }
 
   const handleSubmit = (): void => {
@@ -697,11 +762,21 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       </p>
                       <input
                         id="ide-google-api-key"
+                        ref={keyInputRef}
                         type="password"
                         autoComplete="off"
+                        spellCheck={false}
                         placeholder="AIza…"
                         value={keyDraft}
                         onChange={(event) => setKeyDraft(event.target.value)}
+                        onInput={(event) => setKeyDraft((event.target as HTMLInputElement).value)}
+                        onPaste={(event) => {
+                          const pasted = event.clipboardData.getData('text')
+                          if (pasted) {
+                            event.preventDefault()
+                            setKeyDraft(pasted.trim())
+                          }
+                        }}
                         onKeyDown={(event) => {
                           if (event.key === 'Enter') {
                             event.preventDefault()
@@ -710,8 +785,16 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                         }}
                       />
                       <div className="ide-center-keyform__actions">
-                        <button type="button" onClick={() => void saveGoogleKey()}>
-                          Save key
+                        <button
+                          type="button"
+                          disabled={keySaveBusy}
+                          onClick={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
+                            void saveGoogleKey()
+                          }}
+                        >
+                          {keySaveBusy ? 'Saving…' : 'Save key'}
                         </button>
                         {hasGoogleKey && (
                           <button type="button" onClick={() => void clearGoogleKey()}>
