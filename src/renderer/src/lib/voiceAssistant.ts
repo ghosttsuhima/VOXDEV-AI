@@ -127,6 +127,12 @@ export async function transcribeAudioBlob(
 export function startVoiceDictation(options: {
   lang?: string
   maxMs?: number
+  /** Stop & transcribe after this much trailing silence once speech begins (default 2500). */
+  silenceMs?: number
+  /** Abort with onNoSpeech if nothing is heard within this window (default 2500). */
+  noSpeechMs?: number
+  /** Fired when recording aborted because no speech was heard. */
+  onNoSpeech?: () => void
   onPhase?: (phase: Exclude<VoicePhase, 'idle' | 'speaking'>) => void
   onPartial?: (text: string) => void
   onFinal: (text: string) => void
@@ -142,15 +148,59 @@ export function startVoiceDictation(options: {
 
   let stopped = false
   let cancelled = false
+  let noSpeech = false
   let mediaRecorder: MediaRecorder | null = null
   let stream: MediaStream | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
+  let vadTimer: ReturnType<typeof setInterval> | null = null
+  let vadCtx: AudioContext | null = null
+  let partialGen = 0
+  let partialInFlight = false
+  let lastPartialAt = 0
   const chunks: BlobPart[] = []
+  const sttLang =
+    options.lang === 'Hindi' || options.lang === 'hi-IN' || options.lang === 'hi'
+      ? 'hi'
+      : options.lang && options.lang !== 'Auto' && options.lang !== 'en-IN' && options.lang !== 'en'
+        ? options.lang.slice(0, 2).toLowerCase()
+        : 'en'
+
+  const snapshotPartial = async (): Promise<void> => {
+    if (cancelled || stopped || partialInFlight || chunks.length === 0) return
+    const now = Date.now()
+    if (now - lastPartialAt < 1600) return
+    const mime = mediaRecorder?.mimeType || 'audio/webm'
+    const blob = new Blob(chunks.slice(), { type: mime })
+    if (blob.size < 4000) {
+      lastPartialAt = now - 1100
+      return
+    }
+    lastPartialAt = now
+    partialInFlight = true
+    const gen = partialGen
+    try {
+      const result = await transcribeAudioBlob(blob, sttLang)
+      if (gen !== partialGen || cancelled || stopped) return
+      if (result.ok && result.text.trim()) options.onPartial?.(result.text.trim())
+    } catch {
+      /* live caption is best-effort; the final transcript still runs */
+    } finally {
+      if (gen === partialGen) partialInFlight = false
+    }
+  }
 
   const cleanupStream = (): void => {
     if (timer) {
       clearTimeout(timer)
       timer = null
+    }
+    if (vadTimer) {
+      clearInterval(vadTimer)
+      vadTimer = null
+    }
+    if (vadCtx) {
+      void vadCtx.close().catch(() => undefined)
+      vadCtx = null
     }
     if (stream) {
       for (const track of stream.getTracks()) track.stop()
@@ -167,24 +217,19 @@ export function startVoiceDictation(options: {
     }
     if (cancelled) {
       cleanupStream()
+      if (noSpeech) options.onNoSpeech?.()
       options.onEnd?.()
       return
     }
+    partialGen += 1
     options.onPhase?.('transcribing')
-    options.onPartial?.('Transcribing…')
 
     const mime = recorder.mimeType || 'audio/webm'
     const blob = new Blob(chunks, { type: mime })
     cleanupStream()
 
     try {
-      const lang =
-        options.lang === 'Hindi' || options.lang === 'hi-IN'
-          ? 'hi'
-          : options.lang && options.lang !== 'Auto' && options.lang !== 'en-IN'
-            ? options.lang.slice(0, 2).toLowerCase()
-            : 'en'
-      const result = await transcribeAudioBlob(blob, lang)
+      const result = await transcribeAudioBlob(blob, sttLang)
       if (cancelled) {
         options.onEnd?.()
         return
@@ -246,6 +291,44 @@ export function startVoiceDictation(options: {
       options.onPhase?.('listening')
       options.onPartial?.('')
       mediaRecorder.start(250)
+
+      // Silence VAD: stop & transcribe after `silenceMs` of quiet once speech
+      // starts; abort via onNoSpeech if nothing is heard within `noSpeechMs`.
+      const silenceMs = options.silenceMs ?? 2500
+      const noSpeechMs = options.noSpeechMs ?? 2500
+      let speechStarted = false
+      let lastVoiceAt = Date.now()
+      vadCtx = new AudioContext()
+      void vadCtx.resume().catch(() => undefined)
+      const analyser = vadCtx.createAnalyser()
+      analyser.fftSize = 2048
+      vadCtx.createMediaStreamSource(stream).connect(analyser)
+      const vadBuf = new Float32Array(analyser.fftSize)
+      vadTimer = setInterval(() => {
+        if (!mediaRecorder || mediaRecorder.state !== 'recording') return
+        analyser.getFloatTimeDomainData(vadBuf)
+        let sum = 0
+        for (let i = 0; i < vadBuf.length; i++) sum += vadBuf[i] * vadBuf[i]
+        const rms = Math.sqrt(sum / vadBuf.length)
+        const now = Date.now()
+        if (rms > 0.015) {
+          speechStarted = true
+          lastVoiceAt = now
+        }
+        const silentFor = now - lastVoiceAt
+        if (speechStarted && now - lastVoiceAt < silenceMs) void snapshotPartial()
+        if (speechStarted ? silentFor >= silenceMs : silentFor >= noSpeechMs) {
+          if (!speechStarted) {
+            noSpeech = true
+            cancelled = true
+          }
+          try {
+            mediaRecorder.stop()
+          } catch {
+            /* ignore */
+          }
+        }
+      }, 100)
 
       const maxMs = options.maxMs ?? 12000
       timer = setTimeout(() => {

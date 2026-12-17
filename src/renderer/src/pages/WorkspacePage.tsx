@@ -9,6 +9,10 @@ import { AutomationsView } from '../components/AutomationsView'
 import { RightFilesPanel } from '../components/RightFilesPanel'
 import { SettingsModal, type AppSettings } from '../components/SettingsModal'
 import { ChatPlainMessage } from '../components/ChatPlainMessage'
+import { VoxdevWave, type VoiceState } from '../components/VoxdevWave'
+import { VoiceCaption } from '../components/VoiceCaption'
+import { useWakeWord } from '../hooks/useWakeWord'
+import { useWordByWordCaption } from '../hooks/useWordByWordCaption'
 import { syncComposerTextareaHeight } from '../lib/composerTextarea'
 import {
   ensureMicrophoneAccess,
@@ -24,6 +28,51 @@ type AgentProvider = 'groq' | 'google' | 'openrouter'
 type CenterChatMessage = { role: 'user' | 'assistant' | 'note'; text: string }
 type AgentLabelMap = { groq: string; google: string; openrouter: string }
 type SavedAgentRow = { id: string; name: string; provider: AgentProvider }
+type SavedChat = {
+  id: string
+  title: string
+  messages: CenterChatMessage[]
+  pinned?: boolean
+  unread?: boolean
+  renamed?: boolean
+}
+
+const orderSavedChats = (list: SavedChat[]): SavedChat[] =>
+  [...list].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
+
+const copyConversationText = async (text: string): Promise<boolean> => {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    /* fall through to a textarea copy */
+  }
+  try {
+    const area = document.createElement('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.position = 'fixed'
+    area.style.top = '0'
+    area.style.left = '-9999px'
+    document.body.appendChild(area)
+    area.select()
+    const ok = document.execCommand('copy')
+    area.remove()
+    return ok
+  } catch {
+    return false
+  }
+}
+
+const SAVED_CHATS_KEY = 'voxdev.workspace.savedChats'
+
+const deriveChatTitle = (list: CenterChatMessage[]): string => {
+  const firstUser = list.find((m) => m.role === 'user') ?? list[0]
+  const text = (firstUser?.text ?? '').replace(/\s+/g, ' ').trim()
+  return text.length > 42 ? `${text.slice(0, 42)}…` : text || 'Untitled chat'
+}
 
 const DEFAULT_AGENT_LABELS: AgentLabelMap = {
   groq: 'Groq',
@@ -79,6 +128,17 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [selectedModel, setSelectedModel] = useState('Groq')
   const [isVoiceActive, setIsVoiceActive] = useState(false)
   const [voicePhase, setVoicePhase] = useState<VoicePhase>('idle')
+  const {
+    shown: voiceCaption,
+    push: pushCaption,
+    reset: resetCaption,
+    whenShown: whenCaptionShown
+  } = useWordByWordCaption()
+
+  useEffect(() => {
+    if (!voiceCaption) return
+    setPrompt(voiceCaption)
+  }, [voiceCaption])
   const [hasVoiceKey, setHasVoiceKey] = useState(false)
   const [voiceKeyDraft, setVoiceKeyDraft] = useState('')
   const [voiceId, setVoiceId] = useState('nadine')
@@ -90,6 +150,23 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [splitMode, setSplitMode] = useState<'none' | 'down' | 'right'>('none')
   const [messages, setMessages] = useState<CenterChatMessage[]>([])
   const [chatBusy, setChatBusy] = useState(false)
+  const [activeChatId, setActiveChatId] = useState<string | null>(null)
+  const [recentsOpen, setRecentsOpen] = useState(true)
+  const [savedChats, setSavedChats] = useState<SavedChat[]>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(SAVED_CHATS_KEY) ?? '[]')
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  })
+  const [chatMenu, setChatMenu] = useState<{ id: string; top: number; left: number } | null>(null)
+  const [renamingChatId, setRenamingChatId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
+  const [chatNotice, setChatNotice] = useState<string | null>(null)
+  const renameInputRef = useRef<HTMLInputElement | null>(null)
+  const cancelRenameRef = useRef(false)
+  const chatNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [hasGroqKey, setHasGroqKey] = useState(false)
   const [hasGoogleKey, setHasGoogleKey] = useState(false)
   const [hasOpenRouterKey, setHasOpenRouterKey] = useState(false)
@@ -109,6 +186,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const promptInputRef = useRef<HTMLTextAreaElement | null>(null)
   const voiceListenRef = useRef<VoiceListenHandle | null>(null)
   const voiceModeRef = useRef(false)
+  const voiceDoneRef = useRef<(() => void) | null>(null)
+  const wakeActionRef = useRef<() => void>(() => {})
+  const wakeBusyRef = useRef(false)
 
   const scrollChatToBottom = (): void => {
     const root = chatScrollRef.current
@@ -124,10 +204,170 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   }
 
   useEffect(() => {
+    try {
+      localStorage.setItem(SAVED_CHATS_KEY, JSON.stringify(savedChats))
+    } catch {
+      /* storage unavailable */
+    }
+  }, [savedChats])
+
+  /** Stash the on-screen chat into the sidebar list (new entry or update the open one). */
+  const stashCurrentChat = (): void => {
+    if (messages.length === 0) return
+    const title = deriveChatTitle(messages)
+    if (activeChatId) {
+      setSavedChats((prev) =>
+        prev.map((c) =>
+          c.id === activeChatId ? { ...c, title: c.renamed ? c.title : title, messages } : c
+        )
+      )
+      return
+    }
+    setSavedChats((prev) => [
+      {
+        id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        title,
+        messages
+      },
+      ...prev
+    ])
+  }
+
+  const handleNewChat = (): void => {
+    stashCurrentChat()
+    setActiveChatId(null)
+    setMessages([])
+    setPrompt('')
+    setShowKeyForm(false)
+    setKeySaveFlash(null)
+    setActiveNav('new-chat')
+    requestAnimationFrame(() => promptInputRef.current?.focus())
+  }
+
+  const handleOpenChat = (chat: SavedChat): void => {
+    stashCurrentChat()
+    setActiveChatId(chat.id)
+    setMessages(chat.messages)
+    setPrompt('')
+    setActiveNav('new-chat')
+    setChatMenu(null)
+    setRenamingChatId(null)
+    setSavedChats((prev) => prev.map((c) => (c.id === chat.id ? { ...c, unread: false } : c)))
+    scrollChatToBottom()
+  }
+
+  const flashChatNotice = (text: string): void => {
+    if (chatNoticeTimerRef.current) clearTimeout(chatNoticeTimerRef.current)
+    setChatNotice(text)
+    chatNoticeTimerRef.current = setTimeout(() => {
+      setChatNotice(null)
+      chatNoticeTimerRef.current = null
+    }, 1600)
+  }
+
+  const openChatMenu = (chatId: string, anchor: HTMLElement): void => {
+    const rect = anchor.getBoundingClientRect()
+    const width = 232
+    const height = 214
+    const left = Math.min(Math.max(8, rect.right + 8), window.innerWidth - width - 8)
+    const top =
+      rect.top + height > window.innerHeight - 8
+        ? Math.max(8, window.innerHeight - height - 8)
+        : rect.top
+    setChatMenu((current) => (current?.id === chatId ? null : { id: chatId, top, left }))
+  }
+
+  const togglePinChat = (chat: SavedChat): void => {
+    setSavedChats((prev) => prev.map((c) => (c.id === chat.id ? { ...c, pinned: !c.pinned } : c)))
+    setChatMenu(null)
+  }
+
+  const toggleUnreadChat = (chat: SavedChat): void => {
+    setSavedChats((prev) => prev.map((c) => (c.id === chat.id ? { ...c, unread: !c.unread } : c)))
+    setChatMenu(null)
+  }
+
+  const deleteChat = (chat: SavedChat): void => {
+    setSavedChats((prev) => prev.filter((c) => c.id !== chat.id))
+    if (activeChatId === chat.id) {
+      setActiveChatId(null)
+      setMessages([])
+      setPrompt('')
+    }
+    if (renamingChatId === chat.id) setRenamingChatId(null)
+    setChatMenu(null)
+  }
+
+  const startRenameChat = (chat: SavedChat): void => {
+    cancelRenameRef.current = false
+    setRenameDraft(chat.title)
+    setRenamingChatId(chat.id)
+    setChatMenu(null)
+  }
+
+  const commitRename = (id: string): void => {
+    const next = renameDraft.replace(/\s+/g, ' ').trim()
+    setRenamingChatId((current) => (current === id ? null : current))
+    if (!next) return
+    setSavedChats((prev) =>
+      prev.map((c) =>
+        c.id === id ? { ...c, title: next, renamed: next !== c.title || c.renamed } : c
+      )
+    )
+  }
+
+  const shareChat = async (chat: SavedChat): Promise<void> => {
+    const body = chat.messages
+      .map((message) => {
+        const who =
+          message.role === 'user' ? 'You' : message.role === 'assistant' ? 'Voxdev' : 'Note'
+        return `${who}: ${message.text}`
+      })
+      .join('\n\n')
+    const text = `${chat.title}\n\n${body}`
+    setChatMenu(null)
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: chat.title, text })
+        return
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+    }
+    const copied = await copyConversationText(text)
+    flashChatNotice(copied ? 'Conversation copied' : 'Could not copy conversation')
+  }
+
+  useEffect(() => {
     return () => {
       if (keySaveFlashTimerRef.current) clearTimeout(keySaveFlashTimerRef.current)
+      if (chatNoticeTimerRef.current) clearTimeout(chatNoticeTimerRef.current)
     }
   }, [])
+
+  useEffect(() => {
+    if (!chatMenu) return
+    const close = (event: MouseEvent): void => {
+      const target = event.target as HTMLElement | null
+      if (target?.closest('.ide-chat-menu, .ide-chats-item__more')) return
+      setChatMenu(null)
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setChatMenu(null)
+    }
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [chatMenu])
+
+  useEffect(() => {
+    if (!renamingChatId) return
+    renameInputRef.current?.focus()
+    renameInputRef.current?.select()
+  }, [renamingChatId])
 
   const flashKeySaved = (text: string): void => {
     if (keySaveFlashTimerRef.current) clearTimeout(keySaveFlashTimerRef.current)
@@ -144,7 +384,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
   const projects = ['inventory-management', 'VOXDEV-AI', 'backend-api']
   const branches = ['main', 'develop', 'feat/ui-panel']
-  const targets = ['This Computer', 'Remote SSH', 'Cloud Sandbox']
+  const targets = ['Cloud', 'This Computer', 'Remote SSH', 'Cloud Sandbox']
 
   const hasKeyFor = (p: AgentProvider): boolean =>
     p === 'groq' ? hasGroqKey : p === 'google' ? hasGoogleKey : hasOpenRouterKey
@@ -268,14 +508,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       (snap.activeAgentId && list.find((a) => a.id === snap.activeAgentId)) ||
       list.find((a) => a.provider === uiProvider) ||
       null
-    const activeHasKey =
-      uiProvider === 'groq'
-        ? snap.hasGroqKey
-        : uiProvider === 'google'
-          ? snap.hasGoogleKey
-          : !!snap.hasOpenRouterKey
+    // Keep the empty new-chat canvas clear. The key form opens from the agent menu or on send.
     if (opts?.revealKeyForm) setShowKeyForm(true)
-    else setShowKeyForm(!activeHasKey)
+    else setShowKeyForm(false)
     const display = active?.name || agentName(uiProvider, labels)
     setSelectedModel(display)
     setLabelDraft(display)
@@ -594,6 +829,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
     voiceModeRef.current = true
     setIsVoiceActive(true)
+    resetCaption()
     setVoicePhase('listening')
     setMessages((current) => [
       ...current,
@@ -615,16 +851,34 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         }
       },
       onPartial: (partial) => {
-        if (partial && partial !== 'Transcribing…') setPrompt(partial)
+        if (partial && partial !== 'Transcribing…') pushCaption(partial)
       },
       onFinal: (finalText) => {
-        stopVoiceListen()
-        setIsVoiceActive(false)
-        setPrompt(finalText)
-        handleSubmit(finalText)
+        pushCaption(finalText)
+        void (async () => {
+          await Promise.race([
+            whenCaptionShown(),
+            new Promise((resolve) => setTimeout(resolve, 3500))
+          ])
+          await new Promise((resolve) => setTimeout(resolve, 420))
+          stopVoiceListen()
+          setIsVoiceActive(false)
+          setPrompt(finalText)
+          handleSubmit(finalText)
+          resetCaption()
+        })()
+      },
+      onNoSpeech: () => {
+        resetCaption()
+        setMessages((current) => [
+          ...current,
+          { role: 'note', text: "Didn't hear anything — asking again." }
+        ])
+        void speakReply("Sorry, I didn't catch that — please say it again.")
       },
       onError: (message) => {
         stopVoiceListen()
+        resetCaption()
         voiceModeRef.current = false
         setIsVoiceActive(false)
         setVoicePhase('idle')
@@ -634,6 +888,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         voiceListenRef.current = null
         setIsVoiceActive(false)
         setVoicePhase((p) => (p === 'speaking' ? p : 'idle'))
+        const done = voiceDoneRef.current
+        voiceDoneRef.current = null
+        done?.()
       }
     })
 
@@ -646,6 +903,44 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     }
     voiceListenRef.current = handle
   }
+
+  const { pause: pauseWakeWord, resume: resumeWakeWord } = useWakeWord({
+    enabled: true,
+    onDetected: () => wakeActionRef.current(),
+    onError: (message) => {
+      setMessages((current) => [...current, { role: 'note', text: `Wake word: ${message}` }])
+    }
+  })
+
+  /** "Hey Voxdev" → free the mic → run one STT command → resume wake-word listening. */
+  const runVoiceCommandFromWake = async (): Promise<void> => {
+    if (
+      wakeBusyRef.current ||
+      voicePhase !== 'idle' ||
+      voiceListenRef.current ||
+      chatBusyRef.current
+    )
+      return
+    wakeBusyRef.current = true
+    try {
+      setMessages((current) => [...current, { role: 'note', text: 'Heard "Hey Voxdev"…' }])
+      await pauseWakeWord()
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      await new Promise<void>((resolve) => {
+        void toggleVoiceMode().finally(() => {
+          if (voiceListenRef.current) voiceDoneRef.current = resolve
+          else resolve()
+        })
+      })
+      await resumeWakeWord()
+    } finally {
+      wakeBusyRef.current = false
+    }
+  }
+
+  useEffect(() => {
+    wakeActionRef.current = () => void runVoiceCommandFromWake()
+  })
 
   useEffect(() => {
     return () => {
@@ -678,6 +973,27 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   useEffect(() => {
     scrollChatToBottom()
   }, [messages, chatBusy])
+
+  // Empty new chat matches the home composer: Tab focuses it, same as "Plan New Idea".
+  useEffect(() => {
+    const onTab = (event: KeyboardEvent): void => {
+      if (event.key !== 'Tab' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
+        return
+      }
+      if (activeNav !== 'new-chat' || messages.length > 0 || chatBusy) return
+      const el = event.target as HTMLElement | null
+      if (el?.closest('input, textarea, select, button, a, [contenteditable="true"]')) return
+      event.preventDefault()
+      promptInputRef.current?.focus()
+    }
+    window.addEventListener('keydown', onTab)
+    return () => window.removeEventListener('keydown', onTab)
+  }, [activeNav, messages.length, chatBusy])
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => promptInputRef.current?.focus())
+    return () => cancelAnimationFrame(id)
+  }, [])
 
   useEffect(() => {
     syncComposerTextareaHeight(promptInputRef.current, 140)
@@ -737,6 +1053,16 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [selectedProject])
+
+  const isEmptyChat = messages.length === 0 && !chatBusy
+  const voiceButtonState: VoiceState =
+    voicePhase === 'speaking' ? 'speaking' : voicePhase === 'idle' ? 'idle' : 'listening'
+  const visibleChats = orderSavedChats(savedChats)
+  const menuChat = chatMenu ? (savedChats.find((chat) => chat.id === chatMenu.id) ?? null) : null
+  const projectLabel =
+    isEmptyChat && selectedProject === 'inventory-management' ? 'Select Repository' : selectedProject
+  const branchLabel = isEmptyChat && selectedBranch === 'main' ? 'Select branch' : selectedBranch
+  const targetLabel = isEmptyChat && selectedTarget === 'This Computer' ? 'Cloud' : selectedTarget
 
   return (
     <div
@@ -879,7 +1205,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                 <button
                   type="button"
                   className={`ide-nav__item ${activeNav === 'new-chat' ? 'is-active' : ''}`}
-                  onClick={() => setActiveNav('new-chat')}
+                  onClick={handleNewChat}
                 >
                   <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
                     <path
@@ -964,9 +1290,31 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                 </button>
               </nav>
 
-              {/* Chats Section Header */}
+              {/* Recents — saved chat threads (like ChatGPT recents) */}
               <div className="ide-chats-header">
-                <span>Chats</span>
+                <button
+                  type="button"
+                  className="ide-recents-toggle"
+                  onClick={() => setRecentsOpen((open) => !open)}
+                >
+                  <span>Recents</span>
+                  <svg
+                    width="11"
+                    height="11"
+                    viewBox="0 0 12 12"
+                    fill="none"
+                    className={`ide-recents-caret ${recentsOpen ? 'is-open' : ''}`}
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M3 4.5L6 7.5L9 4.5"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
                 <WorkspacePickerPopover
                   onSelectProject={(repo) => setSelectedProject(repo)}
                   onSelectWorkspace={(ws) => setSelectedTarget(ws)}
@@ -974,6 +1322,91 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   onNewFolder={() => console.log('Create new folder')}
                 />
               </div>
+
+              {/* Saved chats — click to reopen the same thread */}
+              {recentsOpen && visibleChats.length > 0 && (
+                <div className="ide-chats-list">
+                  {visibleChats.map((chat) => (
+                    <div
+                      key={chat.id}
+                      className={`ide-chats-item ${activeChatId === chat.id ? 'is-active' : ''} ${
+                        chat.unread ? 'is-unread' : ''
+                      } ${chatMenu?.id === chat.id ? 'is-menu-open' : ''}`}
+                    >
+                      {renamingChatId === chat.id ? (
+                        <input
+                          ref={renameInputRef}
+                          className="ide-chats-item__rename"
+                          value={renameDraft}
+                          aria-label="Rename chat"
+                          onChange={(event) => setRenameDraft(event.target.value)}
+                          onBlur={() => {
+                            if (cancelRenameRef.current) {
+                              cancelRenameRef.current = false
+                              return
+                            }
+                            commitRename(chat.id)
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Escape') {
+                              event.preventDefault()
+                              cancelRenameRef.current = true
+                              setRenamingChatId(null)
+                              return
+                            }
+                            if (event.key === 'Enter') {
+                              event.preventDefault()
+                              commitRename(chat.id)
+                            }
+                          }}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className="ide-chats-item__open"
+                          onClick={() => handleOpenChat(chat)}
+                          title={chat.title}
+                        >
+                          {chat.unread && <span className="ide-chats-item__dot" aria-hidden="true" />}
+                          {chat.pinned && (
+                            <svg
+                              className="ide-chats-item__pin"
+                              width="12"
+                              height="12"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              aria-hidden="true"
+                            >
+                              <path
+                                d="M6.2 2.4h3.6l-.5 3.6 2 1.5H4.7l2-1.5-.5-3.6ZM8 7.5v6"
+                                stroke="currentColor"
+                                strokeWidth="1.3"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                          )}
+                          <span className="ide-chats-item__title">{chat.title}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="ide-chats-item__more"
+                        aria-label={`Options for ${chat.title}`}
+                        aria-haspopup="menu"
+                        aria-expanded={chatMenu?.id === chat.id}
+                        onClick={(event) => openChatMenu(chat.id, event.currentTarget)}
+                      >
+                        <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                          <circle cx="8" cy="3.15" r="1.15" />
+                          <circle cx="8" cy="8" r="1.15" />
+                          <circle cx="8" cy="12.85" r="1.15" />
+                        </svg>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Sidebar Bottom: Getting Started + Footer */}
@@ -1173,7 +1606,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           {activeNav === 'new-chat' && (
             <div className={`ide-center-stage ${splitMode === 'none' ? '' : `is-split-${splitMode}`}`}>
               <div
-                className={`ide-composer-wrap${messages.length > 0 || chatBusy ? ' ide-composer-wrap--chatting' : ''}`}
+                className={`ide-composer-wrap${messages.length > 0 || chatBusy ? ' ide-composer-wrap--chatting' : ' ide-composer-wrap--home'}`}
               >
                 <div
                   ref={chatScrollRef}
@@ -1185,7 +1618,25 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   <div className="ide-center-chat__pin">
                   {showKeyForm && (
                     <div className="ide-center-keyform" role="region" aria-label="Add API key">
-                      <strong>Add API key</strong>
+                      <div className="ide-center-keyform__head">
+                        <strong>Add API key</strong>
+                        <button
+                          type="button"
+                          className="ide-center-keyform__close"
+                          onClick={() => setShowKeyForm(false)}
+                          aria-label="Close API key form"
+                          title="Close"
+                        >
+                          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                            <path
+                              d="M3 3L9 9M9 3L3 9"
+                              stroke="currentColor"
+                              strokeWidth="1.4"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        </button>
+                      </div>
                       <p>
                         Paste your key <em>here on the home chat</em> (not in coordinator chat). Pick the
                         matching provider tab (Groq / Google / OpenRouter) — the agent name alone does not
@@ -1273,11 +1724,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                             Clear
                           </button>
                         )}
-                        {hasActiveKey && (
-                          <button type="button" onClick={() => setShowKeyForm(false)}>
-                            Close
-                          </button>
-                        )}
+                        <button type="button" onClick={() => setShowKeyForm(false)}>
+                          Close
+                        </button>
                       </div>
                       <hr className="ide-center-keyform__sep" />
                       <strong>Voice TTS — {voiceProviderLabel}</strong>
@@ -1357,6 +1806,18 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   <div ref={messagesEndRef} data-chat-end="" />
                   </div>
                 </div>
+                {!isEmptyChat && !showKeyForm && !keySaveFlash && (
+                  <button
+                    type="button"
+                    className="ide-center-key-toggle ide-center-key-toggle--dock"
+                    onClick={() => {
+                      setLabelDraft(agentName(provider))
+                      setShowKeyForm(true)
+                    }}
+                  >
+                    Add API key
+                  </button>
+                )}
                 {/* Context Dropdown Row */}
                 <div className="ide-context-row" onClick={(e) => e.stopPropagation()}>
                   {/* Project Dropdown */}
@@ -1366,7 +1827,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       className="ide-context-btn ide-context-btn--primary"
                       onClick={() => toggleDropdown('project')}
                     >
-                      <span>{selectedProject}</span>
+                      <span>{projectLabel}</span>
                       <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
                         <path
                           d="M3 4.5L6 7.5L9 4.5"
@@ -1403,7 +1864,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       className="ide-context-btn"
                       onClick={() => toggleDropdown('branch')}
                     >
-                      <span>{selectedBranch}</span>
+                      <span>{branchLabel}</span>
                       <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
                         <path
                           d="M3 4.5L6 7.5L9 4.5"
@@ -1440,24 +1901,35 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       className="ide-context-btn"
                       onClick={() => toggleDropdown('target')}
                     >
-                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
-                        <rect
-                          x="2.5"
-                          y="3"
-                          width="11"
-                          height="7.5"
-                          rx="1"
-                          stroke="currentColor"
-                          strokeWidth="1.2"
-                        />
-                        <path
-                          d="M1 12.5H15"
-                          stroke="currentColor"
-                          strokeWidth="1.2"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                      <span>{selectedTarget}</span>
+                      {targetLabel === 'Cloud' ? (
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path
+                            d="M5 11.6h6.15a2.3 2.3 0 0 0 .25-4.58A3.15 3.15 0 0 0 5.15 5.5 2.15 2.15 0 0 0 5 11.6Z"
+                            stroke="currentColor"
+                            strokeWidth="1.2"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      ) : (
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <rect
+                            x="2.5"
+                            y="3"
+                            width="11"
+                            height="7.5"
+                            rx="1"
+                            stroke="currentColor"
+                            strokeWidth="1.2"
+                          />
+                          <path
+                            d="M1 12.5H15"
+                            stroke="currentColor"
+                            strokeWidth="1.2"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                      )}
+                      <span>{targetLabel}</span>
                       <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
                         <path
                           d="M3 4.5L6 7.5L9 4.5"
@@ -1488,8 +1960,31 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   </div>
                 </div>
 
-                {/* Cursor-style wide pill composer */}
+                <VoiceCaption
+                  text={voiceCaption}
+                  live={voicePhase === 'listening' || voicePhase === 'transcribing'}
+                />
+                {/* Centered home card: prompt on top, controls on the bottom row */}
                 <div className="ide-prompt-box">
+                  <textarea
+                    ref={promptInputRef}
+                    className="ide-prompt-input"
+                    placeholder={
+                      isEmptyChat
+                        ? 'Plan, Build, / for skills, @ for context'
+                        : 'Plan, @ for context, / for commands'
+                    }
+                    value={prompt}
+                    disabled={chatBusy}
+                    onChange={(e) => {
+                      setPrompt(e.target.value)
+                      syncComposerTextareaHeight(e.target, 140)
+                    }}
+                    onKeyDown={handleKeyDown}
+                    rows={1}
+                  />
+
+                  <div className="ide-prompt-toolbar">
                   <button type="button" className="ide-add-btn" title="Add Context" aria-label="Add">
                     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                       <path
@@ -1500,20 +1995,6 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       />
                     </svg>
                   </button>
-
-                  <textarea
-                    ref={promptInputRef}
-                    className="ide-prompt-input"
-                    placeholder="Plan, @ for context, / for commands"
-                    value={prompt}
-                    disabled={chatBusy}
-                    onChange={(e) => {
-                      setPrompt(e.target.value)
-                      syncComposerTextareaHeight(e.target, 140)
-                    }}
-                    onKeyDown={handleKeyDown}
-                    rows={1}
-                  />
 
                   <div className="ide-prompt-actions__right" onClick={(e) => e.stopPropagation()}>
                       {/* Agents list: every named saved agent (cap 50); Save never removes siblings */}
@@ -1617,6 +2098,17 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                                 </button>
                               ))
                             )}
+                            <button
+                              type="button"
+                              className="ide-agent-menu__key"
+                              onClick={() => {
+                                setLabelDraft(agentName(provider))
+                                setShowKeyForm(true)
+                                setOpenDropdown(null)
+                              }}
+                            >
+                              Add API key
+                            </button>
                           </div>
                         )}
                       </div>
@@ -1682,31 +2174,30 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                         </button>
                       )}
 
-                      {/* White Voice / Submit Action Pill */}
-                      <button
-                        type="button"
-                        className={`ide-voice-pill ${isVoiceActive ? 'is-listening' : ''}`}
-                        title={prompt.trim() ? 'Send Prompt' : 'Start Voice Mode'}
-                        onClick={() =>
-                          prompt.trim() ? handleSubmit() : void toggleVoiceMode()
-                        }
-                      >
-                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                          <path
-                            d="M3 6.5V9.5M5.5 4.5V11.5M8 3V13M10.5 5V11M13 6.8V9.2"
-                            stroke="#111111"
-                            strokeWidth="1.5"
-                            strokeLinecap="round"
-                          />
-                        </svg>
-                      </button>
+                      <VoxdevWave
+                        state={voiceButtonState}
+                        size={30}
+                        onClick={() => {
+                          if (chatBusy && voicePhase === 'idle') return
+                          if (prompt.trim() && voicePhase === 'idle') handleSubmit()
+                          else void toggleVoiceMode()
+                        }}
+                      />
+                  </div>
                   </div>
                 </div>
 
-                {/* Connect Your Repos Pill Button */}
                 <div className="ide-below-composer">
+                  <button
+                    type="button"
+                    className="ide-plan-idea-btn"
+                    onClick={() => promptInputRef.current?.focus()}
+                  >
+                    <span>Plan New Idea</span>
+                    <kbd>Tab</kbd>
+                  </button>
                   <button type="button" className="ide-connect-repos-btn">
-                    <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                       <path d="M8 0.5C3.85 0.5 0.5 3.85 0.5 8c0 3.31 2.15 6.12 5.13 7.11.38.07.52-.16.52-.36 0-.18-.01-.77-.01-1.4-2.09.45-2.53-.89-2.53-.89-.34-.87-.83-1.1-.83-1.1-.68-.46.05-.45.05-.45.75.05 1.15.77 1.15.77.67 1.14 1.75.81 2.18.62.07-.48.26-.81.47-1-1.67-.19-3.42-.83-3.42-3.71 0-.82.29-1.49.77-2.02-.08-.19-.33-.96.07-2 0 0 .63-.2 2.06.77.6-.17 1.24-.25 1.88-.25s1.28.08 1.88.25c1.43-.97 2.06-.77 2.06-.77.4 1.04.15 1.81.07 2 .48.53.77 1.2.77 2.02 0 2.89-1.76 3.52-3.43 3.71.27.23.51.69.51 1.39 0 1-.01 1.81-.01 2.06 0 .2.14.43.52.36C13.35 14.12 15.5 11.31 15.5 8c0-4.15-3.35-7.5-7.5-7.5z" />
                     </svg>
                     <span>Connect Your Repos</span>
@@ -1729,6 +2220,79 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           />
         )}
       </div>
+      {menuChat && chatMenu && (
+        <div
+          className="ide-chat-menu"
+          role="menu"
+          style={{ top: chatMenu.top, left: chatMenu.left }}
+        >
+          <button type="button" role="menuitem" onClick={() => void shareChat(menuChat)}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="4" cy="8" r="1.4" stroke="currentColor" strokeWidth="1.3" />
+              <circle cx="12" cy="4.2" r="1.4" stroke="currentColor" strokeWidth="1.3" />
+              <circle cx="12" cy="11.8" r="1.4" stroke="currentColor" strokeWidth="1.3" />
+              <path d="M5.3 7.3L10.6 4.8M5.3 8.7L10.6 11.2" stroke="currentColor" strokeWidth="1.3" />
+            </svg>
+            <span>Share conversation</span>
+          </button>
+          <button type="button" role="menuitem" onClick={() => togglePinChat(menuChat)}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M6 2.4h4l-.6 4.1 1.9 1.4H4.7l1.9-1.4L6 2.4ZM8 7.9v5.7"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span>{menuChat.pinned ? 'Unpin' : 'Pin'}</span>
+          </button>
+          <button type="button" role="menuitem" onClick={() => startRenameChat(menuChat)}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M9.2 2.8l2 2L5.4 10.6 3.2 11.2l.6-2.2L9.2 2.8Z"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span>Rename</span>
+          </button>
+          <button type="button" role="menuitem" onClick={() => toggleUnreadChat(menuChat)}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M2.6 3.4h10.8v7.4H8.4L5.6 13V10.8H2.6V3.4Z"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span>{menuChat.unread ? 'Mark as read' : 'Mark as unread'}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="is-danger"
+            onClick={() => deleteChat(menuChat)}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M3.4 4.4h9.2M6.1 4.4V3.2h3.8v1.2M4.6 4.4l.5 8.2h5.8l.5-8.2"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span>Delete</span>
+          </button>
+        </div>
+      )}
+      {chatNotice && (
+        <div className="ide-chat-toast" role="status">
+          {chatNotice}
+        </div>
+      )}
       <SettingsModal
         isOpen={settingsOpen}
         settings={settings}

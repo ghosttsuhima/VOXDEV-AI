@@ -134,6 +134,8 @@
 .ide-sidebar__top {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .ide-sidebar__toolbar {
@@ -220,6 +222,214 @@
   color: #8a8a8a;
   font-size: 12px;
   font-weight: 500;
+}
+
+/* Recents toggle — collapsible saved-chat section */
+.ide-recents-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #8a8a8a;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ide-recents-toggle:hover {
+  color: #c9c9c9;
+}
+
+.ide-recents-caret {
+  transition: transform 0.15s;
+  transform: rotate(-90deg);
+}
+
+.ide-recents-caret.is-open {
+  transform: rotate(0deg);
+}
+
+/* Saved chat list — scrolls inside sidebar, bar hidden like other panes */
+.ide-chats-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0 4px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.ide-chats-list::-webkit-scrollbar {
+  display: none;
+}
+
+.ide-chats-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  padding: 0 2px 0 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #b5b5b5;
+  font-size: 13px;
+  font-weight: 450;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.ide-chats-item:hover,
+.ide-chats-item.is-menu-open {
+  background-color: #1c1c1c;
+  color: #ffffff;
+}
+
+.ide-chats-item.is-active {
+  background-color: #242424;
+  color: #ffffff;
+}
+
+.ide-chats-item.is-unread {
+  color: #f3f3f3;
+  font-weight: 600;
+}
+
+.ide-chats-item__open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 4px 9px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ide-chats-item__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ide-chats-item__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f2f2f2;
+  flex-shrink: 0;
+}
+
+.ide-chats-item__pin {
+  flex-shrink: 0;
+  color: #cfcfcf;
+}
+
+.ide-chats-item__more {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #bdbdbd;
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+}
+
+.ide-chats-item:hover .ide-chats-item__more,
+.ide-chats-item.is-menu-open .ide-chats-item__more {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.ide-chats-item__more:hover,
+.ide-chats-item.is-menu-open .ide-chats-item__more {
+  background: #2e2e2e;
+  color: #ffffff;
+}
+
+.ide-chats-item__rename {
+  flex: 1;
+  min-width: 0;
+  margin: 4px 4px 4px 8px;
+  padding: 5px 8px;
+  border: 1px solid #3f3f3f;
+  border-radius: 6px;
+  background: #161616;
+  color: #f5f5f5;
+  font: inherit;
+  font-size: 13px;
+  user-select: text;
+}
+
+.ide-chat-menu {
+  position: fixed;
+  z-index: 80;
+  width: 232px;
+  padding: 6px;
+  border: 1px solid #3a3a3a;
+  border-radius: 16px;
+  background: #2a2a2a;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.ide-chat-menu button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #f2f2f2;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ide-chat-menu button svg {
+  flex-shrink: 0;
+}
+
+.ide-chat-menu button:hover {
+  background: #3a3a3a;
+}
+
+.ide-chat-menu button.is-danger:hover {
+  background: rgba(248, 113, 113, 0.14);
+  color: #fecaca;
+}
+
+.ide-chat-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 90;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #2a2a2a;
+  border: 1px solid #3a3a3a;
+  color: #f3f3f3;
+  font-size: 13px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
 }
 
 /* Sidebar Bottom */
@@ -465,12 +675,45 @@
 }
 
 .ide-composer-wrap {
+  position: relative;
   width: 100%;
   max-width: 820px;
   min-height: 0;
   height: 100%;
   display: flex;
   flex-direction: column;
+}
+
+/* Empty new chat: composer sits in the middle, same every time New Chat opens */
+.ide-composer-wrap--home {
+  max-width: 680px;
+  justify-content: center;
+}
+
+.ide-composer-wrap--home .ide-center-chat {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 8px;
+  flex: none;
+  max-height: min(38vh, 280px);
+  margin: 0;
+  z-index: 6;
+}
+
+.ide-composer-wrap--home .ide-center-chat:not(:has(.ide-center-keyform)):not(:has(.ide-center-key-flash)) {
+  display: none;
+}
+
+.ide-composer-wrap--home .ide-center-key-toggle {
+  display: none;
+}
+
+.ide-composer-wrap--home .ide-center-chat__pin {
+  min-height: 0;
+  justify-content: flex-start;
+  padding: 0;
+  gap: 8px;
 }
 
 /* Maximize transcript above bottom composer (~70%+ viewport when chatting) */
@@ -506,9 +749,12 @@
   padding: 8px 4px 12px;
 }
 
-.ide-composer-wrap--chatting .ide-below-composer {
+.ide-composer-wrap--home .ide-connect-repos-btn,
+.ide-composer-wrap--chatting .ide-plan-idea-btn,
+.ide-center-chat .ide-center-key-toggle {
   display: none;
 }
+
 
 .ide-composer-wrap--chatting .ide-context-row {
   padding: 0 2px 4px;
@@ -524,9 +770,53 @@
   padding: 4px 2px 6px;
 }
 
+/* After the first prompt the composer docks to the bottom as a single-row pill */
 .ide-composer-wrap--chatting .ide-prompt-box {
-  min-height: 44px;
-  padding: 6px 8px 6px 6px;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: flex-start;
+  border-radius: 999px;
+  min-height: 48px;
+  padding: 8px 10px 8px 8px;
+  gap: 8px;
+  background-color: #1a1a1a;
+  border: 1px solid #2e2e2e;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+}
+
+.ide-composer-wrap--chatting .ide-prompt-toolbar {
+  display: contents;
+}
+
+.ide-composer-wrap--chatting .ide-add-btn {
+  order: 0;
+  width: 30px;
+  height: 30px;
+  border: none;
+  background-color: #262626;
+}
+
+.ide-composer-wrap--chatting .ide-prompt-input {
+  order: 1;
+  width: auto;
+  font-size: 14px;
+  min-height: 24px;
+  padding: 6px 2px;
+}
+
+.ide-composer-wrap--chatting .ide-prompt-actions__right {
+  order: 2;
+}
+
+.ide-composer-wrap--chatting .ide-model-btn {
+  max-width: 160px;
+  font-size: 12.5px;
+  color: #a8a8a8;
+}
+
+.ide-composer-wrap--chatting .ide-below-composer {
+  margin-top: 12px;
+  padding-left: 0;
 }
 
 .ide-center-chat__empty {
@@ -559,6 +849,33 @@
 .ide-center-keyform strong {
   color: #f0e6c8;
   font-size: 13px;
+}
+
+.ide-center-keyform__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ide-center-keyform__close {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #a3a3a3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.ide-center-keyform__close:hover {
+  background-color: #2a2620;
+  color: #f5f5f5;
 }
 
 .ide-center-keyform__label {
@@ -641,6 +958,10 @@
   margin-bottom: 4px;
 }
 
+.ide-center-key-toggle.ide-center-key-toggle--dock {
+  margin: 0 0 8px 2px;
+}
+
 .ide-center-key-flash {
   align-self: flex-start;
   border: 1px solid #4a4030;
@@ -686,6 +1007,12 @@
 }
 
 .ide-center-msg--user {
+  align-self: flex-end;
+  width: fit-content;
+  max-width: 80%;
+  padding: 8px 16px;
+  border-radius: 18px;
+  background: #2d2d2d;
   color: #e8e8e8;
 }
 
@@ -698,8 +1025,8 @@
 .ide-context-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 4px 8px;
+  gap: 14px;
+  padding: 0 6px 10px;
 }
 
 .ide-dropdown {
@@ -866,21 +1193,22 @@
   opacity: 0.7;
 }
 
-/* Cursor-style wide pill composer: + | input | agent ▾ | mic | white send */
+/* Home composer card: prompt on top, + / model / mic / voice along the bottom */
 .ide-prompt-box {
-  background-color: #1a1a1a;
-  border: 1px solid #2e2e2e;
-  border-radius: 999px;
-  padding: 8px 10px 8px 8px;
-  min-height: 48px;
+  background-color: #2a2a2a;
+  border: 1px solid #3a3a3a;
+  border-radius: 18px;
+  padding: 14px 14px 10px;
+  min-height: 118px;
   display: flex;
-  flex-direction: row;
-  align-items: flex-end;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
   gap: 8px;
   transition:
     border-color 0.15s,
     box-shadow 0.15s;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
 }
 
 .ide-prompt-box:focus-within {
@@ -888,10 +1216,18 @@
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.04);
 }
 
+.ide-prompt-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .ide-prompt-input {
   flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
-  min-height: 24px;
+  min-height: 28px;
   max-height: 140px;
   background: transparent;
   border: none;
@@ -899,9 +1235,9 @@
   resize: none;
   color: #f0f0f0;
   font-family: inherit;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.45;
-  padding: 6px 2px;
+  padding: 2px 4px 0;
   user-select: text;
   overflow-x: hidden;
   overflow-y: auto; /* keep wheel/keys scroll when capped */
@@ -916,7 +1252,7 @@
 }
 
 .ide-prompt-input::placeholder {
-  color: #7a7a7a;
+  color: #8d8d8d;
 }
 
 .ide-prompt-actions {
@@ -924,12 +1260,12 @@
 }
 
 .ide-add-btn {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
   border-radius: 50%;
-  border: none;
-  background-color: #262626;
+  border: 1px solid #4a4a4a;
+  background-color: transparent;
   color: #c4c4c4;
   display: inline-flex;
   align-items: center;
@@ -939,6 +1275,7 @@
 
 .ide-add-btn:hover {
   background-color: #333333;
+  border-color: #5a5a5a;
   color: #ffffff;
 }
 
@@ -955,12 +1292,12 @@
   gap: 4px;
   background: transparent;
   border: none;
-  color: #a8a8a8;
-  font-size: 12.5px;
+  color: #b5b5b5;
+  font-size: 13px;
   padding: 5px 8px;
   border-radius: 999px;
   cursor: pointer;
-  max-width: 140px;
+  max-width: 220px;
 }
 
 .ide-model-btn span {
@@ -1059,11 +1396,49 @@
   box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.25);
 }
 
-/* Connect Your Repos Button */
+.ide-agent-menu__key {
+  margin-top: 4px;
+  border-top: 1px solid #2e2e2e;
+  color: #e8d5a3;
+}
+
+/* Plan New Idea chip under the empty composer */
 .ide-below-composer {
-  margin-top: 12px;
+  margin-top: 14px;
   display: flex;
   justify-content: flex-start;
+  padding-left: 2px;
+}
+
+.ide-plan-idea-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding: 0 12px 0 14px;
+  border-radius: 999px;
+  border: 1px solid #3a3a3a;
+  background: transparent;
+  color: #d0d0d0;
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.ide-plan-idea-btn kbd {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: #8a8a8a;
+}
+
+.ide-plan-idea-btn:hover {
+  background-color: #1c1c1c;
+  border-color: #4a4a4a;
+  color: #f5f5f5;
 }
 
 .ide-connect-repos-btn {

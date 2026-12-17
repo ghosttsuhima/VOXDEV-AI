@@ -27,6 +27,10 @@ import {
   type VoicePhase
 } from '../lib/voiceAssistant'
 import { ChatPlainMessage } from '../components/ChatPlainMessage'
+import { VoxdevWave, type VoiceState } from '../components/VoxdevWave'
+import { VoiceCaption } from '../components/VoiceCaption'
+import { useWakeWord } from '../hooks/useWakeWord'
+import { useWordByWordCaption } from '../hooks/useWordByWordCaption'
 import { syncComposerTextareaHeight } from '../lib/composerTextarea'
 
 interface IdeWindowPageProps {
@@ -118,6 +122,7 @@ function parentDirOf(filePath: string): string {
 function isSafeEntryName(name: string): boolean {
   const trimmed = name.trim()
   if (!trimmed || trimmed === '.' || trimmed === '..') return false
+  // eslint-disable-next-line no-control-regex
   if (/[<>:"|?*\u0000-\u001f]/.test(trimmed)) return false
   if (trimmed.includes('/') || trimmed.includes('\\')) return false
   return true
@@ -243,6 +248,17 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   )
   const [isVoiceActive, setIsVoiceActive] = useState(false)
   const [voicePhase, setVoicePhase] = useState<VoicePhase>('idle')
+  const {
+    shown: voiceCaption,
+    push: pushCaption,
+    reset: resetCaption,
+    whenShown: whenCaptionShown
+  } = useWordByWordCaption()
+
+  useEffect(() => {
+    if (!voiceCaption) return
+    setAgentDraft(voiceCaption)
+  }, [voiceCaption])
   const [showKeyForm, setShowKeyForm] = useState(false)
   const [keyFormProvider, setKeyFormProvider] = useState<AgentProvider>('groq')
   const [keyDraft, setKeyDraft] = useState('')
@@ -254,6 +270,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const agentDraftRef = useRef<HTMLTextAreaElement | null>(null)
   const voiceListenRef = useRef<VoiceListenHandle | null>(null)
   const voiceModeRef = useRef(false)
+  const voiceDoneRef = useRef<(() => void) | null>(null)
+  const wakeActionRef = useRef<() => void>(() => {})
+  const wakeBusyRef = useRef(false)
 
   const scrollAgentChatToBottom = (): void => {
     const root = agentChatScrollRef.current
@@ -1252,6 +1271,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
 
     voiceModeRef.current = true
     setIsVoiceActive(true)
+    resetCaption()
     setVoicePhase('listening')
     setMessages((current) => [
       ...current,
@@ -1270,16 +1290,38 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         }
       },
       onPartial: (partial) => {
-        if (partial && partial !== 'Transcribing…') setAgentDraft(partial)
+        if (partial && partial !== 'Transcribing…') pushCaption(partial)
       },
       onFinal: (finalText) => {
-        stopVoiceListen()
-        setIsVoiceActive(false)
-        setAgentDraft(finalText)
-        void sendAgent(finalText)
+        pushCaption(finalText)
+        void (async () => {
+          await Promise.race([
+            whenCaptionShown(),
+            new Promise((resolve) => setTimeout(resolve, 3500))
+          ])
+          await new Promise((resolve) => setTimeout(resolve, 420))
+          stopVoiceListen()
+          setIsVoiceActive(false)
+          setAgentDraft(finalText)
+          void sendAgent(finalText)
+          resetCaption()
+        })()
+      },
+      onNoSpeech: () => {
+        resetCaption()
+        setMessages((current) => [
+          ...current,
+          { role: 'note', text: "Didn't hear anything — asking again." }
+        ])
+        void (async () => {
+          setVoicePhase('speaking')
+          await speakAssistantReply("Sorry, I didn't catch that — please say it again.", voiceId)
+          setVoicePhase('idle')
+        })()
       },
       onError: (message) => {
         stopVoiceListen()
+        resetCaption()
         voiceModeRef.current = false
         setIsVoiceActive(false)
         setVoicePhase('idle')
@@ -1289,6 +1331,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         voiceListenRef.current = null
         setIsVoiceActive(false)
         setVoicePhase((p) => (p === 'speaking' ? p : 'idle'))
+        const done = voiceDoneRef.current
+        voiceDoneRef.current = null
+        done?.()
       }
     })
 
@@ -1301,6 +1346,44 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     }
     voiceListenRef.current = handle
   }
+
+  const { pause: pauseWakeWord, resume: resumeWakeWord } = useWakeWord({
+    enabled: true,
+    onDetected: () => wakeActionRef.current(),
+    onError: (message) => {
+      setMessages((current) => [...current, { role: 'note', text: `Wake word: ${message}` }])
+    }
+  })
+
+  /** "Hey Voxdev" → free the mic → run one STT command → resume wake-word listening. */
+  const runVoiceCommandFromWake = async (): Promise<void> => {
+    if (
+      wakeBusyRef.current ||
+      voicePhase !== 'idle' ||
+      voiceListenRef.current ||
+      agentBusyRef.current
+    )
+      return
+    wakeBusyRef.current = true
+    try {
+      setMessages((current) => [...current, { role: 'note', text: 'Heard "Hey Voxdev"…' }])
+      await pauseWakeWord()
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      await new Promise<void>((resolve) => {
+        void toggleVoiceMode().finally(() => {
+          if (voiceListenRef.current) voiceDoneRef.current = resolve
+          else resolve()
+        })
+      })
+      await resumeWakeWord()
+    } finally {
+      wakeBusyRef.current = false
+    }
+  }
+
+  useEffect(() => {
+    wakeActionRef.current = () => void runVoiceCommandFromWake()
+  })
 
   useEffect(() => {
     return () => {
@@ -1599,6 +1682,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [activeFile, createFile, openCommandPalette, toggleTerminal, runActiveFile])
+
+  const voiceButtonState: VoiceState =
+    voicePhase === 'speaking' ? 'speaking' : voicePhase === 'idle' ? 'idle' : 'listening'
 
   return (
     <div
@@ -2351,6 +2437,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               <div ref={agentMessagesEndRef} data-chat-end="" />
               </div>
             </div>
+            <VoiceCaption
+              text={voiceCaption}
+              live={voicePhase === 'listening' || voicePhase === 'transcribing'}
+            />
             <div className="iwp-agent-composer">
               <button type="button" className="iwp-add-btn" title="Add context" aria-label="Add">
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -2530,25 +2620,15 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                     Stop
                   </button>
                 )}
-                <button
-                  type="button"
-                  className={`iwp-send-btn ${isVoiceActive ? 'is-listening' : ''}`}
-                  aria-label={agentDraft.trim() ? 'Send' : 'Voice'}
-                  title={agentDraft.trim() ? 'Send' : 'Start voice'}
-                  disabled={agentBusy}
-                  onClick={() =>
-                    agentDraft.trim() ? void sendAgent() : void toggleVoiceMode()
-                  }
-                >
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <path
-                      d="M3 6.5V9.5M5.5 4.5V11.5M8 3V13M10.5 5V11M13 6.8V9.2"
-                      stroke="#111111"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                </button>
+                <VoxdevWave
+                  state={voiceButtonState}
+                  size={30}
+                  onClick={() => {
+                    if (agentBusy && voicePhase === 'idle') return
+                    if (agentDraft.trim() && voicePhase === 'idle') void sendAgent()
+                    else void toggleVoiceMode()
+                  }}
+                />
               </div>
             </div>
           </aside>

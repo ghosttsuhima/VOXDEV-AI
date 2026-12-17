@@ -1,0 +1,139 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { WakeWordEngine, type WakeWordDetectPayload } from 'openwakeword-wasm-browser'
+
+export type WakeWordStatus = 'idle' | 'loading' | 'listening' | 'paused' | 'error'
+
+export type UseWakeWordOptions = {
+  enabled?: boolean
+  onDetected?: (payload: WakeWordDetectPayload) => void
+  onError?: (message: string) => void
+}
+
+const MODEL_FILES: Record<string, string> = {
+  hey_voxdev: 'hey_voxdev_v0.1.onnx',
+  voxdev: 'hey_voxdev_v0.1.onnx'
+}
+
+const WAKE_KEYWORDS = ['hey_voxdev', 'voxdev']
+
+// Assets live in public/openwakeword (models + ort wasm/mjs shims copied from
+// node_modules) — offline, no CDN. Relative base keeps file:// builds working.
+const ASSET_BASE = import.meta.env.DEV ? '/' : './'
+
+/**
+ * "Hey Voxdev" wake word on the mic (openwakeword-wasm-browser + onnxruntime-web).
+ * Assets are served from public/openwakeword (models + ort wasm) so no CDN is needed.
+ * pause() releases the mic for STT; resume() restarts detection (models stay loaded).
+ */
+export function useWakeWord({ enabled = true, onDetected, onError }: UseWakeWordOptions = {}): {
+  status: WakeWordStatus
+  pause: () => Promise<void>
+  resume: () => Promise<void>
+} {
+  const [status, setStatus] = useState<WakeWordStatus>('idle')
+  const engineRef = useRef<WakeWordEngine | null>(null)
+  const loadedRef = useRef(false)
+  const startedRef = useRef(false)
+  const pausedRef = useRef(false)
+  const cbRef = useRef({ onDetected, onError })
+  useEffect(() => {
+    cbRef.current = { onDetected, onError }
+  })
+
+  const pause = useCallback(async () => {
+    pausedRef.current = true
+    const engine = engineRef.current
+    if (engine && startedRef.current) {
+      startedRef.current = false
+      try {
+        await engine.stop()
+      } catch {
+        /* already stopped */
+      }
+    }
+    setStatus((s) => (s === 'error' ? s : 'paused'))
+  }, [])
+
+  const resume = useCallback(async () => {
+    pausedRef.current = false
+    const engine = engineRef.current
+    if (!engine || startedRef.current) return
+    if (!loadedRef.current) {
+      setStatus('loading')
+      return
+    }
+    try {
+      await engine.start()
+      startedRef.current = true
+      setStatus('listening')
+    } catch (error) {
+      setStatus('error')
+      cbRef.current.onError?.(error instanceof Error ? error.message : String(error))
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!enabled) return undefined
+
+    let cancelled = false
+    const engine = new WakeWordEngine({
+      keywords: WAKE_KEYWORDS,
+      modelFiles: MODEL_FILES,
+      baseAssetUrl: `${ASSET_BASE}openwakeword/models`,
+      ortWasmPath: `${ASSET_BASE}openwakeword/ort/`,
+      detectionThreshold: 0.3,
+      cooldownMs: 2500
+    })
+    engineRef.current = engine
+
+    const offDetect = engine.on('detect', (payload) => {
+      cbRef.current.onDetected?.(payload)
+    })
+    const offError = engine.on('error', (error) => {
+      setStatus('error')
+      cbRef.current.onError?.(error instanceof Error ? error.message : String(error))
+    })
+
+    const bootTimer = setTimeout(() => {
+      void (async () => {
+        try {
+          if (!navigator.mediaDevices?.getUserMedia) {
+            throw new Error('Microphone API unavailable in this window')
+          }
+          setStatus('loading')
+          await engine.load()
+          if (cancelled) return
+          loadedRef.current = true
+          if (pausedRef.current) {
+            setStatus('paused')
+            return
+          }
+          await engine.start()
+          if (cancelled) return
+          startedRef.current = true
+          setStatus('listening')
+        } catch (error) {
+          if (!cancelled) {
+            setStatus('error')
+            cbRef.current.onError?.(error instanceof Error ? error.message : String(error))
+          }
+        }
+      })()
+    }, 0)
+
+    return () => {
+      cancelled = true
+      clearTimeout(bootTimer)
+      offDetect()
+      offError()
+      loadedRef.current = false
+      startedRef.current = false
+      pausedRef.current = false
+      engineRef.current = null
+      void engine.stop().catch(() => undefined)
+      setStatus('idle')
+    }
+  }, [enabled])
+
+  return { status, pause, resume }
+}
