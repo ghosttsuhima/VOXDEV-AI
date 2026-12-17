@@ -1,0 +1,454 @@
+:root {
+  --vox-font-ui-system:
+    'Segoe UI', Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --vox-bg: #141414;
+  --vox-sidebar: #111111;
+  --vox-panel: #1a1a1a;
+  --vox-elevated: #1c1c1c;
+  --vox-text: #e8e8e8;
+  --vox-text-muted: #8d8d8d;
+  --vox-border: #2a2a2a;
+  --vox-accent: #2ec8f0;
+  --vox-titlebar: #111111;
+  --vox-editor: #1e1e1e;
+  --vox-terminal: #121212;
+  --vox-font-code: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --vox-code-font-size: 12px;
+}
+
+html[data-full-width-chat='on'] .ide-composer-wrap--home,
+html[data-full-width-chat='on'] .rfp-panel {
+  max-width: none;
+  width: 100%;
+}
+
+html[data-wrap-code='on'] .iwp-textarea,
+html[data-wrap-code='on'] pre,
+html[data-wrap-code='on'] code,
+html[data-wrap-code='on'] .chat-plain pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+html[data-reduce-transparency='on'] .settings-backdrop,
+html[data-reduce-transparency='on'] .vox-caption,
+html[data-reduce-transparency='on'] .iwp-menu,
+html[data-reduce-transparency='on'] .ide-menu {
+  background: var(--vox-elevated) !important;
+  backdrop-filter: none !important;
+}
+
+html[data-theme^='voxdev-light'] .iwp-shell,
+html[data-theme^='voxdev-light'] .ide-shell {
+  color: var(--vox-text);
+}
+
+html[data-theme^='voxdev-light'] .vox-chat-msg--assistant,
+html[data-theme^='voxdev-light'] .vox-chat-msg--assistant .vox-chat-text,
+html[data-theme^='voxdev-light'] .ide-center-msg--assistant,
+html[data-theme^='voxdev-light'] .ide-center-msg--assistant .vox-chat-text,
+html[data-theme^='voxdev-light'] .ide-context-btn,
+html[data-theme^='voxdev-light'] .ide-context-btn span,
+html[data-theme^='voxdev-light'] .ide-nav__item:not(.is-active),
+html[data-theme^='voxdev-light'] .ide-nav__item:not(.is-active) span,
+html[data-theme^='voxdev-light'] .ide-recents-toggle,
+html[data-theme^='voxdev-light'] .ide-recents-toggle span,
+html[data-theme^='voxdev-light'] .ide-chats-header,
+html[data-theme^='voxdev-light'] .ide-center-chat__empty,
+html[data-theme^='voxdev-light'] .ide-connect-repos-btn,
+html[data-theme^='voxdev-light'] .ide-connect-repos-btn span {
+  color: var(--vox-text);
+}
+
+html[data-theme^='voxdev-light'] .ide-context-btn:not(.ide-context-btn--primary),
+html[data-theme^='voxdev-light'] .ide-center-msg--note,
+html[data-theme^='voxdev-light'] .ide-center-msg--note .vox-chat-text,
+html[data-theme^='voxdev-light'] .vox-chat-msg--note,
+html[data-theme^='voxdev-light'] .vox-chat-msg--note .vox-chat-text {
+  color: var(--vox-text-muted);
+}
+
+/* Dark pills keep light text in a light theme. */
+html[data-theme^='voxdev-light'] .ide-composer,
+html[data-theme^='voxdev-light'] .ide-composer button,
+html[data-theme^='voxdev-light'] .ide-composer span,
+html[data-theme^='voxdev-light'] .ide-composer textarea,
+html[data-theme^='voxdev-light'] .ide-prompt-input,
+html[data-theme^='voxdev-light'] .ide-nav__item.is-active,
+html[data-theme^='voxdev-light'] .ide-nav__item.is-active span,
+html[data-theme^='voxdev-light'] .ide-nav__item:hover,
+html[data-theme^='voxdev-light'] .ide-nav__item:hover span,
+html[data-theme^='voxdev-light'] .ide-context-btn:hover,
+html[data-theme^='voxdev-light'] .ide-context-btn:hover span,
+html[data-theme^='voxdev-light'] .vox-chat-msg--user,
+html[data-theme^='voxdev-light'] .vox-chat-msg--user .vox-chat-text,
+html[data-theme^='voxdev-light'] .ide-getting-started,
+html[data-theme^='voxdev-light'] .ide-getting-started span,
+html[data-theme^='voxdev-light'] .ide-getting-started button,
+html[data-theme^='voxdev-light'] .vox-chat-code,
+html[data-theme^='voxdev-light'] .vox-chat-code code {
+  color: #f3f3f3;
+}
+
+html[data-theme^='voxdev-light'] .iwp-shell button,
+html[data-theme^='voxdev-light'] .iwp-shell span,
+html[data-theme^='voxdev-light'] .iwp-shell p,
+html[data-theme^='voxdev-light'] .iwp-shell label,
+html[data-theme^='voxdev-light'] .iwp-shell li,
+html[data-theme^='voxdev-light'] .iwp-shell h1,
+html[data-theme^='voxdev-light'] .iwp-shell h2,
+html[data-theme^='voxdev-light'] .iwp-shell h3,
+html[data-theme^='voxdev-light'] .ide-shell button,
+html[data-theme^='voxdev-light'] .ide-shell span,
+html[data-theme^='voxdev-light'] .ide-shell p,
+html[data-theme^='voxdev-light'] .ide-shell label,
+html[data-theme^='voxdev-light'] .ide-shell li,
+html[data-theme^='voxdev-light'] .ide-shell h1,
+html[data-theme^='voxdev-light'] .ide-shell h2 {
+  color: var(--vox-text);
+}
+
+html[data-theme^='voxdev-light'] .iwp-icon-btn,
+html[data-theme^='voxdev-light'] .iwp-titlebar__center,
+html[data-theme^='voxdev-light'] .iwp-explorer__header,
+html[data-theme^='voxdev-light'] .sm-subtext,
+html[data-theme^='voxdev-light'] .sm-kicker {
+  color: var(--vox-text-muted);
+}
+
+html[data-theme$='-hc'] .iwp-shell,
+html[data-theme$='-hc'] .ide-shell,
+html[data-theme$='-hc'] .sm-window {
+  border-color: var(--vox-border);
+}
+
+/* Dark menus stay light-on-dark, including icons that use currentColor. */
+html[data-theme^='voxdev-light'] .ide-menubar__trigger.is-open,
+html[data-theme^='voxdev-light'] .ide-menubar__trigger:hover,
+html[data-theme^='voxdev-light'] .ide-menubar__dropdown,
+html[data-theme^='voxdev-light'] .ide-menubar__dropdown button,
+html[data-theme^='voxdev-light'] .ide-menubar__dropdown span,
+html[data-theme^='voxdev-light'] .ide-menubar__dropdown svg,
+html[data-theme^='voxdev-light'] .imb-trigger.is-open,
+html[data-theme^='voxdev-light'] .imb-trigger:hover,
+html[data-theme^='voxdev-light'] .imb-dropdown,
+html[data-theme^='voxdev-light'] .imb-dropdown button,
+html[data-theme^='voxdev-light'] .imb-dropdown span,
+html[data-theme^='voxdev-light'] .imb-dropdown svg,
+html[data-theme^='voxdev-light'] .imb-submenu,
+html[data-theme^='voxdev-light'] .imb-submenu button,
+html[data-theme^='voxdev-light'] .imb-submenu span,
+html[data-theme^='voxdev-light'] .ide-chat-menu,
+html[data-theme^='voxdev-light'] .ide-chat-menu button,
+html[data-theme^='voxdev-light'] .ide-chat-menu span,
+html[data-theme^='voxdev-light'] .ide-chat-menu svg,
+html[data-theme^='voxdev-light'] .ide-layout-menu,
+html[data-theme^='voxdev-light'] .ide-layout-menu button,
+html[data-theme^='voxdev-light'] .ide-layout-menu span,
+html[data-theme^='voxdev-light'] .ide-profile-menu,
+html[data-theme^='voxdev-light'] .ide-profile-menu button,
+html[data-theme^='voxdev-light'] .ide-profile-menu span,
+html[data-theme^='voxdev-light'] .ide-profile-menu svg,
+html[data-theme^='voxdev-light'] .ide-profile-submenu,
+html[data-theme^='voxdev-light'] .ide-profile-submenu button,
+html[data-theme^='voxdev-light'] .ide-dropdown__menu,
+html[data-theme^='voxdev-light'] .ide-dropdown__menu button,
+html[data-theme^='voxdev-light'] .ide-dropdown__menu span,
+html[data-theme^='voxdev-light'] .iwp-settings-menu,
+html[data-theme^='voxdev-light'] .iwp-settings-menu button,
+html[data-theme^='voxdev-light'] .iwp-settings-menu span,
+html[data-theme^='voxdev-light'] .ide-shell .cauto-root,
+html[data-theme^='voxdev-light'] .ide-shell .cauto-root button,
+html[data-theme^='voxdev-light'] .ide-shell .cauto-root span,
+html[data-theme^='voxdev-light'] .ide-shell .cauto-root p,
+html[data-theme^='voxdev-light'] .ide-shell .cauto-root em,
+html[data-theme^='voxdev-light'] .ide-shell .cauto-root input,
+html[data-theme^='voxdev-light'] .ide-shell .cauto-fly,
+html[data-theme^='voxdev-light'] .ide-shell .cauto-fly button,
+html[data-theme^='voxdev-light'] .ide-shell .cauto-fly span,
+html[data-theme^='voxdev-light'] .ide-shell .cauto-fly em,
+html[data-theme^='voxdev-light'] .ide-shell .cauto-fly input,
+html[data-theme^='voxdev-light'] .iwp-shell .cauto-root,
+html[data-theme^='voxdev-light'] .iwp-shell .cauto-root button,
+html[data-theme^='voxdev-light'] .iwp-shell .cauto-root span,
+html[data-theme^='voxdev-light'] .iwp-shell .cauto-root p,
+html[data-theme^='voxdev-light'] .iwp-shell .cauto-root em,
+html[data-theme^='voxdev-light'] .iwp-shell .cauto-root input,
+html[data-theme^='voxdev-light'] .iwp-shell .cauto-fly,
+html[data-theme^='voxdev-light'] .iwp-shell .cauto-fly button,
+html[data-theme^='voxdev-light'] .iwp-shell .cauto-fly span,
+html[data-theme^='voxdev-light'] .iwp-shell .cauto-fly em,
+html[data-theme^='voxdev-light'] .iwp-shell .cauto-fly input {
+  color: #f4f4f4;
+}
+html[data-theme^='voxdev-light'] .ide-shell .cauto-check,
+html[data-theme^='voxdev-light'] .iwp-shell .cauto-check {
+  color: transparent;
+}
+html[data-theme^='voxdev-light'] .ide-shell .cauto-check.is-on,
+html[data-theme^='voxdev-light'] .iwp-shell .cauto-check.is-on {
+  color: #ffffff;
+}
+html[data-theme^='voxdev-light'] .cfm-popover,
+html[data-theme^='voxdev-light'] .cfm-popover button,
+html[data-theme^='voxdev-light'] .cfm-popover span,
+html[data-theme^='voxdev-light'] .cfm-submenu,
+html[data-theme^='voxdev-light'] .cfm-submenu button,
+html[data-theme^='voxdev-light'] .rfp-dropdown,
+html[data-theme^='voxdev-light'] .rfp-dropdown button,
+html[data-theme^='voxdev-light'] .rfp-dropdown span,
+html[data-theme^='voxdev-light'] .rfp-submenu,
+html[data-theme^='voxdev-light'] .rfp-submenu button,
+html[data-theme^='voxdev-light'] .ide-shell .rfp-panel button,
+html[data-theme^='voxdev-light'] .ide-shell .rfp-panel span,
+html[data-theme^='voxdev-light'] .ide-shell .rfp-panel input,
+html[data-theme^='voxdev-light'] .ide-shell .rfp-panel textarea,
+html[data-theme^='voxdev-light'] .ide-shell .rfp-recents__title,
+html[data-theme^='voxdev-light'] .ide-shell .rfp-recents__empty,
+html[data-theme^='voxdev-light'] .ide-shell .rfp-empty,
+html[data-theme^='voxdev-light'] .ide-shell .rfp-tree__header,
+html[data-theme^='voxdev-light'] .ide-shell .rfp-editor-path {
+  color: #f4f4f4;
+}
+
+html[data-theme^='voxdev-light'] .ide-shell .rfp-search-box input::placeholder {
+  color: #b0b0b0;
+}
+
+/* Automation cards stay dark, so their labels must stay light. */
+html[data-theme^='voxdev-light'] .ide-shell .auto-card .auto-card__title,
+html[data-theme^='voxdev-light'] .ide-shell .auto-card .auto-trigger-pill,
+html[data-theme^='voxdev-light'] .ide-shell .auto-card .auto-run-btn,
+html[data-theme^='voxdev-light'] .ide-shell .auto-empty {
+  color: #f4f4f4;
+}
+
+html[data-theme^='voxdev-light'] .ide-shell .auto-card .auto-card__desc,
+html[data-theme^='voxdev-light'] .ide-shell .auto-card .auto-card__meta {
+  color: #c8c8c8;
+}
+
+/* Customize pills and cards stay dark, so their labels must stay light. */
+html[data-theme^='voxdev-light'] .ide-shell .cust-scope-pill,
+html[data-theme^='voxdev-light'] .ide-shell .cust-scope-pill span,
+html[data-theme^='voxdev-light'] .ide-shell .cust-scope-pill svg,
+html[data-theme^='voxdev-light'] .ide-shell .cust-scope-pill:hover,
+html[data-theme^='voxdev-light'] .ide-shell .cust-scope-pill:hover span,
+html[data-theme^='voxdev-light'] .ide-shell .cust-scope-menu button,
+html[data-theme^='voxdev-light'] .ide-shell .cust-scope-menu button:hover,
+html[data-theme^='voxdev-light'] .ide-shell .cust-scope-menu button.is-selected,
+html[data-theme^='voxdev-light'] .ide-shell .cust-tab-pill.is-active,
+html[data-theme^='voxdev-light'] .ide-shell .cust-marketplace-btn.is-active,
+html[data-theme^='voxdev-light'] .ide-shell .cust-empty-card h3,
+html[data-theme^='voxdev-light'] .ide-shell .cust-item-card__title span,
+html[data-theme^='voxdev-light'] .ide-shell .cust-badge,
+html[data-theme^='voxdev-light'] .ide-shell .cust-clear-btn,
+html[data-theme^='voxdev-light'] .ide-shell .cust-install-btn.is-installed {
+  color: #f4f4f4;
+}
+
+html[data-theme^='voxdev-light'] .ide-shell .cust-empty-card p,
+html[data-theme^='voxdev-light'] .ide-shell .cust-item-card__info p {
+  color: #c8c8c8;
+}
+
+html[data-theme^='voxdev-light'] .ide-shell .cust-empty-card .cust-learn-link {
+  color: #60a5fa;
+}
+
+html[data-theme^='voxdev-light'] .ide-shell .cplus-menu,
+html[data-theme^='voxdev-light'] .ide-shell .cplus-menu button,
+html[data-theme^='voxdev-light'] .ide-shell .cplus-menu span,
+html[data-theme^='voxdev-light'] .ide-shell .cplus-menu input,
+html[data-theme^='voxdev-light'] .iwp-shell .cplus-menu,
+html[data-theme^='voxdev-light'] .iwp-shell .cplus-menu button,
+html[data-theme^='voxdev-light'] .iwp-shell .cplus-menu span,
+html[data-theme^='voxdev-light'] .iwp-shell .cplus-menu input,
+html[data-theme^='voxdev-light'] .ide-shell .cplus-chip,
+html[data-theme^='voxdev-light'] .ide-shell .cplus-chip span,
+html[data-theme^='voxdev-light'] .iwp-shell .cplus-chip,
+html[data-theme^='voxdev-light'] .iwp-shell .cplus-chip span,
+html[data-theme^='voxdev-light'] .ide-shell .cplus-filecard,
+html[data-theme^='voxdev-light'] .ide-shell .cplus-filecard span,
+html[data-theme^='voxdev-light'] .ide-shell .cplus-filecard button,
+html[data-theme^='voxdev-light'] .iwp-shell .cplus-filecard,
+html[data-theme^='voxdev-light'] .iwp-shell .cplus-filecard span,
+html[data-theme^='voxdev-light'] .iwp-shell .cplus-filecard button {
+  color: #f4f4f4;
+}
+
+html[data-theme^='voxdev-light'] .ide-shell .cplus-filecard .cplus-filecard__size,
+html[data-theme^='voxdev-light'] .iwp-shell .cplus-filecard .cplus-filecard__size {
+  color: #b0b0b0;
+}
+
+html[data-theme^='voxdev-light'] .ide-shell .cplus-menu .cplus-hint,
+html[data-theme^='voxdev-light'] .iwp-shell .cplus-menu .cplus-hint,
+html[data-theme^='voxdev-light'] .ide-shell .cplus-search input::placeholder,
+html[data-theme^='voxdev-light'] .iwp-shell .cplus-search input::placeholder {
+  color: #c8c8c8;
+}
+
+html[data-theme^='voxdev-light'] .sm-field-select__menu,
+html[data-theme^='voxdev-light'] .sm-field-select__menu button {
+  color: var(--vox-text);
+  background-color: transparent;
+}
+
+html[data-theme^='voxdev-light'] .sm-field-select__menu {
+  background: var(--vox-elevated);
+}
+
+html[data-theme^='voxdev-light'] .sm-field-select__menu button.is-selected,
+html[data-theme^='voxdev-light'] .sm-field-select__menu button:hover {
+  color: var(--vox-text);
+  background: rgba(0, 0, 0, 0.08);
+}
+
+html[data-theme^='voxdev-light'] .ide-menubar__shortcut,
+html[data-theme^='voxdev-light'] .imb-shortcut,
+html[data-theme^='voxdev-light'] .imb-arrow,
+html[data-theme^='voxdev-light'] .ide-layout-menu button span:last-child,
+html[data-theme^='voxdev-light'] .ide-shell .ide-profile-menu .ide-profile-menu__hint,
+html[data-theme^='voxdev-light'] .cfm-section-label {
+  color: #c8c8c8;
+}
+
+/* These sit on dark surfaces, so they must stay light after the general light-theme text rule. */
+html[data-theme^='voxdev-light'] .ide-shell .ide-center-key-toggle,
+html[data-theme^='voxdev-light'] .ide-shell .ide-model-btn,
+html[data-theme^='voxdev-light'] .ide-shell .ide-model-btn span,
+html[data-theme^='voxdev-light'] .ide-shell .ide-composer,
+html[data-theme^='voxdev-light'] .ide-shell .ide-composer button,
+html[data-theme^='voxdev-light'] .ide-shell .ide-composer span,
+html[data-theme^='voxdev-light'] .ide-shell .ide-composer textarea,
+html[data-theme^='voxdev-light'] .ide-shell .ide-prompt-input,
+html[data-theme^='voxdev-light'] .ide-shell .ide-getting-started,
+html[data-theme^='voxdev-light'] .ide-shell .ide-getting-started span,
+html[data-theme^='voxdev-light'] .ide-shell .ide-getting-started button,
+html[data-theme^='voxdev-light'] .ide-shell .ide-source-btn,
+html[data-theme^='voxdev-light'] .ide-shell .ide-source-btn span {
+  color: #f4f4f4;
+}
+
+/* Agent composer is a light field. Typed text stays dark. The agent chip is a dark pill, so its label stays light even before hover. */
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-agent-composer textarea {
+  color: var(--vox-text);
+}
+
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-model-btn,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-model-btn span,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-model-btn svg,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-model-btn:hover,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-model-btn:hover span,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-model-btn:hover svg {
+  color: #f4f4f4;
+}
+
+html[data-theme^='voxdev-light'] .ide-shell .ide-center-key-toggle {
+  color: #f3e2b0;
+}
+
+html[data-theme^='voxdev-light'] .ide-shell .ide-add-btn,
+html[data-theme^='voxdev-light'] .ide-shell .ide-add-btn svg,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-add-btn,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-add-btn svg {
+  color: #f4f4f4;
+}
+
+/* Recent rows turn into a dark pill on hover, so the title must stay light. */
+html[data-theme^='voxdev-light'] .ide-shell .ide-chats-item:hover .ide-chats-item__open,
+html[data-theme^='voxdev-light'] .ide-shell .ide-chats-item:hover .ide-chats-item__title,
+html[data-theme^='voxdev-light'] .ide-shell .ide-chats-item:hover .ide-chats-item__more,
+html[data-theme^='voxdev-light'] .ide-shell .ide-chats-item:hover .ide-chats-item__pin,
+html[data-theme^='voxdev-light'] .ide-shell .ide-chats-item.is-active .ide-chats-item__open,
+html[data-theme^='voxdev-light'] .ide-shell .ide-chats-item.is-active .ide-chats-item__title,
+html[data-theme^='voxdev-light'] .ide-shell .ide-chats-item.is-active .ide-chats-item__more,
+html[data-theme^='voxdev-light'] .ide-shell .ide-chats-item.is-menu-open .ide-chats-item__open,
+html[data-theme^='voxdev-light'] .ide-shell .ide-chats-item.is-menu-open .ide-chats-item__title,
+html[data-theme^='voxdev-light'] .ide-shell .ide-chats-item.is-menu-open .ide-chats-item__more {
+  color: #f4f4f4;
+}
+
+/* IDE chrome that stays dark in a light theme needs light text. */
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-tree-row:hover,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-tree-row.is-selected,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-explorer__action:hover,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-terminal-list button.is-active,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-provider-switch__btn,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-engine-bar button:not(.iwp-run-btn),
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-shortcut-row:hover,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-editor-tab.is-active,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-editor-tab.is-active button,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-msg--user,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-msg--user .vox-chat-text,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-proposal__reject,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-agent-keyform,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-agent-keyform label,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-agent-keyform strong,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-palette,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-palette button,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-palette__title,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-toast,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-statusbar,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-statusbar span,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-win-controls button:hover {
+  color: #f4f4f4;
+}
+
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-explorer__folder-title,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-agent-header {
+  color: var(--vox-text);
+}
+
+/* Background tint recolors the chrome, same as the color slider in Appearance. */
+html[data-tint='on'] .ide-shell,
+html[data-tint='on'] .ide-main,
+html[data-tint='on'] .iwp-shell,
+html[data-tint='on'] .iwp-center {
+  background-color: var(--vox-bg);
+}
+
+html[data-tint='on'] .ide-sidebar,
+html[data-tint='on'] .ide-titlebar,
+html[data-tint='on'] .iwp-shell .iwp-explorer,
+html[data-tint='on'] .iwp-shell .iwp-agent-panel,
+html[data-tint='on'] .sm-nav {
+  background-color: var(--vox-sidebar);
+}
+
+html[data-tint='on'] .iwp-shell .iwp-titlebar {
+  background-color: var(--vox-titlebar);
+}
+
+html[data-tint='on'] .iwp-shell .iwp-bottom-panel,
+html[data-tint='on'] .iwp-shell .iwp-engine-bar {
+  background-color: var(--vox-terminal);
+}
+
+html[data-tint='on'] .iwp-shell .iwp-editor-stage,
+html[data-tint='on'] .iwp-shell .iwp-monaco-fallback,
+html[data-tint='on'] .iwp-shell .iwp-monaco-preload,
+html[data-tint='on'] .iwp-shell .iwp-workbench-embed {
+  background-color: var(--vox-editor);
+  color: var(--vox-text);
+}
+
+html[data-tint='on'] .sm-window {
+  background-color: var(--vox-elevated);
+}
+
+/* Your own message sits on a dark bubble, so the paragraph must stay light. */
+html[data-theme^='voxdev-light'] .ide-shell .vox-chat-msg--user,
+html[data-theme^='voxdev-light'] .ide-shell .vox-chat-msg--user .vox-chat-text,
+html[data-theme^='voxdev-light'] .ide-shell .vox-chat-msg--user .vox-chat-p,
+html[data-theme^='voxdev-light'] .iwp-shell .vox-chat-msg--user,
+html[data-theme^='voxdev-light'] .iwp-shell .vox-chat-msg--user .vox-chat-text,
+html[data-theme^='voxdev-light'] .iwp-shell .vox-chat-msg--user .vox-chat-p {
+  color: #f4f4f4;
+}
+
+html[data-theme^='voxdev-light'] .ide-shell .vox-chat-actions button.is-on,
+html[data-theme^='voxdev-light'] .iwp-shell .vox-chat-actions button.is-on {
+  color: var(--vox-accent);
+}

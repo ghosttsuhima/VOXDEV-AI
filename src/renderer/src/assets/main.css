@@ -1,4 +1,5 @@
 @import './base.css';
+@import '../lib/appearance.css';
 
 body {
   background: #0d0f14;

@@ -27,15 +27,29 @@ import {
   type VoicePhase
 } from '../lib/voiceAssistant'
 import { ChatPlainMessage } from '../components/ChatPlainMessage'
+import { ComposerAutoPicker } from '../components/ComposerAutoPicker'
+import {
+  ComposerContextChips,
+  ComposerFileCards,
+  ComposerPlusMenu,
+  buildComposerQuestion,
+  formatComposerShown,
+  type ComposerFile,
+  type ComposerMcp,
+  type ComposerMode
+} from '../components/ComposerPlusMenu'
 import { VoxdevWave, type VoiceState } from '../components/VoxdevWave'
 import { VoiceCaption } from '../components/VoiceCaption'
 import { useWakeWord } from '../hooks/useWakeWord'
 import { useWordByWordCaption } from '../hooks/useWordByWordCaption'
 import { syncComposerTextareaHeight } from '../lib/composerTextarea'
+import { SettingsModal, type AppSettings } from '../components/SettingsModal'
 
 interface IdeWindowPageProps {
   folderName: string
   folderPath: string
+  settings: AppSettings
+  onUpdateSettings: (settings: AppSettings) => void
 }
 
 interface OpenFile {
@@ -67,7 +81,7 @@ type AgentProposal = {
 }
 
 type AgentMessage =
-  | { role: 'user' | 'assistant' | 'note'; text: string }
+  | { role: 'user' | 'assistant' | 'note'; text: string; workedMs?: number }
   | { role: 'proposal'; text: string; proposal: AgentProposal }
 
 function isSecretFileName(fileName: string): boolean {
@@ -181,7 +195,12 @@ function ExplorerNode({
   )
 }
 
-export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folderPath }) => {
+export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
+  folderName,
+  folderPath,
+  settings,
+  onUpdateSettings
+}) => {
   const [workspaceName, setWorkspaceName] = useState(folderName || 'Folder')
   const [workspacePath, setWorkspacePath] = useState(folderPath || '')
   const displayName = workspaceName || 'Folder'
@@ -233,8 +252,11 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     return list
   }
   const [model, setModel] = useState('Groq')
-  const [modelMenu, setModelMenu] = useState(false)
   const [agentDraft, setAgentDraft] = useState('')
+  const [plusOpen, setPlusOpen] = useState(false)
+  const [composerMode, setComposerMode] = useState<ComposerMode | null>(null)
+  const [composerFiles, setComposerFiles] = useState<ComposerFile[]>([])
+  const [composerMcps, setComposerMcps] = useState<ComposerMcp[]>([])
   const [messages, setMessages] = useState<AgentMessage[]>([])
   const [agentBusy, setAgentBusy] = useState(false)
   const [hasGroqKey, setHasGroqKey] = useState(false)
@@ -299,11 +321,6 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const hasKeyFor = (p: AgentProvider): boolean =>
     p === 'groq' ? hasGroqKey : p === 'google' ? hasGoogleKey : hasOpenRouterKey
   const hasActiveKey = hasKeyFor(provider)
-  const activeSaved =
-    (activeAgentId && savedAgents.find((a) => a.id === activeAgentId)) ||
-    savedAgents.find((a) => a.provider === provider) ||
-    null
-  const agentLabel = activeSaved?.name || agentName(provider)
   const [termTabs, setTermTabs] = useState<TermTab[]>([{ key: 'term-1', title: 'powershell' }])
   const [activeTermKey, setActiveTermKey] = useState('term-1')
   const [pendingRun, setPendingRun] = useState<{
@@ -316,6 +333,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
   const [toast, setToast] = useState<string | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false)
   const [rootEntries, setRootEntries] = useState<DirEntry[]>([])
   const [childrenByPath, setChildrenByPath] = useState<Record<string, DirEntry[]>>({})
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -740,7 +758,6 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
 
   const openCommandPalette = useCallback((): void => {
     setPaletteOpen(true)
-    setModelMenu(false)
     setSettingsOpen(false)
   }, [])
 
@@ -979,6 +996,14 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     void window.electronAPI?.aiSettingsSetModel?.({ model: 'Auto' })
   }
 
+  const selectAuto = (): void => {
+    setActiveAgentId(null)
+    setModel('Auto')
+    setLabelDraft('Auto')
+    setShowKeyForm(false)
+    void window.electronAPI?.aiSettingsSetModel?.({ model: 'Auto' })
+  }
+
   const saveProviderKey = async (): Promise<void> => {
     const input = keyInputRef.current ?? (document.getElementById('iwp-api-key') as HTMLInputElement | null)
     const key = (input?.value || keyDraft).trim()
@@ -1137,9 +1162,27 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     setMessages((current) => [...current, { role: 'note', text: 'Voice stopped.' }])
   }
 
-  const sendAgent = async (overrideText?: string): Promise<void> => {
-    const text = (overrideText ?? agentDraft).trim()
-    if (!text) return
+  const sendAgent = async (overrideText?: string, attached?: ComposerFile[]): Promise<void> => {
+    const sendingFiles = attached !== undefined
+    const fromComposer = overrideText === undefined || sendingFiles
+    const typed = (sendingFiles ? agentDraft : (overrideText ?? agentDraft)).trim()
+    const raw =
+      typed ||
+      (fromComposer && (sendingFiles || composerFiles.length > 0)
+        ? 'Read the attached file and respond based on its contents.'
+        : '')
+    if (!raw) return
+    const files = sendingFiles
+      ? [
+          ...composerFiles.filter((file) => !attached.some((item) => item.name === file.name)),
+          ...attached
+        ]
+      : fromComposer
+        ? composerFiles
+        : []
+    const extras = { mode: fromComposer ? composerMode : null, files, mcps: fromComposer ? composerMcps : [] }
+    const text = fromComposer ? formatComposerShown(raw, extras) : raw
+    const question = fromComposer ? buildComposerQuestion(raw, extras) : raw
     if (agentBusyRef.current) {
       setMessages((current) => [
         ...current,
@@ -1149,6 +1192,11 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
     }
 
     setAgentDraft('')
+    if (fromComposer) {
+      setComposerFiles([])
+      setComposerMcps([])
+      setPlusOpen(false)
+    }
     setMessages((current) => [...current, { role: 'user', text }])
 
     if (!window.electronAPI?.aiAsk) {
@@ -1174,6 +1222,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
 
     agentBusyRef.current = true
     setAgentBusy(true)
+    const startedAt = performance.now()
     try {
       const attach =
         activeFile && !isSecretFileName(activeFile.name)
@@ -1186,7 +1235,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
           : null
 
       const result = await window.electronAPI.aiAsk({
-        question: text,
+        question,
         file: attach,
         model,
         provider
@@ -1201,8 +1250,22 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         return
       }
 
+      if (result.switchedTo) {
+        setProvider(result.switchedTo.provider)
+        setActiveAgentId(result.switchedTo.id)
+        setModel(result.switchedTo.name)
+        setMessages((current) => [
+          ...current,
+          {
+            role: 'note',
+            text: `Token limit exceed ho gayi. ${result.switchedFrom?.name || 'Agent'} se ${result.switchedTo?.name} par switch kar diya.`
+          }
+        ])
+      }
+
+      const workedMs = Math.round(performance.now() - startedAt)
       const next: AgentMessage[] = []
-      if (result.text) next.push({ role: 'assistant', text: result.text })
+      if (result.text) next.push({ role: 'assistant', text: result.text, workedMs })
       if (result.proposal) {
         next.push({
           role: 'proposal',
@@ -1213,7 +1276,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
           }
         })
       } else if (!result.text) {
-        next.push({ role: 'assistant', text: '(empty reply)' })
+        next.push({ role: 'assistant', text: '(empty reply)', workedMs })
       }
       setMessages((current) => [...current, ...next])
 
@@ -1671,11 +1734,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
         void saveFile(activeFile)
       } else if (mod && key === ',' && !event.shiftKey) {
         event.preventDefault()
-        setSettingsOpen((open) => !open)
+        setSettingsOpen(false)
+        setSettingsModalOpen(true)
       } else if (event.key === 'Escape') {
         setPaletteOpen(false)
-        setModelMenu(false)
         setSettingsOpen(false)
+        setSettingsModalOpen(false)
       }
     }
     // Capture so Monaco / focused inputs do not swallow IDE shortcuts
@@ -1755,6 +1819,17 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               </button>
               {settingsOpen && (
                 <div className="iwp-settings-menu" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setSettingsOpen(false)
+                      setSettingsModalOpen(true)
+                    }}
+                  >
+                    <span>Settings</span>
+                    <span>Ctrl+,</span>
+                  </button>
                   <button
                     type="button"
                     role="menuitemcheckbox"
@@ -2168,60 +2243,13 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               <div className="iwp-agent-header__actions">
                 <button
                   type="button"
-                  className={`iwp-agent-key-btn ${hasGroqKey || hasGoogleKey ? 'is-set' : 'is-needed'}`}
-                  title="Add or update API keys (Groq and Google are saved side-by-side)"
-                  aria-label="Add or update API keys"
-                  onClick={() => {
-                    setKeyFormProvider(provider)
-                    setShowKeyForm((open) => !open)
-                  }}
-                >
-                  API Key
-                </button>
-                <button
-                  type="button"
-                  title="New chat"
-                  onClick={() => {
-                    setMessages([])
-                    void window.electronAPI?.aiClearHistory?.()
-                  }}
-                >
-                  +
-                </button>
-                <button
-                  type="button"
                   title="Hide agent"
+                  aria-label="Hide agent"
                   onClick={() => setToggles((current) => ({ ...current, secondarySidebar: false }))}
                 >
                   ×
                 </button>
               </div>
-            </div>
-            <div className="iwp-provider-switch" role="group" aria-label="Switch AI provider">
-              <button
-                type="button"
-                className={`iwp-provider-switch__btn ${provider === 'groq' ? 'is-active' : ''} ${hasGroqKey ? 'is-configured' : ''}`}
-                onClick={() => void selectAgentProvider('groq')}
-              >
-                {agentName('groq')}
-                {hasGroqKey ? ' ✓' : ''}
-              </button>
-              <button
-                type="button"
-                className={`iwp-provider-switch__btn ${provider === 'google' ? 'is-active' : ''} ${hasGoogleKey ? 'is-configured' : ''}`}
-                onClick={() => void selectAgentProvider('google')}
-              >
-                {agentName('google')}
-                {hasGoogleKey ? ' ✓' : ''}
-              </button>
-              <button
-                type="button"
-                className={`iwp-provider-switch__btn ${provider === 'openrouter' ? 'is-active' : ''} ${hasOpenRouterKey ? 'is-configured' : ''}`}
-                onClick={() => void selectAgentProvider('openrouter')}
-              >
-                {agentName('openrouter')}
-                {hasOpenRouterKey ? ' ✓' : ''}
-              </button>
             </div>
             {showKeyForm && (
               <div className="iwp-agent-keyform" role="region" aria-label="API key">
@@ -2394,7 +2422,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                       className="iwp-msg iwp-msg--proposal"
                       data-chat-index={index}
                     >
-                      <ChatPlainMessage role="assistant" text={message.text} />
+                      <ChatPlainMessage role="assistant" text={message.text} actions={false} />
                       <pre className="iwp-proposal__diff vox-chat-code">{message.proposal.diffPreview}</pre>
                       <div className="iwp-proposal__actions">
                         <button
@@ -2420,7 +2448,24 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                     key={`m-${index}-${message.role}`}
                     role={message.role}
                     text={message.text}
+                    workedMs={message.workedMs}
                     data-chat-index={index}
+                    onBranch={
+                      message.role === 'assistant' ? () => setAgentDraft(message.text) : undefined
+                    }
+                    onRetry={
+                      message.role === 'assistant'
+                        ? () => {
+                            for (let i = index - 1; i >= 0; i -= 1) {
+                              const earlier = messages[i]
+                              if (earlier?.role === 'user') {
+                                void sendAgent(earlier.text)
+                                return
+                              }
+                            }
+                          }
+                        : undefined
+                    }
                     className={`iwp-msg ${
                       message.role === 'user'
                         ? 'iwp-msg--user'
@@ -2442,7 +2487,51 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               live={voicePhase === 'listening' || voicePhase === 'transcribing'}
             />
             <div className="iwp-agent-composer">
-              <button type="button" className="iwp-add-btn" title="Add context" aria-label="Add">
+              <ComposerFileCards
+                files={composerFiles}
+                onRemove={(name) =>
+                  setComposerFiles((current) => current.filter((file) => file.name !== name))
+                }
+              />
+              <ComposerContextChips
+                mode={composerMode}
+                mcps={composerMcps}
+                onClearMode={() => setComposerMode(null)}
+                onRemoveMcp={(id) =>
+                  setComposerMcps((current) => current.filter((mcp) => mcp.id !== id))
+                }
+              />
+              <ComposerPlusMenu
+                open={plusOpen}
+                mode={composerMode}
+                onClose={() => setPlusOpen(false)}
+                onSelectMode={setComposerMode}
+                onAttachFile={(file) =>
+                  setComposerFiles((current) => [
+                    ...current.filter((item) => item.name !== file.name),
+                    file
+                  ])
+                }
+                onAttachFiles={(items) =>
+                  setComposerFiles((current) => {
+                    const names = new Set(items.map((item) => item.name))
+                    return [...current.filter((item) => !names.has(item.name)), ...items]
+                  })
+                }
+                onSelectMcp={(mcp) =>
+                  setComposerMcps((current) =>
+                    current.some((item) => item.id === mcp.id) ? current : [...current, mcp]
+                  )
+                }
+              >
+              <button
+                type="button"
+                className="iwp-add-btn"
+                title="Add"
+                aria-label="Add"
+                aria-expanded={plusOpen}
+                onClick={() => setPlusOpen((open) => !open)}
+              >
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                   <path
                     d="M8 3V13M3 8H13"
@@ -2452,6 +2541,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
                   />
                 </svg>
               </button>
+              </ComposerPlusMenu>
               <textarea
                 ref={agentDraftRef}
                 rows={1}
@@ -2471,102 +2561,24 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
               />
               <div className="iwp-agent-composer__right">
                 <div className="iwp-agent-composer__agent" style={{ position: 'relative' }}>
-                  <button
-                    type="button"
-                    className="iwp-model-btn"
-                    title="Switch agent (backend picks the model)"
-                    onClick={() => setModelMenu((open) => !open)}
-                  >
-                    <span>{agentLabel}</span>
-                    <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                      <path
-                        d="M3 4.5L6 7.5L9 4.5"
-                        stroke="currentColor"
-                        strokeWidth="1.4"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </button>
-                  {modelMenu && (
-                    <div
-                      className="iwp-model-menu"
-                      role="listbox"
-                      aria-label="Agents"
-                      tabIndex={0}
-                      onKeyDown={(event) => {
-                        const root = event.currentTarget
-                        const items = [
-                          ...root.querySelectorAll<HTMLButtonElement>('button:not([disabled])')
-                        ]
-                        if (!items.length) return
-                        const idx = items.indexOf(document.activeElement as HTMLButtonElement)
-                        if (event.key === 'ArrowDown') {
-                          event.preventDefault()
-                          const next = items[Math.min(items.length - 1, Math.max(0, idx) + 1)]
-                          next?.focus()
-                          next?.scrollIntoView({ block: 'nearest' })
-                        } else if (event.key === 'ArrowUp') {
-                          event.preventDefault()
-                          const prev = items[Math.max(0, (idx < 0 ? 0 : idx) - 1)]
-                          prev?.focus()
-                          prev?.scrollIntoView({ block: 'nearest' })
-                        } else if (event.key === 'Home') {
-                          event.preventDefault()
-                          root.scrollTop = 0
-                          items[0]?.focus()
-                          items[0]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-                        } else if (event.key === 'End') {
-                          event.preventDefault()
-                          root.scrollTop = root.scrollHeight
-                          items[items.length - 1]?.focus()
-                          items[items.length - 1]?.scrollIntoView({
-                            block: 'nearest',
-                            inline: 'nearest'
-                          })
-                        }
-                      }}
-                    >
-                      {savedAgents.length === 0 ? (
-                        <button type="button" disabled>
-                          No agents yet — save a name in Add API key
-                        </button>
-                      ) : (
-                        savedAgents.map((agent) => (
-                          <button
-                            key={agent.id}
-                            type="button"
-                            role="option"
-                            className={
-                              activeAgentId === agent.id ||
-                              (!activeAgentId &&
-                                provider === agent.provider &&
-                                agentLabel === agent.name)
-                                ? 'is-selected'
-                                : ''
-                            }
-                            data-agent-id={agent.id}
-                            data-agent-provider={agent.provider}
-                            data-agent-label={agent.name}
-                            data-agent-family={PROVIDER_FAMILY[agent.provider]}
-                            onClick={() => {
-                              setModelMenu(false)
-                              void selectAgentProvider(agent.provider, {
-                                agentId: agent.id,
-                                agentName: agent.name
-                              })
-                            }}
-                          >
-                            {agent.name}
-                            <span style={{ opacity: 0.55, marginLeft: 6, fontSize: 11 }}>
-                              {PROVIDER_FAMILY[agent.provider]}
-                            </span>
-                            {hasKeyFor(agent.provider) ? '' : ' · add key'}
-                          </button>
-                        ))
-                      )}
-                    </div>
-                  )}
+                  <ComposerAutoPicker
+                    buttonClassName="iwp-model-btn"
+                    agents={savedAgents.map((agent) => ({
+                      id: agent.id,
+                      name: agent.name,
+                      provider: agent.provider,
+                      family: PROVIDER_FAMILY[agent.provider],
+                      configured: hasKeyFor(agent.provider)
+                    }))}
+                    activeAgentId={activeAgentId}
+                    onPickAgent={(agent) =>
+                      void selectAgentProvider(agent.provider as AgentProvider, {
+                        agentId: agent.id,
+                        agentName: agent.name
+                      })
+                    }
+                    onSelectAuto={selectAuto}
+                  />
                 </div>
                 <button
                   type="button"
@@ -2742,6 +2754,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({ folderName, folder
       )}
 
       {toast && <div className="iwp-toast">{toast}</div>}
+      <SettingsModal
+        isOpen={settingsModalOpen}
+        settings={settings}
+        onUpdateSettings={onUpdateSettings}
+        onClose={() => setSettingsModalOpen(false)}
+      />
     </div>
   )
 }

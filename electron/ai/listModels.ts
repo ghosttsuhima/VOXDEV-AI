@@ -149,10 +149,9 @@ async function fetchOpenRouterModels(apiKey: string): Promise<AiModelOption[]> {
   }
   const ids = (data.data ?? [])
     .map((m) => (typeof m.id === 'string' ? m.id.trim() : ''))
-    .filter(Boolean)
-  // Prefer free / muse models first in catalog; UI still collapses to OpenRouter name.
-  const preferred = ids.filter((id) => /muse-ember|:free$/i.test(id))
-  const rest = ids.filter((id) => !preferred.includes(id))
+    .filter((id) => id && id !== 'meta/muse-ember-1.1:free' && id !== 'meta/muse-ember-1.1')
+  const preferred = ids.filter((id) => id === 'openrouter/free')
+  const rest = ids.filter((id) => id !== 'openrouter/free')
   const ordered = [...new Set([...preferred, ...rest])].slice(0, 40)
   return ordered.map((id) => ({
     id,

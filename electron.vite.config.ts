@@ -41,7 +41,10 @@ export default defineConfig({
   renderer: {
     publicDir: resolve('public'),
     server: {
-      allowedHosts: true
+      allowedHosts: true,
+      fs: {
+        allow: [resolve('.'), resolve('src/renderer'), resolve('electron')]
+      }
     },
     resolve: {
       alias: {

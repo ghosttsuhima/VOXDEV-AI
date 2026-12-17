@@ -194,6 +194,8 @@ export interface ElectronAPI {
           version?: number
           diffPreview: string
         }
+        switchedFrom?: { name: string; provider: 'groq' | 'google' | 'openrouter' }
+        switchedTo?: { id: string; name: string; provider: 'groq' | 'google' | 'openrouter' }
       }
     | { ok: false; error: string }
   >

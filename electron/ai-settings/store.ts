@@ -4,6 +4,7 @@ import { join, resolve } from 'path'
 import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_GROQ_MODEL,
+  DEFAULT_OPENROUTER_MODEL,
   DEFAULT_PROVIDER,
   getDefaultModelForProvider,
   type AiProvider
@@ -580,6 +581,12 @@ export function readAiConfig(): AiSettingsConfig {
         model === 'gemini-3.8-flash')
     ) {
       model = DEFAULT_GEMINI_MODEL
+    }
+    if (
+      provider === 'openrouter' &&
+      (model === 'meta/muse-ember-1.1:free' || model === 'meta/muse-ember-1.1')
+    ) {
+      model = DEFAULT_OPENROUTER_MODEL
     }
     if (
       !model ||

@@ -9,6 +9,17 @@ import { AutomationsView } from '../components/AutomationsView'
 import { RightFilesPanel } from '../components/RightFilesPanel'
 import { SettingsModal, type AppSettings } from '../components/SettingsModal'
 import { ChatPlainMessage } from '../components/ChatPlainMessage'
+import { ComposerAutoPicker } from '../components/ComposerAutoPicker'
+import {
+  ComposerContextChips,
+  ComposerFileCards,
+  ComposerPlusMenu,
+  buildComposerQuestion,
+  formatComposerShown,
+  type ComposerFile,
+  type ComposerMcp,
+  type ComposerMode
+} from '../components/ComposerPlusMenu'
 import { VoxdevWave, type VoiceState } from '../components/VoxdevWave'
 import { VoiceCaption } from '../components/VoiceCaption'
 import { useWakeWord } from '../hooks/useWakeWord'
@@ -25,7 +36,11 @@ import {
 
 type NavTab = 'new-chat' | 'automations' | 'customize'
 type AgentProvider = 'groq' | 'google' | 'openrouter'
-type CenterChatMessage = { role: 'user' | 'assistant' | 'note'; text: string }
+type CenterChatMessage = {
+  role: 'user' | 'assistant' | 'note'
+  text: string
+  workedMs?: number
+}
 type AgentLabelMap = { groq: string; google: string; openrouter: string }
 type SavedAgentRow = { id: string; name: string; provider: AgentProvider }
 type SavedChat = {
@@ -116,11 +131,18 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   onSendMessage
 }) => {
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const [profileHelpOpen, setProfileHelpOpen] = useState(false)
+  const [profilePanel, setProfilePanel] = useState<'shortcuts' | 'about' | 'ios' | null>(null)
   const [activeNav, setActiveNav] = useState<NavTab>('new-chat')
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [rightPanelOpen, setRightPanelOpen] = useState(false)
 
   const [prompt, setPrompt] = useState('')
+  const [plusOpen, setPlusOpen] = useState(false)
+  const [composerMode, setComposerMode] = useState<ComposerMode | null>(null)
+  const [composerFiles, setComposerFiles] = useState<ComposerFile[]>([])
+  const [composerMcps, setComposerMcps] = useState<ComposerMcp[]>([])
   const [selectedProject, setSelectedProject] = useState('inventory-management')
   const [selectedBranch, setSelectedBranch] = useState('main')
   const [selectedTarget, setSelectedTarget] = useState('This Computer')
@@ -432,12 +454,6 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     configured: hasKeyFor(a.provider)
   }))
 
-  const activeSaved =
-    (activeAgentId && savedAgents.find((a) => a.id === activeAgentId)) ||
-    savedAgents.find((a) => a.provider === provider) ||
-    null
-  const selectedAgentLabel = activeSaved?.name || agentName(provider)
-
   const applyKeyFlags = (snap: {
     hasGroqKey: boolean
     hasGoogleKey: boolean
@@ -475,6 +491,14 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       setSelectedModel(agent.name)
       setLabelDraft(agent.name)
     }
+    void window.electronAPI?.aiSettingsSetModel?.({ model: 'Auto' })
+  }
+
+  const selectAuto = (): void => {
+    setActiveAgentId(null)
+    setSelectedModel('Auto')
+    setLabelDraft('Auto')
+    setShowKeyForm(false)
     void window.electronAPI?.aiSettingsSetModel?.({ model: 'Auto' })
   }
 
@@ -728,9 +752,27 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     // Stop note is emitted by stopVoiceActivity when the user hits Stop.
   }
 
-  const handleSubmit = (overrideText?: string): void => {
-    const text = (overrideText ?? prompt).trim()
-    if (!text) return
+  const handleSubmit = (overrideText?: string, attached?: ComposerFile[]): void => {
+    const sendingFiles = attached !== undefined
+    const fromComposer = overrideText === undefined || sendingFiles
+    const typed = (sendingFiles ? prompt : (overrideText ?? prompt)).trim()
+    const raw =
+      typed ||
+      (fromComposer && (sendingFiles || composerFiles.length > 0)
+        ? 'Read the attached file and respond based on its contents.'
+        : '')
+    if (!raw) return
+    const files = sendingFiles
+      ? [
+          ...composerFiles.filter((file) => !attached.some((item) => item.name === file.name)),
+          ...attached
+        ]
+      : fromComposer
+        ? composerFiles
+        : []
+    const extras = { mode: fromComposer ? composerMode : null, files, mcps: fromComposer ? composerMcps : [] }
+    const text = fromComposer ? formatComposerShown(raw, extras) : raw
+    const question = fromComposer ? buildComposerQuestion(raw, extras) : raw
     onSendMessage?.({
       prompt: text,
       project: selectedProject,
@@ -739,6 +781,11 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       model: selectedModel
     })
     setPrompt('')
+    if (fromComposer) {
+      setComposerFiles([])
+      setComposerMcps([])
+      setPlusOpen(false)
+    }
 
     if (chatBusyRef.current) {
       setMessages((current) => [...current, { role: 'note', text: 'Pehla kaam abhi chal raha hai.' }])
@@ -769,21 +816,35 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
     chatBusyRef.current = true
     setChatBusy(true)
+    const startedAt = performance.now()
     void (async () => {
       try {
         const result = await window.electronAPI!.aiAsk!({
-          question: text,
+          question,
           file: null,
           model: resolveChatModel(selectedModel),
           provider
         })
+        const workedMs = Math.round(performance.now() - startedAt)
         if (!result.ok) {
           if (/api key|auth failed/i.test(result.error)) setShowKeyForm(true)
           setMessages((current) => [...current, { role: 'note', text: result.error }])
           return
         }
+        if (result.switchedTo) {
+          setProvider(result.switchedTo.provider)
+          setActiveAgentId(result.switchedTo.id)
+          setSelectedModel(result.switchedTo.name)
+          setMessages((current) => [
+            ...current,
+            {
+              role: 'note',
+              text: `Token limit exceed ho gayi. ${result.switchedFrom?.name || 'Agent'} se ${result.switchedTo?.name} par switch kar diya.`
+            }
+          ])
+        }
         const reply = result.text || '(empty reply)'
-        setMessages((current) => [...current, { role: 'assistant', text: reply }])
+        setMessages((current) => [...current, { role: 'assistant', text: reply, workedMs }])
         await speakReply(reply)
       } catch (error) {
         setMessages((current) => [
@@ -1048,6 +1109,15 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
         event.preventDefault()
         setSplitMode('right')
+      } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && key === ',') {
+        event.preventDefault()
+        setProfileMenuOpen(false)
+        setProfileHelpOpen(false)
+        setSettingsOpen(true)
+      } else if (event.key === 'Escape') {
+        setProfileMenuOpen(false)
+        setProfileHelpOpen(false)
+        setProfilePanel(null)
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -1070,6 +1140,10 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       onClick={() => {
         if (openDropdown) setOpenDropdown(null)
         if (layoutMenuOpen) setLayoutMenuOpen(false)
+        if (profileMenuOpen) {
+          setProfileMenuOpen(false)
+          setProfileHelpOpen(false)
+        }
       }}
     >
       {/* Top Electron Titlebar */}
@@ -1365,7 +1439,6 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           type="button"
                           className="ide-chats-item__open"
                           onClick={() => handleOpenChat(chat)}
-                          title={chat.title}
                         >
                           {chat.unread && <span className="ide-chats-item__dot" aria-hidden="true" />}
                           {chat.pinned && (
@@ -1442,15 +1515,161 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
               </div>
 
               <div className="ide-sidebar__footer">
-                <button
-                  type="button"
-                  className="ide-profile-btn"
-                  title={`Signed in as ${user.email} • Click for Settings`}
-                  onClick={() => setSettingsOpen(true)}
-                >
-                  <div className="ide-avatar-basic">{user.email.charAt(0).toUpperCase()}</div>
-                  <span className="ide-profile-email">{user.email}</span>
-                </button>
+                <div className="ide-profile-anchor" onClick={(event) => event.stopPropagation()}>
+                  <button
+                    type="button"
+                    className={`ide-profile-btn ${profileMenuOpen ? 'is-open' : ''}`}
+                    title={`Signed in as ${user.name || user.email}`}
+                    aria-haspopup="menu"
+                    aria-expanded={profileMenuOpen}
+                    onClick={() => {
+                      setProfileHelpOpen(false)
+                      setProfileMenuOpen((open) => !open)
+                    }}
+                  >
+                    <div className="ide-avatar-basic">
+                      {(user.name || user.email).charAt(0).toUpperCase()}
+                      <span className="ide-avatar-dot" aria-hidden="true" />
+                    </div>
+                    <span className="ide-profile-email">{user.name || user.email}</span>
+                  </button>
+                  {profileMenuOpen && (
+                    <div className="ide-profile-menu" role="menu" aria-label="Account">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProfileMenuOpen(false)
+                          setSettingsOpen(true)
+                        }}
+                      >
+                        <span className="ide-profile-menu__label">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.6" />
+                            <path
+                              d="M12 3.2v2.1M12 18.7v2.1M4.9 6.2l1.5 1.5M17.6 16.3l1.5 1.5M3.2 12h2.1M18.7 12h2.1M4.9 17.8l1.5-1.5M17.6 7.7l1.5-1.5"
+                              stroke="currentColor"
+                              strokeWidth="1.6"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                          Settings
+                        </span>
+                        <span className="ide-profile-menu__hint">Ctrl+,</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProfileMenuOpen(false)
+                          setProfilePanel('ios')
+                        }}
+                      >
+                        <span className="ide-profile-menu__label">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <rect
+                              x="7"
+                              y="3"
+                              width="10"
+                              height="18"
+                              rx="2"
+                              stroke="currentColor"
+                              strokeWidth="1.6"
+                            />
+                            <circle cx="12" cy="17.5" r="0.8" fill="currentColor" />
+                          </svg>
+                          Get the iOS App
+                        </span>
+                      </button>
+                      <div className="ide-profile-menu__help">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          aria-haspopup="menu"
+                          aria-expanded={profileHelpOpen}
+                          className={profileHelpOpen ? 'is-open' : ''}
+                          onClick={() => setProfileHelpOpen((open) => !open)}
+                        >
+                          <span className="ide-profile-menu__label">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                              <circle cx="12" cy="12" r="8.2" stroke="currentColor" strokeWidth="1.6" />
+                              <path
+                                d="M9.6 9.4a2.4 2.4 0 1 1 3.3 2.2c-.7.3-1.1.8-1.1 1.5V13.6"
+                                stroke="currentColor"
+                                strokeWidth="1.6"
+                                strokeLinecap="round"
+                              />
+                              <circle cx="11.8" cy="16.6" r="0.8" fill="currentColor" />
+                            </svg>
+                            Help
+                          </span>
+                          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <path
+                              d="M6 3.5L10.5 8 6 12.5"
+                              stroke="currentColor"
+                              strokeWidth="1.4"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        </button>
+                        {profileHelpOpen && (
+                          <div className="ide-profile-submenu" role="menu" aria-label="Help">
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setProfileMenuOpen(false)
+                                setProfileHelpOpen(false)
+                                setProfilePanel('shortcuts')
+                              }}
+                            >
+                              Keyboard Shortcuts
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setProfileMenuOpen(false)
+                                setProfileHelpOpen(false)
+                                setProfilePanel('about')
+                              }}
+                            >
+                              About VOXDEV AI
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProfileMenuOpen(false)
+                          onSignOut()
+                        }}
+                      >
+                        <span className="ide-profile-menu__label">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path
+                              d="M10 7V5.5A1.5 1.5 0 0 1 11.5 4h7A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 10 18.5V17"
+                              stroke="currentColor"
+                              strokeWidth="1.6"
+                              strokeLinecap="round"
+                            />
+                            <path
+                              d="M13.5 12H4M7 8.5 3.5 12 7 15.5"
+                              stroke="currentColor"
+                              strokeWidth="1.6"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                          Log Out
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <ChatFilterMenu
                   onFilterChange={(filters) => console.log('Active filters:', filters)}
                   onMarkAllAsRead={() => console.log('Marked all chats as read')}
@@ -1796,8 +2015,25 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       key={`m-${index}-${message.role}`}
                       role={message.role}
                       text={message.text}
+                      workedMs={message.workedMs}
                       className={`ide-center-msg ide-center-msg--${message.role}`}
                       data-chat-index={index}
+                      onBranch={
+                        message.role === 'assistant' ? () => setPrompt(message.text) : undefined
+                      }
+                      onRetry={
+                        message.role === 'assistant'
+                          ? () => {
+                              for (let i = index - 1; i >= 0; i -= 1) {
+                                const earlier = messages[i]
+                                if (earlier?.role === 'user') {
+                                  handleSubmit(earlier.text)
+                                  return
+                                }
+                              }
+                            }
+                          : undefined
+                      }
                     />
                   ))}
                   {chatBusy && (
@@ -1965,7 +2201,13 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   live={voicePhase === 'listening' || voicePhase === 'transcribing'}
                 />
                 {/* Centered home card: prompt on top, controls on the bottom row */}
-                <div className="ide-prompt-box">
+                <div className={`ide-prompt-box${composerFiles.length > 0 ? ' ide-prompt-box--files' : ''}`}>
+                  <ComposerFileCards
+                    files={composerFiles}
+                    onRemove={(name) =>
+                      setComposerFiles((current) => current.filter((file) => file.name !== name))
+                    }
+                  />
                   <textarea
                     ref={promptInputRef}
                     className="ide-prompt-input"
@@ -1984,8 +2226,46 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     rows={1}
                   />
 
+                  <ComposerContextChips
+                    mode={composerMode}
+                    mcps={composerMcps}
+                    onClearMode={() => setComposerMode(null)}
+                    onRemoveMcp={(id) =>
+                      setComposerMcps((current) => current.filter((mcp) => mcp.id !== id))
+                    }
+                  />
                   <div className="ide-prompt-toolbar">
-                  <button type="button" className="ide-add-btn" title="Add Context" aria-label="Add">
+                  <ComposerPlusMenu
+                    open={plusOpen}
+                    mode={composerMode}
+                    onClose={() => setPlusOpen(false)}
+                    onSelectMode={setComposerMode}
+                    onAttachFile={(file) =>
+                      setComposerFiles((current) => [
+                        ...current.filter((item) => item.name !== file.name),
+                        file
+                      ])
+                    }
+                    onAttachFiles={(items) =>
+                      setComposerFiles((current) => {
+                        const names = new Set(items.map((item) => item.name))
+                        return [...current.filter((item) => !names.has(item.name)), ...items]
+                      })
+                    }
+                    onSelectMcp={(mcp) =>
+                      setComposerMcps((current) =>
+                        current.some((item) => item.id === mcp.id) ? current : [...current, mcp]
+                      )
+                    }
+                  >
+                  <button
+                    type="button"
+                    className="ide-add-btn"
+                    title="Add"
+                    aria-label="Add"
+                    aria-expanded={plusOpen}
+                    onClick={() => setPlusOpen((open) => !open)}
+                  >
                     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                       <path
                         d="M8 3V13M3 8H13"
@@ -1995,123 +2275,27 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       />
                     </svg>
                   </button>
+                  </ComposerPlusMenu>
 
                   <div className="ide-prompt-actions__right" onClick={(e) => e.stopPropagation()}>
                       {/* Agents list: every named saved agent (cap 50); Save never removes siblings */}
-                      <div className="ide-dropdown">
-                        <button
-                          type="button"
-                          className="ide-model-btn"
-                          title="Switch agent (backend picks the model)"
-                          onClick={() => toggleDropdown('model')}
-                        >
-                          <span>{selectedAgentLabel}</span>
-                          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                            <path
-                              d="M3 4.5L6 7.5L9 4.5"
-                              stroke="currentColor"
-                              strokeWidth="1.4"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                          </svg>
-                        </button>
-                        {openDropdown === 'model' && (
-                          <div
-                            className="ide-dropdown__menu ide-dropdown__menu--right ide-dropdown__menu--agents"
-                            role="listbox"
-                            aria-label="Agents"
-                            tabIndex={0}
-                            onKeyDown={(event) => {
-                              const root = event.currentTarget
-                              const items = [
-                                ...root.querySelectorAll<HTMLButtonElement>(
-                                  'button:not([disabled])'
-                                )
-                              ]
-                              if (!items.length) return
-                              const idx = items.indexOf(document.activeElement as HTMLButtonElement)
-                              if (event.key === 'ArrowDown') {
-                                event.preventDefault()
-                                const next = items[Math.min(items.length - 1, Math.max(0, idx) + 1)]
-                                next?.focus()
-                                next?.scrollIntoView({ block: 'nearest' })
-                              } else if (event.key === 'ArrowUp') {
-                                event.preventDefault()
-                                const prev = items[Math.max(0, (idx < 0 ? 0 : idx) - 1)]
-                                prev?.focus()
-                                prev?.scrollIntoView({ block: 'nearest' })
-                              } else if (event.key === 'Home') {
-                                event.preventDefault()
-                                root.scrollTop = 0
-                                items[0]?.focus()
-                                items[0]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-                              } else if (event.key === 'End') {
-                                event.preventDefault()
-                                root.scrollTop = root.scrollHeight
-                                items[items.length - 1]?.focus()
-                                items[items.length - 1]?.scrollIntoView({
-                                  block: 'nearest',
-                                  inline: 'nearest'
-                                })
-                              }
-                            }}
-                          >
-                            {agentChoices.length === 0 ? (
-                              <button type="button" disabled>
-                                <span className="ide-agent-choice__name">No agents yet</span>
-                                <span className="ide-agent-choice__family">
-                                  Save a name in Add API key
-                                </span>
-                              </button>
-                            ) : (
-                              agentChoices.map((agent) => (
-                                <button
-                                  key={agent.id}
-                                  type="button"
-                                  role="option"
-                                  className={
-                                    activeAgentId === agent.id ||
-                                    (!activeAgentId &&
-                                      provider === agent.provider &&
-                                      selectedAgentLabel === agent.name)
-                                      ? 'is-selected'
-                                      : ''
-                                  }
-                                  onClick={() =>
-                                    void pickAgent({
-                                      id: agent.id,
-                                      name: agent.name,
-                                      provider: agent.provider
-                                    })
-                                  }
-                                  data-agent-id={agent.id}
-                                  data-agent-provider={agent.provider}
-                                  data-agent-label={agent.name}
-                                  data-agent-family={agent.family}
-                                >
-                                  <span className="ide-agent-choice__name">{agent.name}</span>
-                                  <span className="ide-agent-choice__family">{agent.family}</span>
-                                  {!agent.configured ? (
-                                    <span className="ide-agent-choice__need"> · add key</span>
-                                  ) : null}
-                                </button>
-                              ))
-                            )}
-                            <button
-                              type="button"
-                              className="ide-agent-menu__key"
-                              onClick={() => {
-                                setLabelDraft(agentName(provider))
-                                setShowKeyForm(true)
-                                setOpenDropdown(null)
-                              }}
-                            >
-                              Add API key
-                            </button>
-                          </div>
-                        )}
-                      </div>
+                      <ComposerAutoPicker
+                        buttonClassName="ide-model-btn"
+                        agents={agentChoices}
+                        activeAgentId={activeAgentId}
+                        onPickAgent={(agent) =>
+                          void pickAgent({
+                            id: agent.id,
+                            name: agent.name,
+                            provider: agent.provider as AgentProvider
+                          })
+                        }
+                        onSelectAuto={selectAuto}
+                        onAddKey={() => {
+                          setLabelDraft(agentName(provider))
+                          setShowKeyForm(true)
+                        }}
+                      />
 
                       {/* Mic Icon */}
                       <button
@@ -2291,6 +2475,63 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       {chatNotice && (
         <div className="ide-chat-toast" role="status">
           {chatNotice}
+        </div>
+      )}
+      {profilePanel && (
+        <div
+          className="ide-profile-panel-backdrop"
+          onClick={() => setProfilePanel(null)}
+        >
+          <div
+            className="ide-profile-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ide-profile-panel-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="ide-profile-panel-title">
+              {profilePanel === 'ios'
+                ? 'Get the iOS App'
+                : profilePanel === 'shortcuts'
+                  ? 'Keyboard Shortcuts'
+                  : 'About VOXDEV AI'}
+            </h2>
+            {profilePanel === 'ios' ? (
+              <p>
+                VOXDEV AI is the desktop app already running on this computer. There is no separate
+                iOS app to install.
+              </p>
+            ) : profilePanel === 'shortcuts' ? (
+              <ul>
+                <li>
+                  <span>Settings</span>
+                  <span>Ctrl+,</span>
+                </li>
+                <li>
+                  <span>Edit in IDE</span>
+                  <span>Ctrl+Shift+N</span>
+                </li>
+                <li>
+                  <span>Split Down</span>
+                  <span>Ctrl+Shift+D</span>
+                </li>
+                <li>
+                  <span>Split Right</span>
+                  <span>Ctrl+D</span>
+                </li>
+              </ul>
+            ) : (
+              <p>
+                VOXDEV AI 1.0.0
+                <br />
+                Signed in as {user.name || user.email}
+                {user.name && user.email ? ` (${user.email})` : ''}
+              </p>
+            )}
+            <button type="button" onClick={() => setProfilePanel(null)}>
+              Close
+            </button>
+          </div>
         </div>
       )}
       <SettingsModal

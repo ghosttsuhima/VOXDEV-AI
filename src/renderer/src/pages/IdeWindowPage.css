@@ -3,8 +3,8 @@
     flex-direction: column;
     width: 100vw;
     height: 100vh;
-    background-color: #141414;
-    color: #dcdcdc;
+    background-color: var(--vox-bg, #141414);
+    color: var(--vox-text, #dcdcdc);
     font-family: var(--vox-font-ui);
     font-size: 12.5px;
     overflow: hidden;
@@ -14,8 +14,8 @@
   /* Titlebar */
   .iwp-titlebar {
     height: 34px;
-    background-color: #111111;
-    border-bottom: 1px solid #222222;
+    background-color: var(--vox-titlebar, #111111);
+    border-bottom: 1px solid var(--vox-border, #222222);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -194,8 +194,8 @@
   /* Left Explorer */
   .iwp-explorer {
     width: 220px;
-    background-color: #111111;
-    border-right: 1px solid #222222;
+    background-color: var(--vox-sidebar, #111111);
+    border-right: 1px solid var(--vox-border, #222222);
     display: flex;
     flex-direction: column;
     flex-shrink: 0;
@@ -275,6 +275,14 @@
     flex: 1;
     overflow-y: auto;
     padding: 2px 4px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .iwp-explorer__tree::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
   }
   
   .iwp-tree-row {
@@ -343,8 +351,8 @@
     align-items: center;
     justify-content: space-between;
     padding: 0 10px;
-    background: #121212;
-    border-bottom: 1px solid #222;
+    background: var(--vox-terminal, #121212);
+    border-bottom: 1px solid var(--vox-border, #222);
     color: #9a9a9a;
     font-size: 11px;
   }
@@ -431,7 +439,7 @@
     border: 0 !important;
     outline: none !important;
     box-shadow: none !important;
-    background: #1e1e1e;
+    background: var(--vox-editor, #1e1e1e);
     display: flex;
     overflow: hidden;
   }
@@ -445,8 +453,8 @@
     align-items: center;
     justify-content: center;
     gap: 12px;
-    background: #141414;
-    color: #b0b0b0;
+    background: var(--vox-editor, #141414);
+    color: var(--vox-text-muted, #b0b0b0);
     font-size: 13px;
     pointer-events: none;
   }
@@ -537,8 +545,8 @@
   
   .iwp-editor-tabbar {
     height: 32px;
-    background-color: #111111;
-    border-bottom: 1px solid #222222;
+    background-color: var(--vox-titlebar, #111111);
+    border-bottom: 1px solid var(--vox-border, #222222);
     display: flex;
     align-items: center;
   }
@@ -546,8 +554,8 @@
   .iwp-editor-tab {
     height: 100%;
     padding: 0 12px;
-    background-color: #141414;
-    border-right: 1px solid #222222;
+    background-color: var(--vox-bg, #141414);
+    border-right: 1px solid var(--vox-border, #222222);
     display: flex;
     align-items: center;
     gap: 8px;
@@ -622,14 +630,14 @@
   
   .iwp-textarea {
     flex: 1;
-    background-color: #141414;
-    color: #e5e5e5;
+    background-color: var(--vox-editor, #141414);
+    color: var(--vox-text, #e5e5e5);
     border: none;
     outline: none;
     resize: none;
     padding: 14px;
-    font-family: Consolas, "Courier New", monospace;
-    font-size: 13px;
+    font-family: var(--vox-font-code, Consolas, "Courier New", monospace);
+    font-size: var(--vox-code-font-size, 13px);
     line-height: 1.55;
     white-space: pre;
     user-select: text;
@@ -643,7 +651,7 @@
   .iwp-bottom-panel {
     height: 220px;
     border-top: 1px solid #242424;
-    background-color: #121212;
+    background-color: var(--vox-terminal, #121212);
     display: flex;
     flex-direction: column;
     flex-shrink: 0;
@@ -818,8 +826,8 @@
     min-width: 300px;
     min-height: 0;
     align-self: stretch;
-    background-color: #111111;
-    border-left: 1px solid #222222;
+    background-color: var(--vox-sidebar, #111111);
+    border-left: 1px solid var(--vox-border, #222222);
     display: flex;
     flex-direction: column;
     padding: 12px 14px;
@@ -851,15 +859,15 @@
   
   .iwp-agent-composer {
     flex-shrink: 0;
-    background-color: #1a1a1a;
+    background-color: var(--vox-panel, #1a1a1a);
     border: 1px solid #2e2e2e;
-    border-radius: 999px;
-    padding: 8px 10px 8px 8px;
-    min-height: 48px;
+    border-radius: 22px;
+    padding: 8px 8px 6px;
+    min-height: 0;
     display: flex;
-    flex-direction: row;
-    align-items: flex-end;
-    gap: 8px;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 6px;
     box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
   }
 
@@ -892,10 +900,12 @@
   }
   
   .iwp-agent-composer textarea {
-    flex: 1 1 auto;
+    order: -1;
+    flex: 1 1 100%;
+    width: 100%;
     min-width: 0;
-    min-height: 24px;
-    max-height: 120px;
+    min-height: 22px;
+    max-height: 96px;
     background: transparent;
     border: none;
     outline: none;
@@ -904,7 +914,7 @@
     font-family: inherit;
     font-size: 13px;
     line-height: 1.45;
-    padding: 6px 2px;
+    padding: 2px 6px 0;
     user-select: text;
     overflow-x: hidden;
     overflow-y: auto; /* keep wheel/keys scroll when capped */
@@ -929,22 +939,25 @@
   .iwp-agent-composer__right {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
+    justify-content: flex-end;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-left: auto;
   }
 
   .iwp-model-btn {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    background: transparent;
+    background: #262626;
     border: none;
-    color: #a8a8a8;
+    color: #f4f4f4;
     font-size: 12px;
     padding: 5px 8px;
     border-radius: 999px;
     cursor: pointer;
-    max-width: 110px;
+    max-width: 140px;
   }
 
   .iwp-model-btn span {
@@ -954,8 +967,8 @@
   }
 
   .iwp-model-btn:hover {
-    background-color: #262626;
-    color: #e5e5e5;
+    background-color: #333333;
+    color: #ffffff;
   }
   
   .iwp-mini-pill {
@@ -1085,8 +1098,14 @@
     border-radius: 0;
     background: transparent;
     box-shadow: none;
-    font-size: 12.5px;
-    line-height: 1.55;
+    font-family: var(--vox-font-ui, 'Segoe UI', Inter, ui-sans-serif, system-ui, sans-serif);
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.6;
+    letter-spacing: 0.01em;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     text-align: left;
     color: #d4d4d4;
     user-select: text;

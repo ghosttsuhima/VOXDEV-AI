@@ -1,5 +1,17 @@
 import React, { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import './SettingsModal.css'
+import {
+  applyAppearance,
+  CODE_FONT_OPTIONS,
+  THEME_OPTIONS,
+  UI_FONT_OPTIONS,
+  type AppSettings,
+  type AppTheme
+} from '../lib/appearance'
+
+export type { AppSettings } from '../lib/appearance'
+export { DEFAULT_SETTINGS } from '../lib/appearance'
 
 export type SettingsTab =
   | 'general'
@@ -12,86 +24,6 @@ export type SettingsTab =
   | 'code-intelligence'
   | 'plan-usage'
   | 'beta'
-
-export interface AppSettings {
-  fontSize: number
-  accent: string
-  submitWithCtrlEnter: boolean
-  newChatRuntime: 'Last Used' | 'Local' | 'Cloud Sandbox'
-  newMessagesBehavior: 'Steer' | 'Queue' | 'Interrupt'
-  queuedMessagesBehavior: 'Steer' | 'Queue' | 'Interrupt'
-  usageSummary: 'Auto' | 'Always' | 'Never'
-  microphone: string
-  voiceChat: boolean
-  voiceFeedbackSounds: boolean
-  agentVoiceSpeed: '0.75x' | '1x' | '1.25x' | '1.5x' | '2x'
-  agentVoiceName: string
-  voiceLanguage: string
-  dictationKeywords: string[]
-  enabledModels: Record<string, boolean>
-  ollamaBaseUrl: string
-  geminiApiKey: string
-  openRouterApiKey: string
-  remoteControlEnabled: boolean
-  allowMobileConnections: boolean
-  sshAutoReconnect: boolean
-  remotePort: string
-  gitAutoFetch: boolean
-  aiCommitMessages: boolean
-  autoStageChanges: boolean
-  defaultBranch: string
-  codebaseIndexing: boolean
-  tabAutocomplete: boolean
-  inlineDiagnostics: boolean
-  semanticSearch: boolean
-  betaHinglishVoice: boolean
-  betaTimeMachineUndo: boolean
-  betaParallelAgents: boolean
-  betaExperimentalUi: boolean
-}
-
-export const DEFAULT_SETTINGS: AppSettings = {
-  fontSize: 13,
-  accent: '#3b82f6',
-  submitWithCtrlEnter: false,
-  newChatRuntime: 'Last Used',
-  newMessagesBehavior: 'Steer',
-  queuedMessagesBehavior: 'Steer',
-  usageSummary: 'Auto',
-  microphone: 'System Default',
-  voiceChat: true,
-  voiceFeedbackSounds: true,
-  agentVoiceSpeed: '1x',
-  agentVoiceName: 'nadine',
-  voiceLanguage: 'Auto',
-  dictationKeywords: ['submit'],
-  enabledModels: {
-    'Cursor Grok 4.6': true,
-    'Composer 2.5': true,
-    'Sonnet 4.5': true,
-    'Gemini 2.5 Pro': false,
-    'GPT-4.1': false
-  },
-  ollamaBaseUrl: 'http://localhost:11434',
-  geminiApiKey: '',
-  openRouterApiKey: '',
-  remoteControlEnabled: false,
-  allowMobileConnections: false,
-  sshAutoReconnect: true,
-  remotePort: '47821',
-  gitAutoFetch: true,
-  aiCommitMessages: true,
-  autoStageChanges: false,
-  defaultBranch: 'main',
-  codebaseIndexing: true,
-  tabAutocomplete: true,
-  inlineDiagnostics: true,
-  semanticSearch: true,
-  betaHinglishVoice: false,
-  betaTimeMachineUndo: true,
-  betaParallelAgents: false,
-  betaExperimentalUi: false
-}
 
 const MICROPHONES = ['System Default', 'Microphone Array', 'Headset']
 const VOICE_SPEEDS: AppSettings['agentVoiceSpeed'][] = ['0.75x', '1x', '1.25x', '1.5x', '2x']
@@ -115,7 +47,148 @@ interface SettingsModalProps {
   settings: AppSettings
   onUpdateSettings: (settings: AppSettings) => void
   onClose: () => void
-  onSignOut: () => void
+  onSignOut?: () => void
+}
+
+function FieldSelect({
+  menuId,
+  openMenu,
+  setOpenMenu,
+  value,
+  options,
+  onChange,
+  ariaLabel
+}: {
+  menuId: string
+  openMenu: string | null
+  setOpenMenu: (id: string | null) => void
+  value: string
+  options: readonly { id: string; label: string }[]
+  onChange: (id: string) => void
+  ariaLabel: string
+}): React.ReactElement {
+  const open = openMenu === menuId
+  const current = options.find((item) => item.id === value) ?? options[0]
+  const btnRef = React.useRef<HTMLButtonElement>(null)
+  const rect = open ? btnRef.current?.getBoundingClientRect() : null
+  return (
+    <div className={`sm-field-select ${open ? 'is-open' : ''}`}>
+      <button
+        ref={btnRef}
+        type="button"
+        className="sm-field-select__btn"
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        onClick={() => setOpenMenu(open ? null : menuId)}
+      >
+        <span>{current?.label}</span>
+        <span aria-hidden="true">▾</span>
+      </button>
+      {open &&
+        rect &&
+        createPortal(
+        <div
+          className="sm-field-select__menu"
+          role="listbox"
+          style={{
+            position: 'fixed',
+            top: Math.min(rect.bottom + 4, window.innerHeight - 8 - options.length * 30),
+            left: rect.right - 230,
+            width: 230,
+            zIndex: 200
+          }}
+          onMouseDown={(event) => event.stopPropagation()}
+        >
+          {options.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="option"
+              aria-selected={item.id === value}
+              className={item.id === value ? 'is-selected' : ''}
+              onMouseDown={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                onChange(item.id)
+                setOpenMenu(null)
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>,
+          document.body
+        )}
+    </div>
+  )
+}
+
+function TintPicker({
+  hue,
+  amount,
+  open,
+  onToggle,
+  onChange
+}: {
+  hue: number
+  amount: number
+  open: boolean
+  onToggle: () => void
+  onChange: (hue: number, amount: number) => void
+}): React.ReactElement {
+  const btnRef = React.useRef<HTMLButtonElement>(null)
+  const rect = open ? btnRef.current?.getBoundingClientRect() : null
+  const preview = `hsl(${hue} 72% 58%)`
+  return (
+    <div className={`sm-tint ${open ? 'is-open' : ''}`}>
+      <button
+        ref={btnRef}
+        type="button"
+        className="sm-tint__swatch"
+        aria-label="Background tint color"
+        aria-expanded={open}
+        title="Background tint color"
+        style={{ background: preview }}
+        onClick={onToggle}
+      />
+      {open &&
+        rect &&
+        createPortal(
+          <div
+            className="sm-tint__pop"
+            style={{ top: rect.bottom + 8, left: Math.max(8, rect.right - 196) }}
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <input
+              className="sm-tint__hue"
+              type="range"
+              min={0}
+              max={360}
+              value={hue}
+              aria-label="Tint color"
+              style={{ '--thumb': preview } as React.CSSProperties}
+              onChange={(event) => onChange(Number(event.target.value), amount)}
+            />
+            <input
+              className="sm-tint__amount"
+              type="range"
+              min={0}
+              max={100}
+              value={amount}
+              aria-label="Tint strength"
+              style={
+                {
+                  '--thumb': preview,
+                  background: `linear-gradient(90deg, #8a8a8a, ${preview})`
+                } as React.CSSProperties
+              }
+              onChange={(event) => onChange(hue, Number(event.target.value))}
+            />
+          </div>,
+          document.body
+        )}
+    </div>
+  )
 }
 
 function Toggle({
@@ -145,14 +218,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onSignOut
 }) => {
-  const [activeTab, setActiveTab] = useState<SettingsTab>('general')
+  const [activeTab, setActiveTab] = useState<SettingsTab>('appearance')
   const [query, setQuery] = useState('')
+  const [openMenu, setOpenMenu] = useState<string | null>(null)
   const [keywordInput, setKeywordInput] = useState('')
   const [isPreviewingVoice, setIsPreviewingVoice] = useState(false)
   const [isIndexing, setIsIndexing] = useState(false)
 
   const update = <K extends keyof AppSettings>(key: K, value: AppSettings[K]): void => {
-    onUpdateSettings({ ...settings, [key]: value })
+    const next = { ...settings, [key]: value }
+    onUpdateSettings(next)
+    applyAppearance(next)
+  }
+
+  const updateTint = (hue: number, amount: number): void => {
+    const currentHue = Number.isFinite(settings.tintHue) ? settings.tintHue : 192
+    const currentAmount = Number.isFinite(settings.tintAmount) ? settings.tintAmount : 0
+    const hueChanged = Math.abs(hue - currentHue) > 0.5
+    const nextAmount = hueChanged && currentAmount <= 0 ? 80 : amount
+    const next = {
+      ...settings,
+      tintHue: hue,
+      tintAmount: nextAmount,
+      backgroundTint: nextAmount > 0
+    }
+    onUpdateSettings(next)
+    applyAppearance(next)
   }
 
   const needle = query.trim().toLowerCase()
@@ -257,11 +348,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (!isOpen) return
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') {
+        if (openMenu) setOpenMenu(null)
+        else onClose()
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isOpen, onClose])
+  }, [isOpen, onClose, openMenu])
 
   if (!isOpen) return null
 
@@ -272,26 +366,47 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Settings"
-        onMouseDown={(event) => event.stopPropagation()}
+        onMouseDown={(event) => {
+          event.stopPropagation()
+          const target = event.target as HTMLElement
+          if (!target.closest('.sm-field-select, .sm-field-select__menu, .sm-tint, .sm-tint__pop')) {
+            setOpenMenu(null)
+          }
+        }}
       >
         <nav className="sm-nav">
+          <label className="sm-search-wrap">
+            <span aria-hidden="true">⌕</span>
+            <input
+              className="sm-search"
+              value={query}
+              placeholder="Search Settings"
+              aria-label="Search settings"
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
           {(
             [
-              ['general', 'General'],
-              ['appearance', 'Appearance'],
-              ['agents', 'Agents'],
-              ['chat', 'Chat'],
-              ['models', 'Models'],
-              ['remote-control', 'Remote Control'],
-              ['source-control', 'Source Control'],
-              ['code-intelligence', 'Code Intelligence']
+              ['general', 'General', 'account billing version language updates'],
+              ['appearance', 'Appearance', 'theme color tint contrast transparency font typography chat wrap'],
+              ['agents', 'Agents', 'agent'],
+              ['chat', 'Chat', 'submit runtime voice dictation microphone'],
+              ['models', 'Models', 'model'],
+              ['remote-control', 'Remote Control', 'remote ssh'],
+              ['source-control', 'Source Control', 'git branch'],
+              ['code-intelligence', 'Code Intelligence', 'index autocomplete']
             ] as const
-          ).map(([id, label]) => (
+          )
+            .filter(([, label, keywords]) => matches(`${label} ${keywords}`))
+            .map(([id, label]) => (
             <button
               key={id}
               type="button"
               className={`sm-nav__item ${activeTab === id ? 'is-active' : ''}`}
-              onClick={() => setActiveTab(id)}
+              onClick={() => {
+                setActiveTab(id)
+                setOpenMenu(null)
+              }}
             >
               <span>{label}</span>
             </button>
@@ -339,13 +454,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {activeTab === 'plan-usage' && 'Plan & Usage'}
               {activeTab === 'beta' && 'Beta'}
             </h2>
-            <input
-              className="sm-search"
-              value={query}
-              placeholder="Search settings"
-              aria-label="Search settings"
-              onChange={(event) => setQuery(event.target.value)}
-            />
             <button type="button" aria-label="Close settings" onClick={onClose}>
               ×
             </button>
@@ -364,7 +472,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="sm-text-btn"
                     onClick={() => {
                       onClose()
-                      onSignOut()
+                      onSignOut?.()
                     }}
                   >
                     Sign out
@@ -374,35 +482,148 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             {activeTab === 'appearance' && (
-              <div className="sm-card">
-                <div className="sm-row">
-                  <div className="sm-row__text">
-                    <strong>Font size</strong>
-                    <span className="sm-subtext">Interface text size</span>
+              <>
+                {matches('Theme light dark high contrast') && (
+                  <div className="sm-card">
+                    <div className="sm-row">
+                      <div className="sm-row__text">
+                        <strong>Theme</strong>
+                        <span className="sm-subtext">
+                          Choose between light, dark, or high contrast themes
+                        </span>
+                      </div>
+                      <FieldSelect
+                        menuId="theme"
+                        openMenu={openMenu}
+                        setOpenMenu={setOpenMenu}
+                        ariaLabel="Theme"
+                        value={settings.theme}
+                        options={THEME_OPTIONS}
+                        onChange={(id) => update('theme', id as AppTheme)}
+                      />
+                    </div>
                   </div>
-                  <input
-                    className="sm-number"
-                    type="number"
-                    min={11}
-                    max={20}
-                    value={settings.fontSize}
-                    aria-label="Font size"
-                    onChange={(event) => update('fontSize', Number(event.target.value))}
-                  />
+                )}
+
+                {matches('Colors background tint color contrast reduce transparency') && (
+                  <div className="sm-kicker">Colors</div>
+                )}
+                <div className="sm-card">
+                  {matches('Background tint color contrast') && (
+                    <div className="sm-row">
+                      <div className="sm-row__text">
+                        <strong>Background tint</strong>
+                        <span className="sm-subtext">Color and strength of the theme wash</span>
+                      </div>
+                      <TintPicker
+                        hue={Number.isFinite(settings.tintHue) ? settings.tintHue : 192}
+                        amount={Number.isFinite(settings.tintAmount) ? settings.tintAmount : 0}
+                        open={openMenu === 'tint'}
+                        onToggle={() => setOpenMenu(openMenu === 'tint' ? null : 'tint')}
+                        onChange={updateTint}
+                      />
+                    </div>
+                  )}
+                  {matches('Reduce Transparency') && (
+                    <div className="sm-row">
+                      <div className="sm-row__text">
+                        <strong>Reduce Transparency</strong>
+                      </div>
+                      <Toggle
+                        checked={settings.reduceTransparency}
+                        onChange={(value) => update('reduceTransparency', value)}
+                      />
+                    </div>
+                  )}
                 </div>
-                <div className="sm-row">
-                  <div className="sm-row__text">
-                    <strong>Accent</strong>
-                    <span className="sm-subtext">Used for the profile avatar and highlights</span>
-                  </div>
-                  <input
-                    type="color"
-                    value={settings.accent}
-                    aria-label="Accent color"
-                    onChange={(event) => update('accent', event.target.value)}
-                  />
+
+                {matches('Typography font family code full width wrap') && (
+                  <div className="sm-kicker">Typography</div>
+                )}
+                <div className="sm-card">
+                  {matches('Font Family interface') && (
+                    <div className="sm-row">
+                      <div className="sm-row__text">
+                        <strong>Font Family</strong>
+                      </div>
+                      <FieldSelect
+                        menuId="ui-font"
+                        openMenu={openMenu}
+                        setOpenMenu={setOpenMenu}
+                        ariaLabel="Font family"
+                        value={settings.uiFont}
+                        options={UI_FONT_OPTIONS}
+                        onChange={(id) =>
+                          update('uiFont', id as AppSettings['uiFont'])
+                        }
+                      />
+                    </div>
+                  )}
+                  {matches('Code Font Family size monospace') && (
+                    <div className="sm-row">
+                      <div className="sm-row__text">
+                        <strong>Code Font Family</strong>
+                      </div>
+                      <div className="sm-code-font">
+                        <div className="sm-stepper" aria-label="Code font size">
+                          <button
+                            type="button"
+                            aria-label="Decrease code font size"
+                            onClick={() =>
+                              update('codeFontSize', Math.max(8, settings.codeFontSize - 1))
+                            }
+                          >
+                            −
+                          </button>
+                          <span>{settings.codeFontSize}</span>
+                          <button
+                            type="button"
+                            aria-label="Increase code font size"
+                            onClick={() =>
+                              update('codeFontSize', Math.min(24, settings.codeFontSize + 1))
+                            }
+                          >
+                            +
+                          </button>
+                        </div>
+                        <FieldSelect
+                          menuId="code-font"
+                          openMenu={openMenu}
+                          setOpenMenu={setOpenMenu}
+                          ariaLabel="Code font family"
+                          value={settings.codeFont}
+                          options={CODE_FONT_OPTIONS}
+                          onChange={(id) =>
+                            update('codeFont', id as AppSettings['codeFont'])
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {matches('Full-Width Chat') && (
+                    <div className="sm-row">
+                      <div className="sm-row__text">
+                        <strong>Full-Width Chat</strong>
+                      </div>
+                      <Toggle
+                        checked={settings.fullWidthChat}
+                        onChange={(value) => update('fullWidthChat', value)}
+                      />
+                    </div>
+                  )}
+                  {matches('Wrap Text in Code Blocks') && (
+                    <div className="sm-row">
+                      <div className="sm-row__text">
+                        <strong>Wrap Text in Code Blocks</strong>
+                      </div>
+                      <Toggle
+                        checked={settings.wrapCodeBlocks}
+                        onChange={(value) => update('wrapCodeBlocks', value)}
+                      />
+                    </div>
+                  )}
                 </div>
-              </div>
+              </>
             )}
 
             {activeTab === 'agents' && (

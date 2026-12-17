@@ -193,7 +193,7 @@
   border: none;
   border-radius: 8px;
   background: transparent;
-  color: #cccccc;
+  color: var(--vox-text, #cccccc);
   font-size: 13px;
   font-weight: 450;
   cursor: pointer;
@@ -232,7 +232,7 @@
   padding: 0;
   border: none;
   background: transparent;
-  color: #8a8a8a;
+  color: var(--vox-text-muted, #8a8a8a);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -586,12 +586,18 @@
   border-color: var(--vox-border);
 }
 
+.ide-profile-anchor {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
 .ide-profile-btn {
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
   min-width: 0;
-  flex: 1;
   background: transparent;
   border: none;
   border-radius: 6px;
@@ -606,6 +612,7 @@
 }
 
 .ide-avatar-basic {
+  position: relative;
   width: 24px;
   height: 24px;
   border-radius: 50%;
@@ -617,6 +624,153 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.ide-avatar-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22c55e;
+  border: 2px solid var(--vox-sidebar, #111);
+  box-sizing: content-box;
+}
+
+.ide-profile-menu,
+.ide-profile-submenu {
+  padding: 6px;
+  border: 1px solid #3a3a3a;
+  border-radius: 12px;
+  background: #2a2a2a;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+
+.ide-profile-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: 248px;
+  z-index: 60;
+}
+
+.ide-profile-menu__help {
+  position: relative;
+}
+
+.ide-profile-submenu {
+  position: absolute;
+  left: calc(100% + 6px);
+  bottom: 0;
+  min-width: 196px;
+  z-index: 61;
+}
+
+.ide-profile-menu button,
+.ide-profile-submenu button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #f2f2f2;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ide-profile-menu button:hover,
+.ide-profile-menu button.is-open,
+.ide-profile-submenu button:hover {
+  background: #3a3a3a;
+}
+
+.ide-profile-menu__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ide-profile-menu__label svg,
+.ide-profile-menu button > svg {
+  flex-shrink: 0;
+}
+
+.ide-profile-menu__hint {
+  color: #9a9a9a;
+  font-size: 12px;
+}
+
+.ide-profile-panel-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.ide-profile-panel {
+  width: min(420px, calc(100vw - 32px));
+  padding: 18px 18px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--vox-border, #3a3a3a);
+  background: var(--vox-elevated, #1c1c1c);
+  color: var(--vox-text, #f2f2f2);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+.ide-profile-panel h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ide-profile-panel p {
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--vox-text-muted, #bdbdbd);
+}
+
+.ide-profile-panel ul {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ide-profile-panel li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13.5px;
+}
+
+.ide-profile-panel li span:last-child {
+  color: var(--vox-text-muted, #9a9a9a);
+  font-size: 12px;
+}
+
+.ide-profile-panel > button {
+  margin-left: auto;
+  display: block;
+  border: none;
+  border-radius: 8px;
+  padding: 7px 12px;
+  background: rgba(128, 128, 128, 0.18);
+  color: var(--vox-text, #f2f2f2);
+  cursor: pointer;
 }
 
 .ide-profile-email {
@@ -814,6 +968,50 @@
   color: #a8a8a8;
 }
 
+/* Attached file: leave the one-line pill and stack card, then the full text line, then +. */
+.ide-composer-wrap--chatting .ide-prompt-box.ide-prompt-box--files {
+  flex-flow: column nowrap;
+  align-items: stretch;
+  justify-content: flex-start;
+  border-radius: 18px;
+  min-height: 0;
+  padding: 12px 14px 10px;
+  background-color: #2a2a2a;
+  border-color: #3a3a3a;
+}
+
+.ide-composer-wrap--chatting .ide-prompt-box.ide-prompt-box--files .cplus-filecards {
+  order: -1;
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.ide-composer-wrap--chatting .ide-prompt-box.ide-prompt-box--files .ide-prompt-input {
+  order: 0;
+  flex: 1 1 auto;
+  align-self: stretch;
+  width: 100%;
+  max-width: 100%;
+  min-height: 28px;
+  font-size: 15px;
+  line-height: 1.45;
+  padding: 2px 4px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ide-composer-wrap--chatting .ide-prompt-box.ide-prompt-box--files .cplus-chips {
+  order: 0;
+  width: 100%;
+}
+
+.ide-composer-wrap--chatting .ide-prompt-box.ide-prompt-box--files .ide-prompt-toolbar {
+  display: flex;
+  order: 1;
+  width: 100%;
+  flex: 0 0 auto;
+}
+
 .ide-composer-wrap--chatting .ide-below-composer {
   margin-top: 12px;
   padding-left: 0;
@@ -998,12 +1196,18 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  font-size: 13px;
-  line-height: 1.55;
+  font-family: var(--vox-font-ui, 'Segoe UI', Inter, ui-sans-serif, system-ui, sans-serif);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.6;
+  letter-spacing: 0.01em;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   white-space: pre-wrap;
   text-align: left;
   user-select: text;
-  color: #d4d4d4;
+  color: var(--vox-text, #d4d4d4);
 }
 
 .ide-center-msg--user {
@@ -1016,8 +1220,14 @@
   color: #e8e8e8;
 }
 
-.ide-center-msg--note {
-  color: #9a9a9a;
+.ide-center-msg--assistant,
+.ide-center-msg--assistant .vox-chat-text {
+  color: var(--vox-text, #e8e8e8);
+}
+
+.ide-center-msg--note,
+.ide-center-msg--note .vox-chat-text {
+  color: var(--vox-text-muted, #9a9a9a);
   font-size: 12.5px;
 }
 
@@ -1039,7 +1249,7 @@
   gap: 5px;
   background: transparent;
   border: none;
-  color: #8a8a8a;
+  color: var(--vox-text-muted, #8a8a8a);
   font-size: 12.5px;
   padding: 3px 5px;
   border-radius: 5px;
@@ -1050,7 +1260,7 @@
 }
 
 .ide-context-btn--primary {
-  color: #d4d4d4;
+  color: var(--vox-text, #d4d4d4);
 }
 
 .ide-context-btn:hover {

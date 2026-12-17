@@ -4,6 +4,7 @@ import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_GROQ_MODEL,
   DEFAULT_OPENROUTER_MODEL,
+  normalizeOpenRouterModel,
   getDefaultModelForProvider,
   type AiProvider
 } from './askAI'
@@ -19,6 +20,7 @@ import {
   getVoiceSettings,
   getVoiceTtsApiKey,
   hasVoiceApiKey,
+  listSavedAgents,
   readAiConfig,
   findAgentByName,
   resolveProviderFromSavedAgents,
@@ -67,6 +69,8 @@ export type AiAskResult =
         version?: number
         diffPreview: string
       }
+      switchedFrom?: { name: string; provider: AiProvider }
+      switchedTo?: { id: string; name: string; provider: AiProvider }
     }
   | { ok: false; error: string }
 
@@ -88,6 +92,7 @@ const UI_MODEL_MAP: Record<string, { provider: AiProvider; model: string }> = {
   'gemini-2.5-flash': { provider: 'google', model: DEFAULT_GEMINI_MODEL },
   [DEFAULT_GEMINI_MODEL]: { provider: 'google', model: DEFAULT_GEMINI_MODEL },
   [DEFAULT_OPENROUTER_MODEL]: { provider: 'openrouter', model: DEFAULT_OPENROUTER_MODEL },
+  'meta/muse-ember-1.1:free': { provider: 'openrouter', model: DEFAULT_OPENROUTER_MODEL },
   'meta/muse-ember': { provider: 'openrouter', model: DEFAULT_OPENROUTER_MODEL }
 }
 
@@ -145,7 +150,7 @@ function resolveProviderAndModel(
     return { provider: 'google', model: fromUi.replace(/^models\//, '') }
   }
   if (fromUi?.includes('muse-ember')) {
-    return { provider: requestedProvider || 'openrouter', model: fromUi }
+    return { provider: requestedProvider || 'openrouter', model: normalizeOpenRouterModel(fromUi) }
   }
   const inferred = fromUi ? inferProviderFromModelId(fromUi) : null
   if (fromUi && inferred) {
@@ -157,6 +162,35 @@ function resolveProviderAndModel(
   const provider = requestedProvider || config.provider
   const model = fromUi || config.model || getDefaultModel()
   return { provider, model }
+}
+
+function isTokenLimitError(message: string): boolean {
+  return /token|context[_ ]length|context window|maximum context|max(?:imum)? tokens|rate[\s-]?limit|too many requests|\b429\b|quota|tokens per|\btpm\b|request too large|payload too large/i.test(
+    message
+  )
+}
+
+function agentsAfterTokenLimit(current: AiProvider): Array<{
+  id: string
+  name: string
+  provider: AiProvider
+  apiKey: string
+}> {
+  const seen = new Set<AiProvider>([current])
+  const next: Array<{ id: string; name: string; provider: AiProvider; apiKey: string }> = []
+  for (const agent of listSavedAgents()) {
+    if (seen.has(agent.provider)) continue
+    const apiKey = getProviderApiKey(agent.provider)
+    if (!apiKey) continue
+    try {
+      assertKeyMatchesProvider(agent.provider, apiKey)
+    } catch {
+      continue
+    }
+    seen.add(agent.provider)
+    next.push({ id: agent.id, name: agent.name, provider: agent.provider, apiKey })
+  }
+  return next
 }
 
 export function registerAiIpc(): void {
@@ -327,25 +361,70 @@ export function registerAiIpc(): void {
 
     const prompt = buildUserPrompt(question, file ? { name: file.name, content: file.content } : null)
     const history = getHistory(win.id)
+    const active = getActiveAgent()
+    const fromName =
+      active && active.provider === provider ? active.name : providerDisplayName(provider)
+    const attempts: Array<{
+      provider: AiProvider
+      model: string
+      apiKey: string
+      agent: { id: string; name: string; provider: AiProvider } | null
+    }> = [{ provider, model, apiKey, agent: active && active.provider === provider ? active : null }]
+    for (const agent of agentsAfterTokenLimit(provider)) {
+      attempts.push({
+        provider: agent.provider,
+        model: getDefaultModelForProvider(agent.provider),
+        apiKey: agent.apiKey,
+        agent
+      })
+    }
+
+    let reply: Awaited<ReturnType<typeof askAI>> | null = null
+    let switchedTo: { id: string; name: string; provider: AiProvider } | null = null
+    let lastError = 'Token limit exceeded.'
+    for (let index = 0; index < attempts.length; index++) {
+      const attempt = attempts[index]
+      try {
+        reply = await askAI([...history, { role: 'user', content: prompt }], {
+          provider: attempt.provider,
+          model: attempt.model,
+          apiKey: attempt.apiKey
+        })
+        if (index > 0 && attempt.agent) {
+          switchedTo = attempt.agent
+          writeAiConfig({
+            provider: attempt.provider,
+            model: 'Auto',
+            activeAgentId: attempt.agent.id
+          })
+        }
+        break
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : String(error)
+        const canSwitch = isTokenLimitError(lastError) && index < attempts.length - 1
+        if (!canSwitch) return { ok: false, error: lastError }
+      }
+    }
+    if (!reply) return { ok: false, error: lastError }
 
     try {
-      const reply = await askAI([...history, { role: 'user', content: prompt }], {
-        provider,
-        model,
-        apiKey
-      })
       appendTurn(
         win.id,
         { role: 'user', content: question },
         { role: 'assistant', content: reply.text || 'I proposed a file edit.' }
       )
 
-      if (reply.newContent === undefined) return { ok: true, text: reply.text || '' }
+      const switched = switchedTo
+        ? { switchedFrom: { name: fromName, provider }, switchedTo }
+        : {}
+
+      if (reply.newContent === undefined) return { ok: true, text: reply.text || '', ...switched }
 
       if (!file) {
         return {
           ok: true,
-          text: [reply.text, 'Edit ke liye pehle koi file kholo.'].filter(Boolean).join('\n\n')
+          text: [reply.text, 'Edit ke liye pehle koi file kholo.'].filter(Boolean).join('\n\n'),
+          ...switched
         }
       }
 
@@ -360,7 +439,8 @@ export function registerAiIpc(): void {
       return {
         ok: true,
         text: reply.text || 'I proposed a file edit.',
-        proposal: { ...proposal, diffPreview: previewDiff(file.content, reply.newContent) }
+        proposal: { ...proposal, diffPreview: previewDiff(file.content, reply.newContent) },
+        ...switched
       }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }

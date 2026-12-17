@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react'
 import { LoginPage } from './pages/LoginPage'
 import { WorkspacePage } from './pages/WorkspacePage'
 import { IdeWindowPage } from './pages/IdeWindowPage'
-import { DEFAULT_SETTINGS, type AppSettings } from './components/SettingsModal'
+import { type AppSettings } from './components/SettingsModal'
+import { applyAppearance, loadSettings, saveSettings } from './lib/appearance'
 
 interface AuthUser {
   id: string
@@ -12,13 +13,26 @@ interface AuthUser {
 
 export const App: React.FC = () => {
   const [user, setUser] = useState<AuthUser | null>(null)
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
+  const [settings, setSettings] = useState<AppSettings>(() => loadSettings())
   const ideParams = new URLSearchParams(window.location.search)
 
   useEffect(() => {
-    const root = document.documentElement
-    root.style.setProperty('--vox-font-size', `${settings.fontSize}px`)
-    root.style.setProperty('--vox-accent', settings.accent)
+    applyAppearance(settings)
+    saveSettings(settings)
+  }, [settings])
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key === 'voxdev.settings') setSettings(loadSettings())
+    }
+    const onScheme = (): void => applyAppearance(settings)
+    window.addEventListener('storage', onStorage)
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    media.addEventListener('change', onScheme)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      media.removeEventListener('change', onScheme)
+    }
   }, [settings])
 
   if (ideParams.get('view') === 'ide') {
@@ -26,6 +40,8 @@ export const App: React.FC = () => {
       <IdeWindowPage
         folderName={ideParams.get('folder') ?? ''}
         folderPath={ideParams.get('path') ?? ''}
+        settings={settings}
+        onUpdateSettings={setSettings}
       />
     )
   }

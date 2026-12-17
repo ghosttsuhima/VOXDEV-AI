@@ -123,6 +123,23 @@ export const IdeTerminal: React.FC<IdeTerminalProps> = ({
     termRef.current = term
     fitRef.current = fit
 
+    const applyTerminalAppearance = (): void => {
+      const cs = getComputedStyle(document.documentElement)
+      const fontSize = Number.parseInt(cs.getPropertyValue('--vox-code-font-size'), 10) || 12
+      const fontFamily = cs.getPropertyValue('--vox-font-code').trim() || 'Consolas, monospace'
+      term.options.fontSize = fontSize
+      term.options.fontFamily = fontFamily
+      term.options.theme = {
+        background: cs.getPropertyValue('--vox-terminal').trim() || '#121212',
+        foreground: cs.getPropertyValue('--vox-text').trim() || '#d4d4d4',
+        cursor: cs.getPropertyValue('--vox-accent').trim() || '#e5e5e5',
+        selectionBackground: '#264f78'
+      }
+      fit.fit()
+    }
+    applyTerminalAppearance()
+    window.addEventListener('vox-appearance', applyTerminalAppearance)
+
     /**
      * VS Code–like terminal shortcuts:
      * - Ctrl+C: copy when selection, else SIGINT (\x03)
@@ -300,6 +317,7 @@ export const IdeTerminal: React.FC<IdeTerminalProps> = ({
 
     return () => {
       disposed = true
+      window.removeEventListener('vox-appearance', applyTerminalAppearance)
       observer.disconnect()
       containerRef.current?.removeEventListener('mousedown', onMouseDown)
       containerRef.current?.removeEventListener('paste', onPaste)

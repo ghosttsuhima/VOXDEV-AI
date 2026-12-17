@@ -21,6 +21,45 @@ export const HostMonacoFallback: React.FC<HostMonacoFallbackProps> = ({
   onChange
 }) => {
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null)
+  const monacoRef = useRef<Parameters<OnMount>[1] | null>(null)
+
+  const applyEditorAppearance = (): void => {
+    const ed = editorRef.current
+    const monaco = monacoRef.current
+    if (!ed || !monaco) return
+    const cs = getComputedStyle(document.documentElement)
+    const light = (document.documentElement.dataset.theme || '').includes('light')
+    const fontSize = Number.parseInt(cs.getPropertyValue('--vox-code-font-size'), 10) || 12
+    const fontFamily = cs.getPropertyValue('--vox-font-code').trim() || 'Consolas, monospace'
+    const background = cs.getPropertyValue('--vox-editor').trim() || (light ? '#ffffff' : '#1e1e1e')
+    const foreground = cs.getPropertyValue('--vox-text').trim() || (light ? '#1c1c1c' : '#e8e8e8')
+    const accent = cs.getPropertyValue('--vox-accent').trim() || '#2ec8f0'
+    const muted = cs.getPropertyValue('--vox-text-muted').trim() || '#8d8d8d'
+    ed.updateOptions({
+      fontSize,
+      fontFamily,
+      wordWrap: document.documentElement.dataset.wrapCode === 'on' ? 'on' : 'off'
+    })
+    monaco.editor.defineTheme('voxdev', {
+      base: light ? 'vs' : 'vs-dark',
+      inherit: true,
+      rules: [],
+      colors: {
+        'editor.background': background,
+        'editor.foreground': foreground,
+        'editorCursor.foreground': accent,
+        'editorLineNumber.foreground': muted,
+        'editorLineNumber.activeForeground': foreground
+      }
+    })
+    monaco.editor.setTheme('voxdev')
+  }
+
+  useEffect(() => {
+    applyEditorAppearance()
+    window.addEventListener('vox-appearance', applyEditorAppearance)
+    return () => window.removeEventListener('vox-appearance', applyEditorAppearance)
+  }, [])
 
   useEffect(() => {
     if (!visible) return
@@ -52,10 +91,12 @@ export const HostMonacoFallback: React.FC<HostMonacoFallbackProps> = ({
         value={value}
         path={path || undefined}
         loading={null}
-        onMount={(editor) => {
+        onMount={(editor, monaco) => {
           editorRef.current = editor
+          monacoRef.current = monaco
           try {
             editor.layout()
+            applyEditorAppearance()
           } catch {
             /* ignore */
           }
@@ -65,8 +106,8 @@ export const HostMonacoFallback: React.FC<HostMonacoFallbackProps> = ({
         }}
         options={{
           minimap: { enabled: false },
-          fontSize: 13,
-          fontFamily: 'Consolas, "Courier New", monospace',
+          fontSize: 12,
+          fontFamily: 'ui-monospace, Consolas, monospace',
           scrollBeyondLastLine: false,
           wordWrap: 'off',
           automaticLayout: true,

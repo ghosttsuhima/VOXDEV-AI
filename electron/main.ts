@@ -6,6 +6,7 @@ import { registerFsIpc } from './fsIpc'
 import { registerTerminalIpc } from './terminalHost'
 import { registerAiSettingsIpc } from './ai-settings/ipc'
 import { registerAiIpc } from './ai/ipc'
+
 import {
   attachCodeServerLifecycle,
   startCodeServerForFolder,

@@ -1,0 +1,241 @@
+.cplus-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.cplus-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: 340px;
+  padding: 6px;
+  border: 1px solid #3a3a3a;
+  border-radius: 12px;
+  background: #2a2a2a;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  z-index: 70;
+  color: #f2f2f2;
+}
+
+.cplus-search input {
+  width: 100%;
+  box-sizing: border-box;
+  border: none;
+  border-bottom: 1px solid #3a3a3a;
+  background: transparent;
+  color: #f2f2f2;
+  font: inherit;
+  font-size: 13px;
+  padding: 8px 8px 10px;
+  outline: none;
+}
+
+.cplus-search input::placeholder {
+  color: #8d8d8d;
+}
+
+.cplus-list {
+  display: flex;
+  flex-direction: column;
+  padding-top: 4px;
+}
+
+.cplus-list > button,
+.cplus-mcp > button,
+.cplus-submenu button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #f2f2f2;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  padding: 7px 8px;
+  cursor: pointer;
+}
+
+.cplus-list > button:hover,
+.cplus-mcp > button:hover,
+.cplus-submenu button:hover,
+.cplus-list > button.is-on {
+  background: #3a3a3a;
+}
+
+.cplus-label {
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.cplus-hint {
+  color: #a3a3a3;
+  font-weight: 400;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cplus-chevron {
+  margin-left: auto;
+  color: #a3a3a3;
+}
+
+.cplus-divider {
+  height: 1px;
+  margin: 4px 8px;
+  background: #3a3a3a;
+}
+
+.cplus-mcp {
+  position: relative;
+}
+
+.cplus-submenu {
+  position: absolute;
+  left: calc(100% + 6px);
+  bottom: 0;
+  width: 260px;
+  padding: 6px;
+  border: 1px solid #3a3a3a;
+  border-radius: 12px;
+  background: #2a2a2a;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  z-index: 71;
+}
+
+.cplus-submenu button {
+  flex-wrap: wrap;
+}
+
+.cplus-submenu .cplus-hint {
+  flex: 1 1 100%;
+  white-space: normal;
+}
+
+.cplus-empty {
+  padding: 8px;
+  color: #a3a3a3;
+  font-size: 12.5px;
+}
+
+.cplus-file {
+  display: none;
+}
+
+.cplus-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+
+.cplus-chip {
+  border: none;
+  border-radius: 999px;
+  background: #262626;
+  color: #f4f4f4;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.cplus-chip:hover {
+  background: #333333;
+}
+
+.cplus-filecards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.cplus-filecard {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(250px, 100%);
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #3a3a3a;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.cplus-filecard__icon {
+  position: relative;
+  width: 36px;
+  height: 42px;
+  border-radius: 7px;
+  background: #4a4a4a;
+  color: #f4f4f4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 4px;
+  flex-shrink: 0;
+}
+
+.cplus-filecard__icon span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 4px;
+  text-align: center;
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1;
+}
+
+.cplus-filecard__meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cplus-filecard__name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f4f4f4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cplus-filecard__size {
+  font-size: 12px;
+  color: #9a9a9a;
+}
+
+.cplus-filecard__remove {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  border: none;
+  background: transparent;
+  color: #d0d0d0;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  opacity: 0;
+}
+
+.cplus-filecard:hover .cplus-filecard__remove,
+.cplus-filecard:focus-within .cplus-filecard__remove {
+  opacity: 1;
+}
+
+.iwp-agent-composer > .cplus-filecards {
+  order: -2;
+  flex: 1 1 100%;
+}
