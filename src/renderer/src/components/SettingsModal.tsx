@@ -4,6 +4,7 @@ import './SettingsModal.css'
 import {
   applyAppearance,
   CODE_FONT_OPTIONS,
+  DEFAULT_ELEVENLABS_VOICE_ID,
   THEME_OPTIONS,
   UI_FONT_OPTIONS,
   type AppSettings,
@@ -28,7 +29,7 @@ export type SettingsTab =
 const MICROPHONES = ['System Default', 'Microphone Array', 'Headset']
 const VOICE_SPEEDS: AppSettings['agentVoiceSpeed'][] = ['0.75x', '1x', '1.25x', '1.5x', '2x']
 /** Default ElevenLabs voice. Main process restores this id from .env when needed. */
-const AGENT_VOICES = ['Ms9OTvWb99V6DwRHZn6q']
+const AGENT_VOICES = [DEFAULT_ELEVENLABS_VOICE_ID]
 const VOICE_LANGUAGES = ['Auto', 'English', 'Hindi', 'Spanish', 'French', 'German']
 
 interface SettingsModalProps {
@@ -287,35 +288,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handlePreviewVoice = (): void => {
     if (isPreviewingVoice) {
-      window.speechSynthesis?.cancel()
       setIsPreviewingVoice(false)
       return
     }
     setIsPreviewingVoice(true)
     void (async () => {
       const sample = 'This is ElevenLabs.'
-      if (window.electronAPI?.aiTts) {
+      try {
+        if (!window.electronAPI?.aiTts) {
+          setVoiceFlash('ElevenLabs preview needs the desktop app.')
+          return
+        }
         const result = await window.electronAPI.aiTts({
           text: sample,
           voice: settings.agentVoiceName
         })
-        if (result.ok) {
-          const { playTtsBase64 } = await import('../lib/voiceAssistant')
-          try {
-            await playTtsBase64(result.audioBase64, result.mimeType, result.sampleRate || 44100)
-          } finally {
-            setIsPreviewingVoice(false)
-          }
+        if (!result.ok) {
+          setVoiceFlash(result.error || 'ElevenLabs preview failed')
           return
         }
-        setVoiceFlash(result.error || 'TTS preview failed')
+        const { playTtsBase64 } = await import('../lib/voiceAssistant')
+        await playTtsBase64(result.audioBase64, result.mimeType, result.sampleRate || 44100)
+      } catch (error) {
+        setVoiceFlash(error instanceof Error ? error.message : 'ElevenLabs preview failed')
+      } finally {
+        setIsPreviewingVoice(false)
       }
-      const utterance = new SpeechSynthesisUtterance(sample)
-      utterance.rate = Number(settings.agentVoiceSpeed.replace('x', '')) || 1
-      utterance.onend = () => setIsPreviewingVoice(false)
-      window.speechSynthesis?.cancel()
-      window.speechSynthesis?.speak(utterance)
-      window.setTimeout(() => setIsPreviewingVoice(false), 2200)
     })()
   }
 
@@ -955,7 +953,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           value={
                             (AGENT_VOICES as readonly string[]).includes(settings.agentVoiceName)
                               ? settings.agentVoiceName
-                              : 'Ms9OTvWb99V6DwRHZn6q'
+                              : DEFAULT_ELEVENLABS_VOICE_ID
                           }
                           onChange={(event) => {
                             const next = event.target.value

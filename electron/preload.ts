@@ -17,6 +17,7 @@ type SavedAgent = {
 
 type VoiceSettings = {
   enabled: boolean
+  provider: 'elevenlabs'
   voiceId: string
   model: string
 }
