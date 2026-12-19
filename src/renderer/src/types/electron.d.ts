@@ -63,6 +63,7 @@ export interface ElectronAPI {
   windowMinimize?: () => void
   windowMaximize?: () => void
   windowClose?: () => void
+  openHomeWindow?: () => Promise<{ success: boolean }>
   openIdeWindow?: (payload: { folderName: string; folderPath: string }) => Promise<{
     success: boolean
     mode?: 'voxdev-shell' | 'classic' | 'code-server'

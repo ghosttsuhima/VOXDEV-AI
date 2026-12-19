@@ -1688,10 +1688,15 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       toggleTerminal()
       return
     }
-    if (actionId === 'file:new-window' || actionId === 'file:new-agents-window') {
+    if (actionId === 'file:new-window') {
       const payload = { folderName: displayName, folderPath: workspacePath }
       if (window.electronAPI?.openIdeWindow) void window.electronAPI.openIdeWindow(payload)
       else showToast('New window is available in the Electron app.')
+      return
+    }
+    if (actionId === 'file:new-agents-window') {
+      if (window.electronAPI?.openHomeWindow) void window.electronAPI.openHomeWindow()
+      else showToast('Agents Window is available in the Electron app.')
       return
     }
     if (actionId === 'file:close-editor') {
@@ -2072,7 +2077,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
               className="iwp-agents-btn"
               title="Agents Window"
               aria-label="Agents Window"
-              onClick={() => setToggles((current) => ({ ...current, secondarySidebar: true }))}
+              onClick={() => {
+                if (window.electronAPI?.openHomeWindow) void window.electronAPI.openHomeWindow()
+                else showToast('Agents Window is available in the Electron app.')
+              }}
             >
               <span>Agents Window</span>
               <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">

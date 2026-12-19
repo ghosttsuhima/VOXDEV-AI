@@ -79,6 +79,52 @@ function createIdeWindow(payload: { folderName: string; folderPath: string }): B
   return win
 }
 
+let homeWindow: BrowserWindow | null = null
+
+function isHomeUrl(url: string): boolean {
+  if (!url) return false
+  try {
+    return new URL(url).searchParams.get('view') !== 'ide'
+  } catch {
+    return !url.includes('view=ide')
+  }
+}
+
+function focusWindow(win: BrowserWindow): void {
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
+function findHomeWindow(): BrowserWindow | null {
+  if (homeWindow && !homeWindow.isDestroyed()) return homeWindow
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed()) continue
+    if (isHomeUrl(win.webContents.getURL())) {
+      homeWindow = win
+      return win
+    }
+  }
+  return null
+}
+
+function trackHomeWindow(win: BrowserWindow): BrowserWindow {
+  homeWindow = win
+  win.on('closed', () => {
+    if (homeWindow === win) homeWindow = null
+  })
+  return win
+}
+
+function openHomeWindow(): BrowserWindow {
+  const existing = findHomeWindow()
+  if (existing) {
+    focusWindow(existing)
+    return existing
+  }
+  return trackHomeWindow(createWindow())
+}
+
 app.whenReady().then(() => {
   electronApp.setAppUserModelId('com.voxdev.ai')
   // Drop Electron's default Edit menu (Copy/Paste accelerators steal Ctrl+C/V
@@ -153,6 +199,11 @@ app.whenReady().then(() => {
   })
 
   // Primary IDE path: VOXDEV IdeWindowPage chrome + embedded workbench engine.
+  ipcMain.handle('window:open-home', () => {
+    openHomeWindow()
+    return { success: true }
+  })
+
   ipcMain.handle(
     'window:open-ide',
     (_event, payload: { folderName: string; folderPath: string }) => {
@@ -212,10 +263,10 @@ app.whenReady().then(() => {
     }
   })
 
-  createWindow()
+  trackHomeWindow(createWindow())
 
   app.on('activate', function () {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (BrowserWindow.getAllWindows().length === 0) trackHomeWindow(createWindow())
   })
 })
 
