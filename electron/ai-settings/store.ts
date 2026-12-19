@@ -200,12 +200,19 @@ function keyFileName(provider: AiProvider): string {
 /** Dedicated TTS slot — never overwrites chat `openrouter.key`. */
 const VOICE_KEY_FILE = 'voice.key'
 
+/** Dedicated Deepgram STT slot — never overwrites chat provider keys. */
+const DEEPGRAM_KEY_FILE = 'deepgram.key'
+
 function keyPathFor(provider: AiProvider): string {
   return join(settingsDir(), keyFileName(provider))
 }
 
 function voiceKeyPath(): string {
   return join(settingsDir(), VOICE_KEY_FILE)
+}
+
+function deepgramKeyPath(): string {
+  return join(settingsDir(), DEEPGRAM_KEY_FILE)
 }
 
 function configPath(): string {
@@ -296,6 +303,14 @@ export function registerProjectSecretsRoot(projectRoot: string): string | null {
     if (voiceExisting) {
       try {
         writeEncryptedBytes(join(secretsDir, VOICE_KEY_FILE), voiceExisting)
+      } catch {
+        /* ignore */
+      }
+    }
+    const deepgramExisting = readEncryptedKey(deepgramKeyPath())
+    if (deepgramExisting) {
+      try {
+        writeEncryptedBytes(join(secretsDir, DEEPGRAM_KEY_FILE), deepgramExisting)
       } catch {
         /* ignore */
       }
@@ -403,6 +418,39 @@ function clearMirroredVoiceKey(): void {
   }
 }
 
+function projectDeepgramKeyPath(projectRoot?: string | null): string | null {
+  const dir = getProjectSecretsDir(projectRoot)
+  if (!dir) return null
+  return join(dir, DEEPGRAM_KEY_FILE)
+}
+
+function mirrorDeepgramKeyToProjects(key: string): void {
+  if (!safeStorage.isEncryptionAvailable()) return
+  for (const root of readProjectRoots()) {
+    try {
+      registerProjectSecretsRoot(root)
+      const path = projectDeepgramKeyPath(root)
+      if (!path) continue
+      writeEncryptedBytes(path, key)
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function clearMirroredDeepgramKey(): void {
+  for (const root of readProjectRoots()) {
+    const path = projectDeepgramKeyPath(root)
+    if (path && existsSync(path)) {
+      try {
+        unlinkSync(path)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
 /** Encrypted HeyGen Voice Turbo (OpenRouter) TTS key — separate from chat OpenRouter. */
 export function setVoiceApiKey(raw: string): void {
   const key = raw.trim()
@@ -447,6 +495,44 @@ export function clearVoiceApiKey(): void {
  */
 export function getVoiceTtsApiKey(): string | null {
   return getVoiceApiKey() || getProviderApiKey('openrouter')
+}
+
+/** Encrypted Deepgram STT key. Separate from chat and ElevenLabs slots. */
+export function setDeepgramApiKey(raw: string): void {
+  const key = raw.trim()
+  if (!key) {
+    clearDeepgramApiKey()
+    return
+  }
+  ensureDir()
+  writeEncryptedBytes(deepgramKeyPath(), key)
+  mirrorDeepgramKeyToProjects(key)
+}
+
+export function getDeepgramApiKey(): string | null {
+  const primary = readEncryptedKey(deepgramKeyPath())
+  if (primary) return primary
+  for (const root of readProjectRoots()) {
+    const path = projectDeepgramKeyPath(root)
+    if (!path) continue
+    const mirrored = readEncryptedKey(path)
+    if (mirrored) {
+      ensureDir()
+      writeEncryptedBytes(deepgramKeyPath(), mirrored)
+      return mirrored
+    }
+  }
+  return null
+}
+
+export function hasDeepgramApiKey(): boolean {
+  return Boolean(getDeepgramApiKey())
+}
+
+export function clearDeepgramApiKey(): void {
+  const path = deepgramKeyPath()
+  if (existsSync(path)) unlinkSync(path)
+  clearMirroredDeepgramKey()
 }
 
 /** Writes only this provider's key file. Never deletes or overwrites the other provider. */

@@ -1,4 +1,4 @@
-/** Cloud STT via MediaRecorder + Groq Whisper / OpenRouter (not Chromium Web Speech). */
+/** Cloud STT via MediaRecorder + Deepgram nova-3, then Groq Whisper (not Chromium Web Speech). */
 
 export type VoicePhase = 'idle' | 'listening' | 'transcribing' | 'speaking'
 
@@ -133,7 +133,7 @@ export async function transcribeAudioBlob(
 }
 
 /**
- * Record from the mic, then transcribe with Groq Whisper / OpenRouter.
+ * Record from the mic, then transcribe with Deepgram nova-3, then Groq Whisper.
  * Click stop (or auto maxMs) to end listening and start transcription.
  * Does not use webkitSpeechRecognition (fails with "network" in Electron).
  */

@@ -259,10 +259,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const [voiceKeyDraft, setVoiceKeyDraft] = useState('')
   const [hasVoiceKey, setHasVoiceKey] = useState(false)
+  const [deepgramKeyDraft, setDeepgramKeyDraft] = useState('')
+  const [hasDeepgramKey, setHasDeepgramKey] = useState(false)
   const [voiceProviderLabel, setVoiceProviderLabel] = useState(
     'ElevenLabs'
   )
   const [voiceFlash, setVoiceFlash] = useState<string | null>(null)
+  const [deepgramFlash, setDeepgramFlash] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -270,6 +273,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const snap = await window.electronAPI?.aiSettingsGet?.()
       if (cancelled || !snap) return
       setHasVoiceKey(!!snap.hasVoiceKey)
+      setHasDeepgramKey(!!snap.hasDeepgramKey)
       if (snap.voiceProviderLabel) setVoiceProviderLabel(snap.voiceProviderLabel)
       if (snap.voice?.voiceId && snap.voice.voiceId !== settings.agentVoiceName) {
         onUpdateSettings({ ...settings, agentVoiceName: snap.voice.voiceId })
@@ -803,6 +807,67 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       )}
                     </div>
                     {voiceFlash && <span className="sm-subtext">{voiceFlash}</span>}
+                  </div>
+                </div>
+
+                <div className="sm-card">
+                  <div className="sm-row sm-row--stack">
+                    <div className="sm-row__text">
+                      <strong>Deepgram STT</strong>
+                      <span className="sm-subtext">
+                        Saved Deepgram keys stay encrypted in local settings. Voice tries Deepgram
+                        nova-3 first, then Groq Whisper.
+                        {hasDeepgramKey
+                          ? ' Key on file.'
+                          : ' No Deepgram key yet — Groq Whisper is used until you save one.'}
+                      </span>
+                    </div>
+                    <input
+                      type="password"
+                      className="sm-input"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="Deepgram API key"
+                      value={deepgramKeyDraft}
+                      onChange={(event) => setDeepgramKeyDraft(event.target.value)}
+                    />
+                    <div className="sm-voice-controls">
+                      <button
+                        type="button"
+                        className="sm-play-btn"
+                        onClick={() => {
+                          void (async () => {
+                            const key = deepgramKeyDraft.trim()
+                            if (!key || !window.electronAPI?.aiSettingsSetDeepgramKey) return
+                            const result = await window.electronAPI.aiSettingsSetDeepgramKey({ key })
+                            setDeepgramKeyDraft('')
+                            setHasDeepgramKey(!!result.hasDeepgramKey)
+                            setDeepgramFlash(
+                              result.ok
+                                ? 'Deepgram key saved (encrypted).'
+                                : result.error || 'Save failed'
+                            )
+                          })()
+                        }}
+                      >
+                        Save Deepgram key
+                      </button>
+                      {hasDeepgramKey && (
+                        <button
+                          type="button"
+                          className="sm-play-btn"
+                          onClick={() => {
+                            void window.electronAPI?.aiSettingsClearDeepgramKey?.().then((snap) => {
+                              setHasDeepgramKey(!!snap.hasDeepgramKey)
+                              setDeepgramFlash('Deepgram key cleared.')
+                            })
+                          }}
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    {deepgramFlash && <span className="sm-subtext">{deepgramFlash}</span>}
                   </div>
                 </div>
 

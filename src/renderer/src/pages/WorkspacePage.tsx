@@ -165,6 +165,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   }, [voiceCaption])
   const [hasVoiceKey, setHasVoiceKey] = useState(false)
   const [voiceKeyDraft, setVoiceKeyDraft] = useState('')
+  const [hasDeepgramKey, setHasDeepgramKey] = useState(false)
+  const [deepgramKeyDraft, setDeepgramKeyDraft] = useState('')
   const [voiceId, setVoiceId] = useState('Ms9OTvWb99V6DwRHZn6q')
   const [voiceProviderLabel, setVoiceProviderLabel] = useState('ElevenLabs')
   const [statusBarVisible, setStatusBarVisible] = useState(true)
@@ -461,6 +463,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     hasGoogleKey: boolean
     hasOpenRouterKey?: boolean
     hasVoiceKey?: boolean
+    hasDeepgramKey?: boolean
     voiceProviderLabel?: string
     voice?: { voiceId?: string }
     agentLabels?: Partial<AgentLabelMap>
@@ -471,6 +474,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     setHasGoogleKey(snap.hasGoogleKey)
     setHasOpenRouterKey(!!snap.hasOpenRouterKey)
     if (typeof snap.hasVoiceKey === 'boolean') setHasVoiceKey(snap.hasVoiceKey)
+    if (typeof snap.hasDeepgramKey === 'boolean') setHasDeepgramKey(snap.hasDeepgramKey)
     if (snap.voiceProviderLabel) setVoiceProviderLabel(snap.voiceProviderLabel)
     if (snap.voice?.voiceId) setVoiceId(snap.voice.voiceId)
     if (snap.agentLabels) applyAgentLabels(snap.agentLabels)
@@ -938,13 +942,20 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     }
 
     const sttStatus = await window.electronAPI?.aiSttStatus?.()
-    if (sttStatus && !sttStatus.hasGroqKey && !sttStatus.hasOpenRouterKey && !sttStatus.hasVoiceKey) {
+    if (
+      sttStatus &&
+      !sttStatus.hasDeepgramKey &&
+      !sttStatus.hasGroqKey &&
+      !sttStatus.hasGoogleKey &&
+      !sttStatus.hasOpenRouterKey &&
+      !sttStatus.hasVoiceKey
+    ) {
       setShowKeyForm(true)
       setMessages((current) => [
         ...current,
         {
           role: 'note',
-          text: 'Cloud speech needs a Groq or OpenRouter key (encrypted). Add one in API key, then try the mic again.'
+          text: 'Cloud speech needs a Deepgram key, or a Groq / Google / OpenRouter key. Add one in API key, then try the mic again.'
         }
       ])
       finishVoiceTurn()
@@ -961,7 +972,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       ...current,
       {
         role: 'note',
-        text: 'Listening… click the mic again when done (Groq Whisper / OpenRouter STT).'
+        text: 'Listening… click the mic again when done (Deepgram nova-3, then Groq Whisper).'
       }
     ])
 
@@ -1100,6 +1111,22 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       setMessages((current) => [
         ...current,
         { role: 'note', text: result.error || 'Voice key save failed' }
+      ])
+    }
+  }
+
+  const saveDeepgramKey = async (): Promise<void> => {
+    const key = deepgramKeyDraft.trim()
+    if (!key || !window.electronAPI?.aiSettingsSetDeepgramKey) return
+    const result = await window.electronAPI.aiSettingsSetDeepgramKey({ key })
+    setDeepgramKeyDraft('')
+    if (result.ok) {
+      setHasDeepgramKey(!!result.hasDeepgramKey)
+      flashKeySaved('Deepgram key saved (encrypted).')
+    } else {
+      setMessages((current) => [
+        ...current,
+        { role: 'note', text: result.error || 'Deepgram key save failed' }
       ])
     }
   }
@@ -2061,6 +2088,49 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                             }}
                           >
                             Clear voice key
+                          </button>
+                        )}
+                      </div>
+                      <hr className="ide-center-keyform__sep" />
+                      <strong>Voice STT — Deepgram nova-3</strong>
+                      <p>
+                        Deepgram is the first speech-to-text hop. If the key is missing or Deepgram
+                        fails, Groq Whisper is used. The key stays encrypted.
+                        {hasDeepgramKey ? ' Key on file.' : ' No Deepgram key saved yet.'}
+                      </p>
+                      <label className="ide-center-keyform__label" htmlFor="ide-home-deepgram-key">
+                        Deepgram API key
+                      </label>
+                      <input
+                        id="ide-home-deepgram-key"
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder="Deepgram API key"
+                        value={deepgramKeyDraft}
+                        onChange={(event) => setDeepgramKeyDraft(event.target.value)}
+                        onPaste={(event) => {
+                          const pasted = event.clipboardData.getData('text')
+                          if (pasted) {
+                            event.preventDefault()
+                            setDeepgramKeyDraft(pasted.trim())
+                          }
+                        }}
+                      />
+                      <div className="ide-center-keyform__actions">
+                        <button type="button" onClick={() => void saveDeepgramKey()}>
+                          Save Deepgram key
+                        </button>
+                        {hasDeepgramKey && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void window.electronAPI?.aiSettingsClearDeepgramKey?.().then((snap) => {
+                                if (snap) applyKeyFlags(snap)
+                              })
+                            }}
+                          >
+                            Clear Deepgram key
                           </button>
                         )}
                       </div>

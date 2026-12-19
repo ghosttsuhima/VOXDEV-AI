@@ -14,6 +14,7 @@ import { buildUserPrompt, createProposedEdit, isSecretFileName, previewDiff } fr
 import {
   clearProviderApiKey,
   getActiveAgent,
+  getDeepgramApiKey,
   getDefaultModel,
   getProviderApiKey,
   getVoiceApiKey,
@@ -217,13 +218,17 @@ export function registerAiIpc(): void {
       const audioBase64 = typeof payload?.audioBase64 === 'string' ? payload.audioBase64 : ''
       const format = typeof payload?.format === 'string' ? payload.format : 'webm'
       const language = typeof payload?.language === 'string' ? payload.language : undefined
+      const deepgramApiKey = getDeepgramApiKey()
       const groqApiKey = getProviderApiKey('groq')
+      const googleApiKey = getProviderApiKey('google')
       const openRouterApiKey = getVoiceApiKey() || getProviderApiKey('openrouter')
       return transcribeSpeech({
         audioBase64,
         format,
         language,
+        deepgramApiKey,
         groqApiKey,
+        googleApiKey,
         openRouterApiKey
       })
     }
@@ -231,20 +236,35 @@ export function registerAiIpc(): void {
 
   ipcMain.handle('ai:stt-status', (): {
     ok: true
+    hasDeepgramKey: boolean
     hasGroqKey: boolean
+    hasGoogleKey: boolean
     hasOpenRouterKey: boolean
     hasVoiceKey: boolean
-    preferredBackend: 'groq' | 'openrouter' | null
+    preferredBackend: 'deepgram' | 'groq' | 'gemini' | 'openrouter' | null
   } => {
+    const hasDeepgramKey = Boolean(getDeepgramApiKey())
     const hasGroqKey = Boolean(getProviderApiKey('groq'))
+    const hasGoogleKey = Boolean(getProviderApiKey('google'))
     const hasVoiceKey = Boolean(getVoiceApiKey())
     const hasOpenRouterKey = Boolean(getProviderApiKey('openrouter'))
+    const preferredBackend = hasDeepgramKey
+      ? 'deepgram'
+      : hasGroqKey
+        ? 'groq'
+        : hasGoogleKey
+          ? 'gemini'
+          : hasVoiceKey || hasOpenRouterKey
+            ? 'openrouter'
+            : null
     return {
       ok: true,
+      hasDeepgramKey,
       hasGroqKey,
+      hasGoogleKey,
       hasOpenRouterKey,
       hasVoiceKey,
-      preferredBackend: hasGroqKey ? 'groq' : hasVoiceKey || hasOpenRouterKey ? 'openrouter' : null
+      preferredBackend
     }
   })
 

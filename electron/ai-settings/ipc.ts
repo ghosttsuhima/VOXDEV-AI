@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import type { AiProvider } from '../ai/askAI'
 import {
+  clearDeepgramApiKey,
   clearProviderApiKey,
   clearVoiceApiKey,
   defaultAgentLabel,
@@ -11,12 +12,14 @@ import {
   getSecretsLocations,
   getVoiceApiKey,
   getVoiceSettings,
+  hasDeepgramApiKey,
   hasProviderApiKey,
   hasVoiceApiKey,
   listSavedAgents,
   readAiConfig,
   registerProjectSecretsRoot,
   removeSavedAgent,
+  setDeepgramApiKey,
   setProviderApiKey,
   setVoiceApiKey,
   upsertSavedAgent,
@@ -46,6 +49,8 @@ export type AiSettingsSnapshot = {
   hasGroqKey: boolean
   hasGoogleKey: boolean
   hasOpenRouterKey: boolean
+  /** Dedicated Deepgram STT key slot. Missing key skips Deepgram. */
+  hasDeepgramKey: boolean
   /** Dedicated ElevenLabs TTS key slot. .env is preferred when present. */
   hasVoiceKey: boolean
   voiceProviderLabel: string
@@ -86,6 +91,7 @@ function snapshot(): AiSettingsSnapshot {
     hasGroqKey: hasProviderApiKey('groq'),
     hasGoogleKey: hasProviderApiKey('google'),
     hasOpenRouterKey: hasProviderApiKey('openrouter'),
+    hasDeepgramKey: hasDeepgramApiKey(),
     hasVoiceKey: Boolean(resolveElevenLabsApiKey(getVoiceApiKey())),
     voiceProviderLabel: ELEVENLABS_VOICE_PROVIDER_LABEL,
     voiceModel: resolveElevenLabsModel(voice.model || ELEVENLABS_VOICE_MODEL),
@@ -349,6 +355,61 @@ export function registerAiSettingsIpc(): void {
         ...(model.trim() === 'Auto' ? { activeAgentId: null } : {})
       })
       return snapshot()
+    }
+  )
+
+  ipcMain.handle(
+    'ai-settings:set-deepgram-key',
+    (
+      _event,
+      payload: { key?: string }
+    ): AiSettingsSnapshot & { ok: boolean; error?: string } => {
+      try {
+        const key = typeof payload?.key === 'string' ? payload.key.trim() : ''
+        if (!key) {
+          return { ok: false, ...snapshot(), error: 'Empty Deepgram key' }
+        }
+        if (
+          key.startsWith('gsk_') ||
+          key.startsWith('sk-or-') ||
+          key.startsWith('sk_') ||
+          key.startsWith('AIza')
+        ) {
+          return {
+            ok: false,
+            ...snapshot(),
+            error:
+              'Paste a Deepgram API key. Chat and ElevenLabs keys stay in their own slots.'
+          }
+        }
+        setDeepgramApiKey(key)
+        if (!hasDeepgramApiKey()) {
+          return { ok: false, ...snapshot(), error: 'Deepgram key write did not persist' }
+        }
+        return { ok: true, ...snapshot() }
+      } catch (error) {
+        return {
+          ok: false,
+          ...snapshot(),
+          error: error instanceof Error ? error.message : String(error)
+        }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'ai-settings:clear-deepgram-key',
+    (): AiSettingsSnapshot & { ok: boolean; error?: string } => {
+      try {
+        clearDeepgramApiKey()
+        return { ok: true, ...snapshot() }
+      } catch (error) {
+        return {
+          ok: false,
+          ...snapshot(),
+          error: error instanceof Error ? error.message : String(error)
+        }
+      }
     }
   )
 

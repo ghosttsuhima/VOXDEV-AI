@@ -266,6 +266,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   const [hasOpenRouterKey, setHasOpenRouterKey] = useState(false)
   const [hasVoiceKey, setHasVoiceKey] = useState(false)
   const [voiceKeyDraft, setVoiceKeyDraft] = useState('')
+  const [hasDeepgramKey, setHasDeepgramKey] = useState(false)
+  const [deepgramKeyDraft, setDeepgramKeyDraft] = useState('')
   const [voiceId, setVoiceId] = useState('Ms9OTvWb99V6DwRHZn6q')
   const [voiceProviderLabel, setVoiceProviderLabel] = useState('ElevenLabs')
   const [isVoiceActive, setIsVoiceActive] = useState(false)
@@ -376,6 +378,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         setHasGoogleKey(snap.hasGoogleKey)
         setHasOpenRouterKey(!!snap.hasOpenRouterKey)
         setHasVoiceKey(!!snap.hasVoiceKey)
+        setHasDeepgramKey(!!snap.hasDeepgramKey)
         if (snap.voiceProviderLabel) setVoiceProviderLabel(snap.voiceProviderLabel)
         if (snap.voice?.voiceId) setVoiceId(snap.voice.voiceId)
         const activeHasKey =
@@ -1382,13 +1385,20 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     }
 
     const sttStatus = await window.electronAPI?.aiSttStatus?.()
-    if (sttStatus && !sttStatus.hasGroqKey && !sttStatus.hasOpenRouterKey && !sttStatus.hasVoiceKey) {
+    if (
+      sttStatus &&
+      !sttStatus.hasDeepgramKey &&
+      !sttStatus.hasGroqKey &&
+      !sttStatus.hasGoogleKey &&
+      !sttStatus.hasOpenRouterKey &&
+      !sttStatus.hasVoiceKey
+    ) {
       setShowKeyForm(true)
       setMessages((current) => [
         ...current,
         {
           role: 'note',
-          text: 'Cloud speech needs a Groq or OpenRouter key. Add one via API Key, then try again.'
+          text: 'Cloud speech needs a Deepgram key, or a Groq / Google / OpenRouter key. Add one via API Key, then try again.'
         }
       ])
       finishVoiceTurn()
@@ -1405,7 +1415,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       ...current,
       {
         role: 'note',
-        text: 'Listening… click mic again when done (Groq Whisper STT → ElevenLabs TTS).'
+        text: 'Listening… click mic again when done (Deepgram nova-3, then Groq Whisper).'
       }
     ])
 
@@ -1539,6 +1549,19 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       showToast('ElevenLabs voice key saved (encrypted).')
     } else {
       showToast(result.error || 'Voice key save failed')
+    }
+  }
+
+  const saveDeepgramKey = async (): Promise<void> => {
+    const key = deepgramKeyDraft.trim()
+    if (!key || !window.electronAPI?.aiSettingsSetDeepgramKey) return
+    const result = await window.electronAPI.aiSettingsSetDeepgramKey({ key })
+    setDeepgramKeyDraft('')
+    if (result.ok) {
+      setHasDeepgramKey(!!result.hasDeepgramKey)
+      showToast('Deepgram key saved (encrypted).')
+    } else {
+      showToast(result.error || 'Deepgram key save failed')
     }
   }
 
@@ -2464,6 +2487,47 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                       }}
                     >
                       Clear voice key
+                    </button>
+                  )}
+                </div>
+                <hr className="iwp-agent-keyform__sep" />
+                <strong>Voice STT — Deepgram nova-3</strong>
+                <p className="iwp-agent-keyform__hint">
+                  Deepgram is tried first. If the key is missing or Deepgram fails, Groq Whisper is
+                  used. The key stays encrypted.
+                  {hasDeepgramKey ? ' Key on file.' : ' No Deepgram key saved yet.'}
+                </p>
+                <label htmlFor="iwp-deepgram-key">Deepgram API key</label>
+                <input
+                  id="iwp-deepgram-key"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="Deepgram API key"
+                  value={deepgramKeyDraft}
+                  onChange={(event) => setDeepgramKeyDraft(event.target.value)}
+                  onPaste={(event) => {
+                    const pasted = event.clipboardData.getData('text')
+                    if (pasted) {
+                      event.preventDefault()
+                      setDeepgramKeyDraft(pasted.trim())
+                    }
+                  }}
+                />
+                <div className="iwp-agent-keyform__actions">
+                  <button type="button" onClick={() => void saveDeepgramKey()}>
+                    Save Deepgram key
+                  </button>
+                  {hasDeepgramKey && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void window.electronAPI?.aiSettingsClearDeepgramKey?.().then((snap) => {
+                          setHasDeepgramKey(!!snap.hasDeepgramKey)
+                        })
+                      }}
+                    >
+                      Clear Deepgram key
                     </button>
                   )}
                 </div>
