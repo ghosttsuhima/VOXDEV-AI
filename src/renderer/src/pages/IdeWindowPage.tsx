@@ -1159,7 +1159,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     voiceModeRef.current = false
     setIsVoiceActive(false)
     setVoicePhase('idle')
-    setMessages((current) => [...current, { role: 'note', text: 'Voice stopped.' }])
+    resetCaption()
   }
 
   const sendAgent = async (overrideText?: string, attached?: ComposerFile[]): Promise<void> => {
@@ -1336,20 +1336,14 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     setIsVoiceActive(true)
     resetCaption()
     setVoicePhase('listening')
-    setMessages((current) => [
-      ...current,
-      {
-        role: 'note',
-        text: 'Listening… click mic again when done (Groq Whisper STT → HeyGen TTS).'
-      }
-    ])
+    pushCaption('Listening…')
 
     const handle = startVoiceDictation({
       lang: 'en',
       onPhase: (phase) => {
         setVoicePhase(phase)
         if (phase === 'transcribing') {
-          setMessages((current) => [...current, { role: 'note', text: 'Transcribing…' }])
+          pushCaption('Transcribing…')
         }
       },
       onPartial: (partial) => {
@@ -1429,7 +1423,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       return
     wakeBusyRef.current = true
     try {
-      setMessages((current) => [...current, { role: 'note', text: 'Heard "Hey Voxdev"…' }])
+      pushCaption('Heard "Hey Voxdev"…')
       await pauseWakeWord()
       await new Promise((resolve) => setTimeout(resolve, 200))
       await new Promise<void>((resolve) => {
@@ -2486,7 +2480,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
               text={voiceCaption}
               live={voicePhase === 'listening' || voicePhase === 'transcribing'}
             />
-            <div className="iwp-agent-composer">
+            <div className={`iwp-agent-composer${composerFiles.length > 0 ? ' iwp-agent-composer--files' : ''}`}>
               <ComposerFileCards
                 files={composerFiles}
                 onRemove={(name) =>

@@ -83,18 +83,16 @@
 }
 
 .cauto-fly__list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: block;
   min-height: 0;
   max-height: min(320px, calc(100vh - 220px));
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: #6a6a6a transparent;
-  scrollbar-gutter: stable;
-  padding-right: 4px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  padding: 4px 2px 6px;
+  scroll-padding-block: 6px;
 }
 
 .cauto-fly__list button {
@@ -135,16 +133,9 @@
 }
 
 .cauto-fly__list::-webkit-scrollbar {
-  width: 8px;
-}
-
-.cauto-fly__list::-webkit-scrollbar-thumb {
-  background: #5a5a5a;
-  border-radius: 8px;
-}
-
-.cauto-fly__list::-webkit-scrollbar-track {
-  background: transparent;
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .cauto-fly button {

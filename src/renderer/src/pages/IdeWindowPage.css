@@ -833,6 +833,7 @@
     padding: 12px 14px;
     gap: 12px;
     flex-shrink: 0;
+    overflow: visible;
   }
   
   .iwp-agent-header {
@@ -859,16 +860,53 @@
   
   .iwp-agent-composer {
     flex-shrink: 0;
-    background-color: var(--vox-panel, #1a1a1a);
+    background-color: #1a1a1a;
     border: 1px solid #2e2e2e;
-    border-radius: 22px;
-    padding: 8px 8px 6px;
-    min-height: 0;
+    border-radius: 999px;
+    padding: 8px 10px 8px 8px;
+    min-height: 48px;
     display: flex;
-    flex-flow: row wrap;
-    align-items: center;
-    gap: 6px;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: flex-end;
+    justify-content: flex-start;
+    gap: 8px;
     box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+    overflow: visible;
+  }
+
+  .iwp-agent-composer--files {
+    flex-flow: column nowrap;
+    align-items: stretch;
+    border-radius: 18px;
+    min-height: 0;
+    padding: 12px 14px 10px;
+    background-color: #2a2a2a;
+    border-color: #3a3a3a;
+  }
+
+  .iwp-agent-composer > .cplus-anchor {
+    order: 0;
+    flex-shrink: 0;
+  }
+
+  .iwp-agent-composer:has(> .cplus-chips) {
+    flex-wrap: wrap;
+    border-radius: 18px;
+  }
+
+  .iwp-agent-composer > .cplus-chips {
+    order: 3;
+    flex: 1 1 100%;
+  }
+
+  .iwp-agent-composer--files > .cplus-anchor {
+    order: 1;
+  }
+
+  .iwp-agent-composer--files > .cplus-chips {
+    order: 0;
+    width: 100%;
   }
 
   .iwp-agent-composer:focus-within {
@@ -881,6 +919,7 @@
   }
 
   .iwp-add-btn {
+    order: 0;
     width: 30px;
     height: 30px;
     flex-shrink: 0;
@@ -900,26 +939,37 @@
   }
   
   .iwp-agent-composer textarea {
-    order: -1;
-    flex: 1 1 100%;
-    width: 100%;
+    order: 1;
+    flex: 1 1 auto;
+    width: auto;
     min-width: 0;
-    min-height: 22px;
+    min-height: 24px;
     max-height: 96px;
     background: transparent;
     border: none;
     outline: none;
     resize: none;
     color: #f0f0f0;
-    font-family: inherit;
-    font-size: 13px;
+    font-family: var(--vox-font-ui, 'Segoe UI', Inter, ui-sans-serif, system-ui, sans-serif);
+    font-size: 14px;
     line-height: 1.45;
-    padding: 2px 6px 0;
+    padding: 6px 2px;
     user-select: text;
     overflow-x: hidden;
     overflow-y: auto; /* keep wheel/keys scroll when capped */
     scrollbar-width: none;
     -ms-overflow-style: none;
+  }
+
+  .iwp-agent-composer--files textarea {
+    order: 0;
+    flex: 1 1 auto;
+    align-self: stretch;
+    width: 100%;
+    max-width: 100%;
+    min-height: 28px;
+    font-size: 15px;
+    padding: 2px 4px 0;
   }
 
   .iwp-agent-composer textarea::-webkit-scrollbar {
@@ -937,13 +987,19 @@
   }
 
   .iwp-agent-composer__right {
+    order: 2;
     display: inline-flex;
     align-items: center;
     justify-content: flex-end;
     gap: 4px;
-    flex: 1 1 auto;
+    flex: 0 0 auto;
     min-width: 0;
     margin-left: auto;
+  }
+
+  .iwp-agent-composer--files .iwp-agent-composer__right {
+    order: 1;
+    width: 100%;
   }
 
   .iwp-model-btn {
@@ -1112,14 +1168,19 @@
     white-space: pre-wrap;
   }
   
-  .iwp-msg--user {
-    align-self: flex-end;
-    width: fit-content;
-    max-width: 80%;
-    padding: 8px 16px;
-    border-radius: 18px;
-    background: #2d2d2d;
-    color: #e8e8e8;
+  .iwp-msg--user,
+  .iwp-msg--user .vox-chat-text,
+  .iwp-msg--user .vox-chat-p {
+    align-self: stretch;
+    width: 100%;
+    max-width: 100%;
+    padding: 2px 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: #f0f0f0;
+    text-align: left;
   }
   
   .iwp-msg--assistant {

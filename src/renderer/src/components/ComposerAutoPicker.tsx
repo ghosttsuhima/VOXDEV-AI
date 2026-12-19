@@ -26,6 +26,7 @@ export const ComposerAutoPicker: React.FC<{
   onAddKey?: () => void
 }> = ({ buttonClassName, agents, activeAgentId, onPickAgent, onSelectAuto, onAddKey }) => {
   const rootRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [flyout, setFlyout] = useState<Flyout>(null)
   const [query, setQuery] = useState('')
@@ -47,6 +48,25 @@ export const ComposerAutoPicker: React.FC<{
     document.addEventListener('mousedown', onPointer)
     return () => document.removeEventListener('mousedown', onPointer)
   }, [open])
+
+  const moveListFocus = (key: string): void => {
+    const list = listRef.current
+    if (!list) return
+    const items = Array.from(list.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+    if (items.length === 0) return
+    const current = items.findIndex((item) => item === document.activeElement)
+    let next = current
+    if (key === 'ArrowDown') next = current < 0 ? 0 : Math.min(items.length - 1, current + 1)
+    else if (key === 'ArrowUp') next = current < 0 ? items.length - 1 : Math.max(0, current - 1)
+    else if (key === 'Home') next = 0
+    else if (key === 'End') next = items.length - 1
+    else return
+    const target = items[next]
+    target.focus()
+    if (key === 'Home') list.scrollTop = 0
+    else if (key === 'End') list.scrollTop = list.scrollHeight
+    else target.scrollIntoView({ block: 'nearest' })
+  }
 
   const needle = query.trim().toLowerCase()
   const shownAgents = agents.filter((agent) => {
@@ -131,8 +151,16 @@ export const ComposerAutoPicker: React.FC<{
                 />
               </label>
               <div
+                ref={listRef}
                 className="cauto-fly__list"
+                tabIndex={0}
                 onWheel={(event) => event.stopPropagation()}
+                onKeyDown={(event) => {
+                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+                    event.preventDefault()
+                    moveListFocus(event.key)
+                  }
+                }}
               >
                 {showAuto ? (
                   <button

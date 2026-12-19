@@ -24,14 +24,19 @@
   user-select: text;
 }
 
-.vox-chat-msg--user {
-  align-self: flex-end;
-  width: fit-content;
-  max-width: 80%;
-  padding: 8px 16px;
-  border-radius: 18px;
-  background: #2d2d2d;
-  color: #f0f0f0;
+.vox-chat-msg--user,
+.vox-chat-msg--user .vox-chat-text,
+.vox-chat-msg--user .vox-chat-p {
+  align-self: stretch;
+  width: 100%;
+  max-width: 100%;
+  padding: 4px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--vox-text, #f0f0f0);
+  text-align: left;
 }
 
 .vox-chat-msg--assistant,

@@ -331,9 +331,15 @@ html[data-theme^='voxdev-light'] .ide-shell .ide-source-btn span {
   color: #f4f4f4;
 }
 
-/* Agent composer is a light field. Typed text stays dark. The agent chip is a dark pill, so its label stays light even before hover. */
-html[data-theme^='voxdev-light'] .iwp-shell .iwp-agent-composer textarea {
-  color: var(--vox-text);
+/* Agent composer matches the home chatting pill: dark field, light typed text. */
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-agent-composer,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-agent-composer textarea,
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-agent-composer textarea::placeholder {
+  color: #f0f0f0;
+}
+
+html[data-theme^='voxdev-light'] .iwp-shell .iwp-agent-composer textarea::placeholder {
+  color: #8d8d8d;
 }
 
 html[data-theme^='voxdev-light'] .iwp-shell .iwp-model-btn,
@@ -380,8 +386,6 @@ html[data-theme^='voxdev-light'] .iwp-shell .iwp-engine-bar button:not(.iwp-run-
 html[data-theme^='voxdev-light'] .iwp-shell .iwp-shortcut-row:hover,
 html[data-theme^='voxdev-light'] .iwp-shell .iwp-editor-tab.is-active,
 html[data-theme^='voxdev-light'] .iwp-shell .iwp-editor-tab.is-active button,
-html[data-theme^='voxdev-light'] .iwp-shell .iwp-msg--user,
-html[data-theme^='voxdev-light'] .iwp-shell .iwp-msg--user .vox-chat-text,
 html[data-theme^='voxdev-light'] .iwp-shell .iwp-proposal__reject,
 html[data-theme^='voxdev-light'] .iwp-shell .iwp-agent-keyform,
 html[data-theme^='voxdev-light'] .iwp-shell .iwp-agent-keyform label,
@@ -438,14 +442,16 @@ html[data-tint='on'] .sm-window {
   background-color: var(--vox-elevated);
 }
 
-/* Your own message sits on a dark bubble, so the paragraph must stay light. */
 html[data-theme^='voxdev-light'] .ide-shell .vox-chat-msg--user,
 html[data-theme^='voxdev-light'] .ide-shell .vox-chat-msg--user .vox-chat-text,
-html[data-theme^='voxdev-light'] .ide-shell .vox-chat-msg--user .vox-chat-p,
+html[data-theme^='voxdev-light'] .ide-shell .vox-chat-msg--user .vox-chat-p {
+  color: #f4f4f4;
+}
+
 html[data-theme^='voxdev-light'] .iwp-shell .vox-chat-msg--user,
 html[data-theme^='voxdev-light'] .iwp-shell .vox-chat-msg--user .vox-chat-text,
 html[data-theme^='voxdev-light'] .iwp-shell .vox-chat-msg--user .vox-chat-p {
-  color: #f4f4f4;
+  color: var(--vox-text);
 }
 
 html[data-theme^='voxdev-light'] .ide-shell .vox-chat-actions button.is-on,
