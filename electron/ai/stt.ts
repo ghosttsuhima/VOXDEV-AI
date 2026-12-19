@@ -1,5 +1,6 @@
 import { GROQ_API_BASE } from './askAI'
 import { OPENROUTER_API_BASE } from './openrouter/ask'
+import { containsArabicScript, preferHindiOrEnglish } from './hindiScript'
 
 export const GROQ_WHISPER_MODEL = 'whisper-large-v3-turbo'
 export const OPENROUTER_WHISPER_MODEL = 'openai/whisper-large-v3'
@@ -15,8 +16,12 @@ export type SttResult =
       backend: SttBackend
       model: string
       providerLabel: string
+      language?: string
     }
   | { ok: false; error: string; status?: number; backend?: SttBackend }
+
+const HINDI_ENGLISH_PROMPT =
+  'The speaker is using Hindi or English. Write Hindi in Devanagari script. Never use Urdu or Arabic script.'
 
 function normalizeFormat(raw?: string | null): string {
   const f = (raw || '').trim().toLowerCase().replace(/^\./, '')
@@ -59,8 +64,9 @@ async function transcribeGroq(input: {
   const blob = new Blob([new Uint8Array(input.bytes)], { type: mimeForFormat(format) })
   form.append('file', blob, filename)
   form.append('model', GROQ_WHISPER_MODEL)
-  form.append('response_format', 'json')
+  form.append('response_format', 'verbose_json')
   form.append('temperature', '0')
+  form.append('prompt', HINDI_ENGLISH_PROMPT)
   if (input.language) form.append('language', input.language)
 
   let res: Response
@@ -79,9 +85,9 @@ async function transcribeGroq(input: {
   }
 
   const bodyText = await res.text()
-  let parsed: { text?: string; error?: { message?: string } }
+  let parsed: { text?: string; language?: string; error?: { message?: string } }
   try {
-    parsed = JSON.parse(bodyText) as { text?: string; error?: { message?: string } }
+    parsed = JSON.parse(bodyText) as { text?: string; language?: string; error?: { message?: string } }
   } catch {
     return {
       ok: false,
@@ -113,7 +119,8 @@ async function transcribeGroq(input: {
     text,
     backend: 'groq',
     model: GROQ_WHISPER_MODEL,
-    providerLabel: STT_PROVIDER_LABEL_GROQ
+    providerLabel: STT_PROVIDER_LABEL_GROQ,
+    language: typeof parsed.language === 'string' ? parsed.language : undefined
   }
 }
 
@@ -141,6 +148,7 @@ async function transcribeOpenRouter(input: {
           format
         },
         ...(input.language ? { language: input.language } : {}),
+        prompt: HINDI_ENGLISH_PROMPT,
         response_format: 'json'
       })
     })
@@ -153,10 +161,11 @@ async function transcribeOpenRouter(input: {
   }
 
   const bodyText = await res.text()
-  let parsed: { text?: string; error?: { message?: string }; message?: string }
+  let parsed: { text?: string; language?: string; error?: { message?: string }; message?: string }
   try {
     parsed = JSON.parse(bodyText) as {
       text?: string
+      language?: string
       error?: { message?: string }
       message?: string
     }
@@ -191,7 +200,71 @@ async function transcribeOpenRouter(input: {
     text,
     backend: 'openrouter',
     model: OPENROUTER_WHISPER_MODEL,
-    providerLabel: STT_PROVIDER_LABEL_OPENROUTER
+    providerLabel: STT_PROVIDER_LABEL_OPENROUTER,
+    language: typeof parsed.language === 'string' ? parsed.language : undefined
+  }
+}
+
+function normalizeSttLanguage(raw: string): string | undefined {
+  if (!raw || raw === 'Auto') return undefined
+  const value = raw.toLowerCase()
+  if (value === 'hindi' || value === 'hi-in' || value === 'hi') return 'hi'
+  if (value === 'english' || value === 'en-in' || value === 'en') return 'en'
+  return value.slice(0, 2)
+}
+
+function looksLikeUrdu(result: Extract<SttResult, { ok: true }>): boolean {
+  const lang = (result.language || '').toLowerCase()
+  return lang === 'ur' || lang === 'urdu' || lang === 'ar' || containsArabicScript(result.text)
+}
+
+function withHindiScript(result: Extract<SttResult, { ok: true }>): Extract<SttResult, { ok: true }> {
+  const text = preferHindiOrEnglish(result.text)
+  return { ...result, text, language: 'hi' }
+}
+
+async function transcribeOnce(input: {
+  bytes: Buffer
+  format: string
+  language?: string
+  groqApiKey?: string | null
+  openRouterApiKey?: string | null
+}): Promise<SttResult> {
+  const errors: string[] = []
+
+  if (input.groqApiKey?.trim()) {
+    const groq = await transcribeGroq({
+      bytes: input.bytes,
+      format: input.format,
+      apiKey: input.groqApiKey.trim(),
+      language: input.language
+    })
+    if (groq.ok) return groq
+    errors.push(groq.error)
+  }
+
+  if (input.openRouterApiKey?.trim()) {
+    const or = await transcribeOpenRouter({
+      bytes: input.bytes,
+      format: input.format,
+      apiKey: input.openRouterApiKey.trim(),
+      language: input.language
+    })
+    if (or.ok) return or
+    errors.push(or.error)
+  }
+
+  if (!input.groqApiKey?.trim() && !input.openRouterApiKey?.trim()) {
+    return {
+      ok: false,
+      error:
+        'No STT key available. Save a Groq key (Whisper) or OpenRouter key, then try voice again.'
+    }
+  }
+
+  return {
+    ok: false,
+    error: errors.filter(Boolean).join(' · ') || 'STT failed'
   }
 }
 
@@ -220,43 +293,31 @@ export async function transcribeSpeech(input: {
   }
 
   const format = normalizeFormat(input.format)
-  const language =
-    input.language && input.language !== 'Auto' ? input.language.trim().slice(0, 8) : undefined
+  const requested = (input.language || '').trim()
+  const language = normalizeSttLanguage(requested)
 
-  const errors: string[] = []
+  const first = await transcribeOnce({
+    bytes,
+    format,
+    language,
+    groqApiKey: input.groqApiKey,
+    openRouterApiKey: input.openRouterApiKey
+  })
+  if (!first.ok) return first
 
-  if (input.groqApiKey?.trim()) {
-    const groq = await transcribeGroq({
+  if (!looksLikeUrdu(first)) return first
+
+  if (language !== 'hi') {
+    const hindi = await transcribeOnce({
       bytes,
       format,
-      apiKey: input.groqApiKey.trim(),
-      language
+      language: 'hi',
+      groqApiKey: input.groqApiKey,
+      openRouterApiKey: input.openRouterApiKey
     })
-    if (groq.ok) return groq
-    errors.push(groq.error)
+    if (hindi.ok && !looksLikeUrdu(hindi)) return hindi
+    if (hindi.ok) return withHindiScript(hindi)
   }
 
-  if (input.openRouterApiKey?.trim()) {
-    const or = await transcribeOpenRouter({
-      bytes,
-      format,
-      apiKey: input.openRouterApiKey.trim(),
-      language
-    })
-    if (or.ok) return or
-    errors.push(or.error)
-  }
-
-  if (!input.groqApiKey?.trim() && !input.openRouterApiKey?.trim()) {
-    return {
-      ok: false,
-      error:
-        'No STT key available. Save a Groq key (Whisper) or OpenRouter key, then try voice again.'
-    }
-  }
-
-  return {
-    ok: false,
-    error: errors.filter(Boolean).join(' · ') || 'STT failed'
-  }
+  return withHindiScript(first)
 }

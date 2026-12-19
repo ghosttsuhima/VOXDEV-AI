@@ -100,7 +100,10 @@ export async function ensureMicrophoneAccess(): Promise<{ ok: boolean; error?: s
   }
 }
 
-/** Auto / empty means Whisper should detect the language. Do not force English. */
+/**
+ * Auto omits a forced language so English speech stays English.
+ * Main-process STT rewrites any Urdu/Arabic result to Hindi.
+ */
 export function sttLanguageCode(language?: string): string | undefined {
   const raw = (language || '').trim()
   if (!raw || raw === 'Auto') return undefined
