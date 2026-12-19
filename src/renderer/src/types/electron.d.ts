@@ -187,6 +187,7 @@ export interface ElectronAPI {
     file?: { name: string; path?: string; content: string; version?: number } | null
     model?: string
     provider?: 'groq' | 'google' | 'openrouter'
+    workspaceRoot?: string
   }) => Promise<
     | {
         ok: true
@@ -200,6 +201,15 @@ export interface ElectronAPI {
           version?: number
           diffPreview: string
         }
+        fileAction?: {
+          id: string
+          kind: 'write' | 'delete' | 'mkdir'
+          path: string
+          originalContent: string
+          proposedContent: string
+          isDirectory: boolean
+          diffPreview: string
+        }
         switchedFrom?: { name: string; provider: 'groq' | 'google' | 'openrouter' }
         switchedTo?: { id: string; name: string; provider: 'groq' | 'google' | 'openrouter' }
         autoRoute?: string
@@ -208,6 +218,10 @@ export interface ElectronAPI {
     | { ok: false; error: string }
   >
   aiClearHistory?: () => Promise<{ ok: boolean }>
+  aiApplyFileAction?: (payload: {
+    id: string
+    approve: boolean
+  }) => Promise<{ ok: true; text: string } | { ok: false; error: string }>
   aiStt?: (payload: {
     audioBase64: string
     format?: string

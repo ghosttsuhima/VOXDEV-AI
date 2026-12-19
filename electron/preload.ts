@@ -216,6 +216,7 @@ const authAPI = {
     file?: { name: string; path?: string; content: string; version?: number } | null
     model?: string
     provider?: 'groq' | 'google' | 'openrouter'
+    workspaceRoot?: string
   }): Promise<
     | {
         ok: true
@@ -227,6 +228,15 @@ const authAPI = {
           originalContent: string
           proposedContent: string
           version?: number
+          diffPreview: string
+        }
+        fileAction?: {
+          id: string
+          kind: 'write' | 'delete' | 'mkdir'
+          path: string
+          originalContent: string
+          proposedContent: string
+          isDirectory: boolean
           diffPreview: string
         }
         switchedFrom?: { name: string; provider: 'groq' | 'google' | 'openrouter' }
@@ -250,6 +260,11 @@ const authAPI = {
     errors: Partial<Record<'groq' | 'google' | 'openrouter', string>>
   }> => ipcRenderer.invoke('ai:list-models'),
   aiClearHistory: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('ai:clear-history'),
+  aiApplyFileAction: (payload: {
+    id: string
+    approve: boolean
+  }): Promise<{ ok: true; text: string } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('ai:apply-file-action', payload),
   aiStt: (payload: {
     audioBase64: string
     format?: string

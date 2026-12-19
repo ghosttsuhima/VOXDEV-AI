@@ -38,10 +38,21 @@ import {
 
 type NavTab = 'new-chat' | 'automations' | 'customize'
 type AgentProvider = 'groq' | 'google' | 'openrouter'
+type FileActionPrompt = {
+  id: string
+  kind: 'write' | 'delete' | 'mkdir'
+  path: string
+  originalContent: string
+  proposedContent: string
+  isDirectory: boolean
+  diffPreview: string
+}
+
 type CenterChatMessage = {
-  role: 'user' | 'assistant' | 'note'
+  role: 'user' | 'assistant' | 'note' | 'proposal'
   text: string
   workedMs?: number
+  fileAction?: FileActionPrompt
 }
 type AgentLabelMap = { groq: string; google: string; openrouter: string }
 type SavedAgentRow = { id: string; name: string; provider: AgentProvider }
@@ -845,7 +856,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           question,
           file: null,
           model: resolveChatModel(selectedModel),
-          provider
+          provider,
+          workspaceRoot: `C:\\Projects\\${selectedProject}`
         })
         const workedMs = Math.round(performance.now() - startedAt)
         if (!result.ok) {
@@ -870,9 +882,25 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
             }
           ])
         }
-        const reply = result.text || '(empty reply)'
-        setMessages((current) => [...current, { role: 'assistant', text: reply, workedMs }])
-        await speakReply(reply)
+        const reply = result.text || (result.fileAction ? '' : '(empty reply)')
+        if (reply) setMessages((current) => [...current, { role: 'assistant', text: reply, workedMs }])
+        if (result.fileAction) {
+          const action = result.fileAction
+          setMessages((current) => [
+            ...current,
+            {
+              role: 'proposal',
+              text:
+                action.kind === 'delete'
+                  ? `Approve delete of ${action.path}?`
+                  : action.kind === 'mkdir'
+                    ? `Approve folder create: ${action.path}?`
+                    : `Approve write to ${action.path}?`,
+              fileAction: action
+            }
+          ])
+        }
+        if (reply) await speakReply(reply)
       } catch (error) {
         setMessages((current) => [
           ...current,
@@ -883,6 +911,24 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         setChatBusy(false)
       }
     })()
+  }
+
+  const settleFileAction = async (id: string, approve: boolean): Promise<void> => {
+    if (!window.electronAPI?.aiApplyFileAction) {
+      setMessages((current) => [...current, { role: 'note', text: 'File approval needs the Electron app.' }])
+      return
+    }
+    const result = await window.electronAPI.aiApplyFileAction({ id, approve })
+    setMessages((current) =>
+      current.map((message) =>
+        message.role === 'proposal' && message.fileAction?.id === id
+          ? {
+              role: 'note' as const,
+              text: result.ok ? result.text : result.error
+            }
+          : message
+      )
+    )
   }
 
   const finishVoiceTurn = (): void => {
@@ -2154,10 +2200,40 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     </button>
                   )}
                   {/* Oldest → newest (array order); never reverse */}
-                  {messages.map((message, index) => (
+                  {messages.map((message, index) => {
+                    if (message.role === 'proposal' && message.fileAction) {
+                      const action = message.fileAction
+                      return (
+                        <div
+                          key={`proposal-${action.id}-${index}`}
+                          className="ide-center-msg ide-center-msg--proposal"
+                          data-chat-index={index}
+                        >
+                          <ChatPlainMessage role="assistant" text={message.text} actions={false} />
+                          <pre className="ide-center-proposal__diff">{action.diffPreview}</pre>
+                          <div className="ide-center-proposal__actions">
+                            <button
+                              type="button"
+                              className="ide-center-proposal__apply"
+                              onClick={() => void settleFileAction(action.id, true)}
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              className="ide-center-proposal__reject"
+                              onClick={() => void settleFileAction(action.id, false)}
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    }
+                    return (
                     <ChatPlainMessage
                       key={`m-${index}-${message.role}`}
-                      role={message.role}
+                      role={message.role === 'proposal' ? 'note' : message.role}
                       text={message.text}
                       workedMs={message.workedMs}
                       className={`ide-center-msg ide-center-msg--${message.role}`}
@@ -2179,7 +2255,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           : undefined
                       }
                     />
-                  ))}
+                    )
+                  })}
                   {chatBusy && <ChatThinking />}
                   <div ref={messagesEndRef} data-chat-end="" />
                   </div>

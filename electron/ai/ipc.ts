@@ -1,12 +1,13 @@
 import { BrowserWindow, ipcMain } from 'electron'
+import { realpath, stat } from 'fs/promises'
 import {
-  askAI,
   DEFAULT_GEMINI_MODEL,
   DEFAULT_GROQ_MODEL,
   DEFAULT_OPENROUTER_MODEL,
   normalizeOpenRouterModel,
   getDefaultModelForProvider,
-  type AiProvider
+  type AiProvider,
+  type Reply
 } from './askAI'
 import { listConfiguredProviderModels } from './listModels'
 import { appendTurn, clearHistory, getHistory } from './history'
@@ -17,6 +18,7 @@ import {
   getDeepgramApiKey,
   getDefaultModel,
   getProviderApiKey,
+  getPreferredProjectRoot,
   getVoiceApiKey,
   getVoiceSettings,
   listSavedAgents,
@@ -45,6 +47,8 @@ import {
 } from './tts'
 import { resolveElevenLabsModel } from './elevenlabsEnv'
 import { transcribeSpeech, type SttResult } from './stt'
+import { runFileAgent } from './tools/agentLoop'
+import { applyPendingFileAction, type FileAction } from './tools/pending'
 import {
   assertKeyMatchesProvider,
   coerceProviderForKey,
@@ -64,6 +68,7 @@ export type AiAskPayload = {
   file?: AiAskFile | null
   model?: string
   provider?: AiProvider
+  workspaceRoot?: string
 }
 
 export type AiAskResult =
@@ -79,6 +84,7 @@ export type AiAskResult =
         version?: number
         diffPreview: string
       }
+      fileAction?: FileAction
       switchedFrom?: { name: string; provider: AiProvider }
       switchedTo?: { id: string; name: string; provider: AiProvider }
       autoRoute?: string
@@ -198,6 +204,21 @@ function keyedSavedAgents(): AutoAgent[] {
 
 function agentsAfterTokenLimit(currentId: string | null, current: AiProvider): AutoAgent[] {
   return keyedSavedAgents().filter((agent) => agent.id !== currentId && agent.provider !== current)
+}
+
+async function resolveAskWorkspace(requested?: string): Promise<string> {
+  const candidates = [requested?.trim(), getPreferredProjectRoot(), process.cwd()].filter(
+    (value): value is string => Boolean(value)
+  )
+  for (const candidate of candidates) {
+    try {
+      const info = await stat(candidate)
+      if (info.isDirectory()) return await realpath(candidate)
+    } catch {
+      /* try the next existing folder */
+    }
+  }
+  throw new Error('Open a workspace folder first.')
 }
 
 export function registerAiIpc(): void {
@@ -384,8 +405,16 @@ export function registerAiIpc(): void {
     const prompt = buildUserPrompt(question, file ? { name: file.name, content: file.content } : null)
     const history = getHistory(win.id)
     const startMessages = [...history, { role: 'user' as const, content: prompt }]
+    let workspaceRoot = ''
+    try {
+      workspaceRoot = await resolveAskWorkspace(
+        typeof payload.workspaceRoot === 'string' ? payload.workspaceRoot : undefined
+      )
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
 
-    let reply: Awaited<ReturnType<typeof askAI>> | null = null
+    let reply: Reply | null = null
     let switchedTo: { id: string; name: string; provider: AiProvider } | null = null
     let autoRoute: string | undefined
     let autoAgent: { id: string; name: string; provider: AiProvider; model: string } | undefined
@@ -408,13 +437,18 @@ export function registerAiIpc(): void {
           messages: startMessages,
           chain,
           run: (attempt, messages) =>
-            askAI(messages, {
+            runFileAgent({
               provider: attempt.provider,
               model: attempt.model,
               apiKey: attempt.apiKey,
-              fallbackModel: attempt.fallbackModel,
-              allowFreeFallback: true,
-              mockLimit: mockFirst && attempt.id === chain[0].id
+              messages,
+              workspaceRoot,
+              windowId: win.id,
+              options: {
+                fallbackModel: attempt.fallbackModel,
+                allowFreeFallback: true,
+                mockLimit: mockFirst && attempt.id === chain[0].id
+              }
             })
         })
         reply = handed.result
@@ -471,11 +505,14 @@ export function registerAiIpc(): void {
       for (let index = 0; index < attempts.length; index++) {
         const attempt = attempts[index]
         try {
-          reply = await askAI(startMessages, {
+          reply = await runFileAgent({
             provider: attempt.provider,
             model: attempt.model,
             apiKey: attempt.apiKey,
-            fallbackModel: attempt.fallbackModel
+            messages: startMessages,
+            workspaceRoot,
+            windowId: win.id,
+            options: { fallbackModel: attempt.fallbackModel }
           })
           if (index > 0 && attempt.agent) {
             switchedTo = attempt.agent
@@ -507,6 +544,16 @@ export function registerAiIpc(): void {
         : {}
       const routed = autoRoute ? { autoRoute, autoAgent } : {}
 
+      if (reply.fileAction) {
+        return {
+          ok: true,
+          text: reply.text || 'A file change is waiting for your approval.',
+          fileAction: reply.fileAction,
+          ...switched,
+          ...routed
+        }
+      }
+
       if (reply.newContent === undefined) return { ok: true, text: reply.text || '', ...switched, ...routed }
 
       if (!file) {
@@ -537,4 +584,18 @@ export function registerAiIpc(): void {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
   })
+
+  ipcMain.handle(
+    'ai:apply-file-action',
+    async (
+      event,
+      payload: { id?: string; approve?: boolean }
+    ): Promise<{ ok: true; text: string } | { ok: false; error: string }> => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (!win) return { ok: false, error: 'No window' }
+      const id = typeof payload?.id === 'string' ? payload.id : ''
+      if (!id) return { ok: false, error: 'Missing file action.' }
+      return applyPendingFileAction(win.id, id, payload?.approve === true)
+    }
+  )
 }

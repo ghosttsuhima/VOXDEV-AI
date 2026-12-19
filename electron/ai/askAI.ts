@@ -3,7 +3,16 @@ import { askOpenRouter, DEFAULT_OPENROUTER_MODEL, normalizeOpenRouterModel } fro
 import { VOXDEV_SYSTEM } from './rules'
 
 export type Msg = { role: 'user' | 'assistant' | 'system'; content: string }
-export type Reply = { text: string; newContent?: string }
+export type FileAction = {
+  id: string
+  kind: 'write' | 'delete' | 'mkdir'
+  path: string
+  originalContent: string
+  proposedContent: string
+  isDirectory: boolean
+  diffPreview: string
+}
+export type Reply = { text: string; newContent?: string; fileAction?: FileAction }
 export type AskOptions = {
   provider?: AiProvider
   model?: string

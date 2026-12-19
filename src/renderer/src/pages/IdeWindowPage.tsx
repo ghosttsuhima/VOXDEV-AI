@@ -82,9 +82,19 @@ type AgentProposal = {
   fileId?: string
 }
 
+type FileActionPrompt = {
+  id: string
+  kind: 'write' | 'delete' | 'mkdir'
+  path: string
+  originalContent: string
+  proposedContent: string
+  isDirectory: boolean
+  diffPreview: string
+}
+
 type AgentMessage =
   | { role: 'user' | 'assistant' | 'note'; text: string; workedMs?: number }
-  | { role: 'proposal'; text: string; proposal: AgentProposal }
+  | { role: 'proposal'; text: string; proposal: AgentProposal; fileAction?: FileActionPrompt }
 
 function isSecretFileName(fileName: string): boolean {
   return /^\.env|\.(pem|key)$/i.test(fileName)
@@ -1108,6 +1118,16 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     )
   }
 
+  const applyFileAction = async (action: FileActionPrompt, approve: boolean): Promise<void> => {
+    if (!window.electronAPI?.aiApplyFileAction) {
+      rejectProposal(action.id, 'File approval needs the Electron app.')
+      return
+    }
+    const result = await window.electronAPI.aiApplyFileAction({ id: action.id, approve })
+    rejectProposal(action.id, result.ok ? result.text : result.error)
+    if (result.ok && approve) void refreshExplorer()
+  }
+
   const applyProposal = async (proposal: AgentProposal): Promise<void> => {
     const target =
       (proposal.fileId ? files.find((f) => f.id === proposal.fileId) : null) ??
@@ -1256,7 +1276,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         question,
         file: attach,
         model,
-        provider
+        provider,
+        workspaceRoot: workspacePath || undefined
       })
 
       if (!result.ok) {
@@ -1289,7 +1310,27 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       const workedMs = Math.round(performance.now() - startedAt)
       const next: AgentMessage[] = []
       if (result.text) next.push({ role: 'assistant', text: result.text, workedMs })
-      if (result.proposal) {
+      if (result.fileAction) {
+        const action = result.fileAction
+        next.push({
+          role: 'proposal',
+          text:
+            action.kind === 'delete'
+              ? `Approve delete of ${action.path}?`
+              : action.kind === 'mkdir'
+                ? `Approve folder create: ${action.path}?`
+                : `Approve write to ${action.path}?`,
+          proposal: {
+            id: action.id,
+            fileName: action.path,
+            filePath: action.path,
+            originalContent: action.originalContent,
+            proposedContent: action.proposedContent,
+            diffPreview: action.diffPreview
+          },
+          fileAction: action
+        })
+      } else if (result.proposal) {
         next.push({
           role: 'proposal',
           text: `Proposed change to ${result.proposal.fileName}`,
@@ -2562,14 +2603,22 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                         <button
                           type="button"
                           className="iwp-proposal__apply"
-                          onClick={() => void applyProposal(message.proposal)}
+                          onClick={() =>
+                            message.fileAction
+                              ? void applyFileAction(message.fileAction, true)
+                              : void applyProposal(message.proposal)
+                          }
                         >
-                          Apply
+                          {message.fileAction ? 'Approve' : 'Apply'}
                         </button>
                         <button
                           type="button"
                           className="iwp-proposal__reject"
-                          onClick={() => rejectProposal(message.proposal.id)}
+                          onClick={() =>
+                            message.fileAction
+                              ? void applyFileAction(message.fileAction, false)
+                              : rejectProposal(message.proposal.id)
+                          }
                         >
                           Reject
                         </button>
