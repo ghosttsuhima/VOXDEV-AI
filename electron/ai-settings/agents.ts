@@ -7,6 +7,8 @@ export type SavedAgent = {
   id: string
   name: string
   provider: AiProvider
+  /** Real provider model slug. Named agents used to be labels only. */
+  model?: string
 }
 
 export function newAgentId(): string {
@@ -29,7 +31,8 @@ export function normalizeSavedAgents(raw: unknown): SavedAgent[] {
     let id = typeof row.id === 'string' && row.id.trim() ? row.id.trim() : newAgentId()
     if (seenIds.has(id)) id = newAgentId()
     seenIds.add(id)
-    out.push({ id, name, provider })
+    const model = typeof row.model === 'string' && row.model.trim() ? row.model.trim() : undefined
+    out.push(model ? { id, name, provider, model } : { id, name, provider })
     if (out.length >= MAX_SAVED_AGENTS) break
   }
   return out
@@ -43,7 +46,7 @@ export function normalizeSavedAgents(raw: unknown): SavedAgent[] {
  */
 export function upsertAgentInList(
   agents: SavedAgent[],
-  input: { name: string; provider: AiProvider; id?: string }
+  input: { name: string; provider: AiProvider; id?: string; model?: string }
 ): { agents: SavedAgent[]; agent: SavedAgent; created: boolean } {
   const next = [...agents]
   const name = sanitizeAgentLabel(input.name, defaultAgentLabel(input.provider))
@@ -55,8 +58,14 @@ export function upsertAgentInList(
 
   let agent: SavedAgent
   let created = false
+  const model = typeof input.model === 'string' && input.model.trim() ? input.model.trim() : undefined
   if (idx >= 0) {
-    agent = { ...next[idx], name, provider: input.provider }
+    agent = {
+      ...next[idx],
+      name,
+      provider: input.provider,
+      ...(model || next[idx].model ? { model: model || next[idx].model } : {})
+    }
     next[idx] = agent
   } else {
     if (next.length >= MAX_SAVED_AGENTS) {
@@ -64,7 +73,9 @@ export function upsertAgentInList(
         `Agent list is full (max ${MAX_SAVED_AGENTS}). Delete an agent before adding another.`
       )
     }
-    agent = { id: newAgentId(), name, provider: input.provider }
+    agent = model
+      ? { id: newAgentId(), name, provider: input.provider, model }
+      : { id: newAgentId(), name, provider: input.provider }
     next.push(agent)
     created = true
   }

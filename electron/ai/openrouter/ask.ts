@@ -6,10 +6,7 @@ export const OPENROUTER_API_BASE = 'https://openrouter.ai/api/v1'
 export const DEFAULT_OPENROUTER_MODEL = 'openrouter/free'
 
 /** Free route was withdrawn; OpenRouter answers it with 404. */
-const RETIRED_OPENROUTER_MODELS = new Set([
-  'meta/muse-ember-1.1:free',
-  'meta/muse-ember-1.1'
-])
+const RETIRED_OPENROUTER_MODELS = new Set(['meta/muse-ember-1.1:free'])
 
 export function normalizeOpenRouterModel(model: string): string {
   const id = model.trim()
@@ -20,7 +17,10 @@ export function normalizeOpenRouterModel(model: string): string {
 const SYSTEM = VOXDEV_SYSTEM
 
 type OpenRouterResponse = {
-  choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>
+  choices?: Array<{
+    finish_reason?: string
+    message?: { content?: string | Array<{ type?: string; text?: string }> }
+  }>
   error?: { message?: string }
 }
 
@@ -90,7 +90,8 @@ async function completeOpenRouter(
 export async function askOpenRouter(
   messages: Msg[],
   apiKey: string,
-  model: string = DEFAULT_OPENROUTER_MODEL
+  model: string = DEFAULT_OPENROUTER_MODEL,
+  options?: { allowFreeFallback?: boolean; fallbackModel?: string }
 ): Promise<Reply> {
   const chosen = normalizeOpenRouterModel(model)
   const chatMessages = [
@@ -102,8 +103,22 @@ export async function askOpenRouter(
 
   let used = chosen
   let result = await completeOpenRouter(apiKey, used, chatMessages)
+  const fallback = options?.fallbackModel?.trim()
   if (
     !result.ok &&
+    fallback &&
+    fallback !== used &&
+    result.status !== 401 &&
+    result.status !== 403 &&
+    modelIsUnavailable(result.status, result.message)
+  ) {
+    used = fallback
+    result = await completeOpenRouter(apiKey, used, chatMessages)
+  }
+  const allowFree = options?.allowFreeFallback !== false
+  if (
+    !result.ok &&
+    allowFree &&
     used !== DEFAULT_OPENROUTER_MODEL &&
     result.status !== 401 &&
     result.status !== 403 &&
@@ -123,6 +138,12 @@ export async function askOpenRouter(
   }
 
   const content = messageContentToText(result.data.choices?.[0]?.message?.content).trim()
+  const finish = String(result.data.choices?.[0]?.finish_reason || '').toLowerCase()
+  if (finish === 'length') {
+    const error = new Error('finish_reason length') as Error & { partial?: string }
+    error.partial = content
+    throw error
+  }
   if (!content) throw new Error('OpenRouter returned an empty reply.')
   return splitProposeEdit(content)
 }

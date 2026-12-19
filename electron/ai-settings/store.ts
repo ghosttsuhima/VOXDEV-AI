@@ -4,7 +4,6 @@ import { join, resolve } from 'path'
 import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_GROQ_MODEL,
-  DEFAULT_OPENROUTER_MODEL,
   DEFAULT_PROVIDER,
   getDefaultModelForProvider,
   type AiProvider
@@ -21,6 +20,7 @@ import {
   upsertAgentInList,
   type SavedAgent
 } from './agents'
+import { pinSavedAgent, pinSavedAgents } from '../ai/agentModels'
 
 export type { SavedAgent }
 export { defaultAgentLabel, sanitizeAgentLabel, MAX_SAVED_AGENTS }
@@ -148,15 +148,21 @@ export function upsertSavedAgent(input: {
   id?: string
 }): { agents: SavedAgent[]; agent: SavedAgent; created: boolean } {
   const config = readAiConfig()
-  const result = upsertAgentInList(config.agents, input)
+  const pinned = pinSavedAgent({
+    id: input.id || '',
+    name: input.name,
+    provider: input.provider
+  })
+  const result = upsertAgentInList(config.agents, { ...input, model: pinned.model })
+  const agents = pinSavedAgents(result.agents)
   writeAiConfig({
-    agents: result.agents,
+    agents,
     provider: input.provider,
     model: 'Auto',
     activeAgentId: result.agent.id,
-    agentLabels: deriveAgentLabels(result.agents)
+    agentLabels: deriveAgentLabels(agents)
   })
-  return result
+  return { ...result, agents, agent: pinSavedAgent(result.agent) }
 }
 
 /** Explicit delete only — never called from Save. */
@@ -558,16 +564,18 @@ export function readAiConfig(): AiSettingsConfig {
     }
     const provider = normalizeProvider(parsed.provider)
     const legacyLabels = normalizeAgentLabels(parsed.agentLabels)
-    let agents = normalizeSavedAgents(parsed.agents)
+    let agents = pinSavedAgents(normalizeSavedAgents(parsed.agents))
     if (!agents.length && (Object.keys(legacyLabels).length || ALL_PROVIDERS.some(hasProviderApiKey))) {
-      agents = migrateAgentsFromLabels(legacyLabels)
+      agents = pinSavedAgents(migrateAgentsFromLabels(legacyLabels))
     }
     const agentLabels = deriveAgentLabels(agents)
     const voice = normalizeVoiceSettings(parsed.voice)
     const activeAgentId =
-      typeof parsed.activeAgentId === 'string' && agents.some((a) => a.id === parsed.activeAgentId)
-        ? parsed.activeAgentId
-        : (agents[0]?.id ?? null)
+      parsed.activeAgentId === null
+        ? null
+        : typeof parsed.activeAgentId === 'string' && agents.some((a) => a.id === parsed.activeAgentId)
+          ? parsed.activeAgentId
+          : (agents[0]?.id ?? null)
     const fallback = getDefaultModelForProvider(provider)
     let model =
       typeof parsed.model === 'string' && parsed.model.trim() ? parsed.model.trim() : fallback
@@ -582,11 +590,8 @@ export function readAiConfig(): AiSettingsConfig {
     ) {
       model = DEFAULT_GEMINI_MODEL
     }
-    if (
-      provider === 'openrouter' &&
-      (model === 'meta/muse-ember-1.1:free' || model === 'meta/muse-ember-1.1')
-    ) {
-      model = DEFAULT_OPENROUTER_MODEL
+    if (provider === 'openrouter' && model === 'meta/muse-ember-1.1:free') {
+      model = 'meta/muse-ember-1.1'
     }
     if (
       !model ||
@@ -599,15 +604,18 @@ export function readAiConfig(): AiSettingsConfig {
     ) {
       model = 'Auto'
     }
-    // Persist migration once so agents[] is on disk.
-    if (!Array.isArray(parsed.agents) || !parsed.agents.length) {
-      if (agents.length) {
-        writeFileSync(
-          path,
-          JSON.stringify({ provider, model, agentLabels, agents, activeAgentId, voice }, null, 2),
-          'utf8'
-        )
-      }
+    const rawAgents = Array.isArray(parsed.agents) ? parsed.agents : []
+    const missingPins = agents.some((agent, index) => {
+      const raw = rawAgents[index] as { model?: unknown } | undefined
+      return !raw || raw.model !== agent.model
+    })
+    // Persist migration and verified model pins. Never drop saved agents.
+    if ((!Array.isArray(parsed.agents) || !parsed.agents.length || missingPins) && agents.length) {
+      writeFileSync(
+        path,
+        JSON.stringify({ provider, model, agentLabels, agents, activeAgentId, voice }, null, 2),
+        'utf8'
+      )
     }
     return { provider, model, agentLabels, agents, activeAgentId, voice }
   } catch {
@@ -619,7 +627,7 @@ export function writeAiConfig(patch: Partial<AiSettingsConfig>): AiSettingsConfi
   const current = readAiConfig()
   const provider = normalizeProvider(patch.provider ?? current.provider)
   const agents =
-    patch.agents !== undefined ? normalizeSavedAgents(patch.agents) : current.agents
+    patch.agents !== undefined ? pinSavedAgents(normalizeSavedAgents(patch.agents)) : current.agents
   const agentLabels =
     patch.agentLabels !== undefined
       ? normalizeAgentLabels(patch.agentLabels)
@@ -628,10 +636,14 @@ export function writeAiConfig(patch: Partial<AiSettingsConfig>): AiSettingsConfi
     patch.activeAgentId !== undefined
       ? patch.activeAgentId && agents.some((a) => a.id === patch.activeAgentId)
         ? patch.activeAgentId
-        : (agents[0]?.id ?? null)
+        : patch.activeAgentId === null
+          ? null
+          : (agents[0]?.id ?? null)
       : current.activeAgentId && agents.some((a) => a.id === current.activeAgentId)
         ? current.activeAgentId
-        : (agents[0]?.id ?? null)
+        : current.activeAgentId === null
+          ? null
+          : (agents[0]?.id ?? null)
   let model = typeof patch.model === 'string' ? patch.model.trim() : current.model
   if (
     !model ||

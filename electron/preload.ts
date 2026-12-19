@@ -12,6 +12,7 @@ type SavedAgent = {
   id: string
   name: string
   provider: 'groq' | 'google' | 'openrouter'
+  model?: string
 }
 
 type VoiceSettings = {
@@ -223,6 +224,8 @@ const authAPI = {
         }
         switchedFrom?: { name: string; provider: 'groq' | 'google' | 'openrouter' }
         switchedTo?: { id: string; name: string; provider: 'groq' | 'google' | 'openrouter' }
+        autoRoute?: string
+        autoAgent?: { id: string; name: string; provider: 'groq' | 'google' | 'openrouter'; model: string }
       }
     | { ok: false; error: string }
   > => ipcRenderer.invoke('ai:ask', payload),

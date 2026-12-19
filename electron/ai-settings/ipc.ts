@@ -342,7 +342,10 @@ export function registerAiSettingsIpc(): void {
     'ai-settings:set-model',
     (_event, payload: { model: string }): AiSettingsSnapshot => {
       const model = typeof payload?.model === 'string' ? payload.model : getDefaultModel()
-      writeAiConfig({ model })
+      writeAiConfig({
+        model,
+        ...(model.trim() === 'Auto' ? { activeAgentId: null } : {})
+      })
       return snapshot()
     }
   )

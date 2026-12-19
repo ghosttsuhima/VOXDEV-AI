@@ -527,15 +527,17 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     setProvider(uiProvider)
     applyKeyFlags(snap)
     const labels = applyAgentLabels(snap.agentLabels)
-    const list = applySavedAgents(snap.agents, snap.activeAgentId ?? null)
-    const active =
-      (snap.activeAgentId && list.find((a) => a.id === snap.activeAgentId)) ||
-      list.find((a) => a.provider === uiProvider) ||
-      null
+    const autoOn = snap.model === 'Auto' && !snap.activeAgentId
+    const list = applySavedAgents(snap.agents, autoOn ? null : (snap.activeAgentId ?? null))
+    const active = autoOn
+      ? null
+      : (snap.activeAgentId && list.find((a) => a.id === snap.activeAgentId)) ||
+        list.find((a) => a.provider === uiProvider) ||
+        null
     // Keep the empty new-chat canvas clear. The key form opens from the agent menu or on send.
     if (opts?.revealKeyForm) setShowKeyForm(true)
     else setShowKeyForm(false)
-    const display = active?.name || agentName(uiProvider, labels)
+    const display = autoOn ? 'Auto' : active?.name || agentName(uiProvider, labels)
     setSelectedModel(display)
     setLabelDraft(display)
   }
@@ -802,13 +804,17 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       return
     }
 
-    if (!hasActiveKey) {
+    const autoSelected = selectedModel === 'Auto'
+    const hasAnyKey = hasGroqKey || hasGoogleKey || hasOpenRouterKey
+    if (autoSelected ? !hasAnyKey : !hasActiveKey) {
       setShowKeyForm(true)
       setMessages((current) => [
         ...current,
         {
           role: 'note',
-          text: `Paste your ${agentName(provider)} API key in Add API key above (in this app only), then Save.`
+          text: autoSelected
+            ? 'Paste at least one API key in Add API key above (in this app only), then Save.'
+            : `Paste your ${agentName(provider)} API key in Add API key above (in this app only), then Save.`
         }
       ])
       return
@@ -831,7 +837,12 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           setMessages((current) => [...current, { role: 'note', text: result.error }])
           return
         }
-        if (result.switchedTo) {
+        if (result.autoRoute) {
+          setActiveAgentId(null)
+          setSelectedModel('Auto')
+          setLabelDraft('Auto')
+          setMessages((current) => [...current, { role: 'note', text: result.autoRoute as string }])
+        } else if (result.switchedTo) {
           setProvider(result.switchedTo.provider)
           setActiveAgentId(result.switchedTo.id)
           setSelectedModel(result.switchedTo.name)

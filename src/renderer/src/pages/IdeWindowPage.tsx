@@ -367,7 +367,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         if (cancelled) return
         const uiProvider = toUiProvider(snap.provider)
         const labels = applyAgentLabels(snap.agentLabels)
-        const list = applySavedAgents(snap.agents, snap.activeAgentId ?? null)
+        const autoOn = snap.model === 'Auto' && !snap.activeAgentId
+        const list = applySavedAgents(snap.agents, autoOn ? null : (snap.activeAgentId ?? null))
         setProvider(uiProvider)
         setHasGroqKey(snap.hasGroqKey)
         setHasGoogleKey(snap.hasGoogleKey)
@@ -381,13 +382,14 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
             : uiProvider === 'google'
               ? snap.hasGoogleKey
               : !!snap.hasOpenRouterKey
-        setShowKeyForm(!activeHasKey)
+        setShowKeyForm(!autoOn && !activeHasKey)
         setKeyFormProvider(uiProvider)
-        const active =
-          (snap.activeAgentId && list.find((a) => a.id === snap.activeAgentId)) ||
-          list.find((a) => a.provider === uiProvider) ||
-          null
-        const display = active?.name || agentName(uiProvider, labels)
+        const active = autoOn
+          ? null
+          : (snap.activeAgentId && list.find((a) => a.id === snap.activeAgentId)) ||
+            list.find((a) => a.provider === uiProvider) ||
+            null
+        const display = autoOn ? 'Auto' : active?.name || agentName(uiProvider, labels)
         setModel(display)
         setLabelDraft(display)
       } catch {
@@ -1207,14 +1209,18 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       return
     }
 
-    if (!hasActiveKey) {
+    const autoSelected = model === 'Auto'
+    const hasAnyKey = hasGroqKey || hasGoogleKey || hasOpenRouterKey
+    if (autoSelected ? !hasAnyKey : !hasActiveKey) {
       setKeyFormProvider(provider)
       setShowKeyForm(true)
       setMessages((current) => [
         ...current,
         {
           role: 'note',
-          text: `Paste your ${provider === 'groq' ? 'Groq' : 'Google'} API key via API Key (in-app only), then Save. Other provider keys are kept.`
+          text: autoSelected
+            ? 'Paste at least one API key via API Key (in-app only), then Save.'
+            : `Paste your ${provider === 'groq' ? 'Groq' : 'Google'} API key via API Key (in-app only), then Save. Other provider keys are kept.`
         }
       ])
       return
@@ -1250,7 +1256,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         return
       }
 
-      if (result.switchedTo) {
+      if (result.autoRoute) {
+        setActiveAgentId(null)
+        setModel('Auto')
+        setLabelDraft('Auto')
+        setMessages((current) => [...current, { role: 'note', text: result.autoRoute as string }])
+      } else if (result.switchedTo) {
         setProvider(result.switchedTo.provider)
         setActiveAgentId(result.switchedTo.id)
         setModel(result.switchedTo.name)

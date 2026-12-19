@@ -28,6 +28,15 @@ import {
   setProviderApiKey,
   writeAiConfig
 } from '../ai-settings/store'
+import { fallbackModelForAgent, pinSavedAgent } from './agentModels'
+import {
+  autoRouteLabel,
+  buildAutoChain,
+  classifyTask,
+  isLimitError,
+  runWithContextHandoff,
+  type AutoAgent
+} from './autoRouter'
 import {
   HEYGEN_VOICE_PROVIDER_LABEL,
   HEYGEN_VOICE_TURBO_MODEL,
@@ -71,6 +80,8 @@ export type AiAskResult =
       }
       switchedFrom?: { name: string; provider: AiProvider }
       switchedTo?: { id: string; name: string; provider: AiProvider }
+      autoRoute?: string
+      autoAgent?: { id: string; name: string; provider: AiProvider; model: string }
     }
   | { ok: false; error: string }
 
@@ -130,7 +141,8 @@ function resolveProviderAndModel(
   }
   const byName = findAgentByName(fromUi)
   if (byName) {
-    return { provider: byName.provider, model: getDefaultModelForProvider(byName.provider) }
+    const pinned = pinSavedAgent(byName)
+    return { provider: pinned.provider, model: pinned.model || getDefaultModelForProvider(pinned.provider) }
   }
   const labeled = resolveProviderFromSavedAgents(fromUi)
   if (labeled) {
@@ -165,21 +177,12 @@ function resolveProviderAndModel(
 }
 
 function isTokenLimitError(message: string): boolean {
-  return /token|context[_ ]length|context window|maximum context|max(?:imum)? tokens|rate[\s-]?limit|too many requests|\b429\b|quota|tokens per|\btpm\b|request too large|payload too large/i.test(
-    message
-  )
+  return isLimitError(message)
 }
 
-function agentsAfterTokenLimit(current: AiProvider): Array<{
-  id: string
-  name: string
-  provider: AiProvider
-  apiKey: string
-}> {
-  const seen = new Set<AiProvider>([current])
-  const next: Array<{ id: string; name: string; provider: AiProvider; apiKey: string }> = []
+function keyedSavedAgents(): AutoAgent[] {
+  const next: AutoAgent[] = []
   for (const agent of listSavedAgents()) {
-    if (seen.has(agent.provider)) continue
     const apiKey = getProviderApiKey(agent.provider)
     if (!apiKey) continue
     try {
@@ -187,10 +190,13 @@ function agentsAfterTokenLimit(current: AiProvider): Array<{
     } catch {
       continue
     }
-    seen.add(agent.provider)
-    next.push({ id: agent.id, name: agent.name, provider: agent.provider, apiKey })
+    next.push({ ...pinSavedAgent(agent), apiKey })
   }
   return next
+}
+
+function agentsAfterTokenLimit(currentId: string | null, current: AiProvider): AutoAgent[] {
+  return keyedSavedAgents().filter((agent) => agent.id !== currentId && agent.provider !== current)
 }
 
 export function registerAiIpc(): void {
@@ -302,107 +308,169 @@ export function registerAiIpc(): void {
     const question = typeof payload?.question === 'string' ? payload.question.trim() : ''
     if (!question) return { ok: false, error: 'Empty question' }
 
+    const autoMode = payload.model === 'Auto' || !payload.model?.trim()
     let { provider, model } = resolveProviderAndModel(payload.model, payload.provider)
-    // Prefer explicit UI provider when the model string is Auto / agent label.
-    if (payload.provider && (payload.model === 'Auto' || !payload.model?.trim())) {
-      provider = payload.provider
-      model = getDefaultModelForProvider(provider)
-    }
+    // Named agents keep their provider. Auto ignores the leftover UI provider and classifies.
 
     let apiKey = getProviderApiKey(provider)
-    // If OpenRouter/Groq was selected but the matching key was mis-filed under another slot, find it.
-    if (!apiKey) {
-      for (const other of ['groq', 'google', 'openrouter'] as const) {
-        if (other === provider) continue
-        const candidate = getProviderApiKey(other)
-        if (candidate && detectKeyKind(candidate) === provider) {
-          apiKey = candidate
-          setProviderApiKey(provider, candidate)
-          break
-        }
-      }
-    }
-    // Mis-filed keys (e.g. sk-or-… saved under Google because agent was named "meta"):
-    // never send them to Gemini — migrate + coerce to the key's real provider.
-    if (apiKey) {
-      const coerced = coerceProviderForKey(provider, apiKey)
-      if (coerced.rebound) {
-        const from = coerced.from
-        provider = coerced.provider
-        model = getDefaultModelForProvider(provider)
-        setProviderApiKey(provider, apiKey)
-        if (from) {
-          // Move the active named agent onto the key's real provider — never wipe siblings.
-          const active = getActiveAgent()
-          if (active && active.provider === from) {
-            upsertSavedAgent({ id: active.id, name: active.name, provider })
+    if (!autoMode) {
+      // If OpenRouter/Groq was selected but the matching key was mis-filed under another slot, find it.
+      if (!apiKey) {
+        for (const other of ['groq', 'google', 'openrouter'] as const) {
+          if (other === provider) continue
+          const candidate = getProviderApiKey(other)
+          if (candidate && detectKeyKind(candidate) === provider) {
+            apiKey = candidate
+            setProviderApiKey(provider, candidate)
+            break
           }
-          clearProviderApiKey(from)
         }
       }
-    }
-    if (!apiKey) {
-      return {
-        ok: false,
-        error: `${providerDisplayName(provider)} API key not set. Use Add API key on the home chat block, pick the ${providerDisplayName(provider)} tab, paste in-app, then Save.`
+      // Mis-filed keys (e.g. sk-or-… saved under Google because agent was named "meta"):
+      // never send them to Gemini — migrate + coerce to the key's real provider.
+      if (apiKey) {
+        const coerced = coerceProviderForKey(provider, apiKey)
+        if (coerced.rebound) {
+          const from = coerced.from
+          provider = coerced.provider
+          model = getDefaultModelForProvider(provider)
+          setProviderApiKey(provider, apiKey)
+          if (from) {
+            // Move the active named agent onto the key's real provider — never wipe siblings.
+            const active = getActiveAgent()
+            if (active && active.provider === from) {
+              upsertSavedAgent({ id: active.id, name: active.name, provider })
+            }
+            clearProviderApiKey(from)
+          }
+        }
+      }
+      if (!apiKey) {
+        return {
+          ok: false,
+          error: `${providerDisplayName(provider)} API key not set. Use Add API key on the home chat block, pick the ${providerDisplayName(provider)} tab, paste in-app, then Save.`
+        }
+      }
+      try {
+        assertKeyMatchesProvider(provider, apiKey)
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
       }
     }
-    try {
-      assertKeyMatchesProvider(provider, apiKey)
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
-    }
-
-    // Persist last choice so Home/Agents stay in sync.
-    writeAiConfig({ provider, model })
 
     let file = payload.file ?? null
     if (file && isSecretFileName(file.name)) file = null
 
     const prompt = buildUserPrompt(question, file ? { name: file.name, content: file.content } : null)
     const history = getHistory(win.id)
-    const active = getActiveAgent()
-    const fromName =
-      active && active.provider === provider ? active.name : providerDisplayName(provider)
-    const attempts: Array<{
-      provider: AiProvider
-      model: string
-      apiKey: string
-      agent: { id: string; name: string; provider: AiProvider } | null
-    }> = [{ provider, model, apiKey, agent: active && active.provider === provider ? active : null }]
-    for (const agent of agentsAfterTokenLimit(provider)) {
-      attempts.push({
-        provider: agent.provider,
-        model: getDefaultModelForProvider(agent.provider),
-        apiKey: agent.apiKey,
-        agent
-      })
-    }
+    const startMessages = [...history, { role: 'user' as const, content: prompt }]
 
     let reply: Awaited<ReturnType<typeof askAI>> | null = null
     let switchedTo: { id: string; name: string; provider: AiProvider } | null = null
+    let autoRoute: string | undefined
+    let autoAgent: { id: string; name: string; provider: AiProvider; model: string } | undefined
+    let fromName = providerDisplayName(provider)
     let lastError = 'Token limit exceeded.'
-    for (let index = 0; index < attempts.length; index++) {
-      const attempt = attempts[index]
+
+    if (autoMode) {
+      const kind = classifyTask(question, {
+        hasFile: Boolean(file),
+        fileChars: file?.content.length ?? 0
+      })
+      const chain = buildAutoChain(kind, keyedSavedAgents())
+      if (!chain.length) {
+        return { ok: false, error: 'Auto needs at least one saved agent with a matching API key.' }
+      }
+      writeAiConfig({ model: 'Auto', activeAgentId: null, provider: chain[0].provider })
+      const mockFirst = process.env.VOXDEV_AUTO_MOCK_429 === '1'
       try {
-        reply = await askAI([...history, { role: 'user', content: prompt }], {
-          provider: attempt.provider,
-          model: attempt.model,
-          apiKey: attempt.apiKey
+        const handed = await runWithContextHandoff({
+          messages: startMessages,
+          chain,
+          run: (attempt, messages) =>
+            askAI(messages, {
+              provider: attempt.provider,
+              model: attempt.model,
+              apiKey: attempt.apiKey,
+              fallbackModel: attempt.fallbackModel,
+              allowFreeFallback: true,
+              mockLimit: mockFirst && attempt.id === chain[0].id
+            })
         })
-        if (index > 0 && attempt.agent) {
-          switchedTo = attempt.agent
-          writeAiConfig({
-            provider: attempt.provider,
-            model: 'Auto',
-            activeAgentId: attempt.agent.id
-          })
+        reply = handed.result
+        autoAgent = {
+          id: handed.used.id,
+          name: handed.used.name,
+          provider: handed.used.provider,
+          model: handed.used.model
         }
-        break
+        autoRoute = autoRouteLabel({
+          agentName: handed.used.name,
+          resumedFrom: handed.resumedFrom?.name ?? null
+        })
+        if (handed.resumedFrom) {
+          switchedTo = { id: handed.used.id, name: handed.used.name, provider: handed.used.provider }
+          fromName = handed.resumedFrom.name
+          provider = handed.resumedFrom.provider
+        }
+        writeAiConfig({ model: 'Auto', activeAgentId: null })
       } catch (error) {
-        lastError = error instanceof Error ? error.message : String(error)
-        const canSwitch = isTokenLimitError(lastError) && index < attempts.length - 1
-        if (!canSwitch) return { ok: false, error: lastError }
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
+    } else {
+      // Persist last named choice so Home/Agents stay in sync.
+      writeAiConfig({ provider, model })
+      const active = getActiveAgent()
+      fromName = active && active.provider === provider ? active.name : providerDisplayName(provider)
+      const named = findAgentByName(payload.model || '') || (active && active.provider === provider ? active : null)
+      const attempts: Array<{
+        provider: AiProvider
+        model: string
+        fallbackModel?: string
+        apiKey: string
+        agent: { id: string; name: string; provider: AiProvider } | null
+      }> = [
+        {
+          provider,
+          model,
+          fallbackModel: named ? fallbackModelForAgent(named) : undefined,
+          apiKey: apiKey as string,
+          agent: named
+        }
+      ]
+      for (const agent of agentsAfterTokenLimit(named?.id ?? null, provider)) {
+        attempts.push({
+          provider: agent.provider,
+          model: agent.model || getDefaultModelForProvider(agent.provider),
+          fallbackModel: fallbackModelForAgent(agent),
+          apiKey: agent.apiKey,
+          agent
+        })
+      }
+
+      for (let index = 0; index < attempts.length; index++) {
+        const attempt = attempts[index]
+        try {
+          reply = await askAI(startMessages, {
+            provider: attempt.provider,
+            model: attempt.model,
+            apiKey: attempt.apiKey,
+            fallbackModel: attempt.fallbackModel
+          })
+          if (index > 0 && attempt.agent) {
+            switchedTo = attempt.agent
+            writeAiConfig({
+              provider: attempt.provider,
+              model: attempt.agent.name,
+              activeAgentId: attempt.agent.id
+            })
+          }
+          break
+        } catch (error) {
+          lastError = error instanceof Error ? error.message : String(error)
+          const canSwitch = isTokenLimitError(lastError) && index < attempts.length - 1
+          if (!canSwitch) return { ok: false, error: lastError }
+        }
       }
     }
     if (!reply) return { ok: false, error: lastError }
@@ -417,14 +485,16 @@ export function registerAiIpc(): void {
       const switched = switchedTo
         ? { switchedFrom: { name: fromName, provider }, switchedTo }
         : {}
+      const routed = autoRoute ? { autoRoute, autoAgent } : {}
 
-      if (reply.newContent === undefined) return { ok: true, text: reply.text || '', ...switched }
+      if (reply.newContent === undefined) return { ok: true, text: reply.text || '', ...switched, ...routed }
 
       if (!file) {
         return {
           ok: true,
           text: [reply.text, 'Edit ke liye pehle koi file kholo.'].filter(Boolean).join('\n\n'),
-          ...switched
+          ...switched,
+          ...routed
         }
       }
 
@@ -440,7 +510,8 @@ export function registerAiIpc(): void {
         ok: true,
         text: reply.text || 'I proposed a file edit.',
         proposal: { ...proposal, diffPreview: previewDiff(file.content, reply.newContent) },
-        ...switched
+        ...switched,
+        ...routed
       }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }

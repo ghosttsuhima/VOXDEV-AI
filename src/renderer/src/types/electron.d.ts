@@ -24,6 +24,7 @@ export type SavedAgent = {
   id: string
   name: string
   provider: 'groq' | 'google' | 'openrouter'
+  model?: string
 }
 
 export type VoiceSettings = {
@@ -196,6 +197,8 @@ export interface ElectronAPI {
         }
         switchedFrom?: { name: string; provider: 'groq' | 'google' | 'openrouter' }
         switchedTo?: { id: string; name: string; provider: 'groq' | 'google' | 'openrouter' }
+        autoRoute?: string
+        autoAgent?: { id: string; name: string; provider: 'groq' | 'google' | 'openrouter'; model: string }
       }
     | { ok: false; error: string }
   >

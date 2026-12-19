@@ -4,6 +4,14 @@ import { VOXDEV_SYSTEM } from './rules'
 
 export type Msg = { role: 'user' | 'assistant' | 'system'; content: string }
 export type Reply = { text: string; newContent?: string }
+export type AskOptions = {
+  provider?: AiProvider
+  model?: string
+  apiKey?: string
+  fallbackModel?: string
+  allowFreeFallback?: boolean
+  mockLimit?: boolean
+}
 export type AiProvider = 'groq' | 'google' | 'openrouter'
 
 export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b'
@@ -20,13 +28,19 @@ type GeminiPart = { text?: string }
 type GeminiContent = { role: 'user' | 'model'; parts: GeminiPart[] }
 
 type GeminiResponse = {
-  candidates?: Array<{ content?: { parts?: GeminiPart[] } }>
+  candidates?: Array<{ finishReason?: string; content?: { parts?: GeminiPart[] } }>
   error?: { message?: string }
 }
 
 type GroqResponse = {
-  choices?: Array<{ message?: { content?: string } }>
+  choices?: Array<{ finish_reason?: string; message?: { content?: string } }>
   error?: { message?: string }
+}
+
+function limitError(message: string, partial = ''): Error & { partial?: string } {
+  const error = new Error(message) as Error & { partial?: string }
+  if (partial.trim()) error.partial = partial.trim()
+  return error
 }
 
 function splitProposeEdit(raw: string): Reply {
@@ -81,6 +95,8 @@ async function askGemini(messages: Msg[], apiKey: string, model: string): Promis
     .map((p) => p.text ?? '')
     .join('')
     .trim()
+  const finish = String(data.candidates?.[0]?.finishReason || '')
+  if (/MAX_TOKENS/i.test(finish)) throw limitError('finishReason MAX_TOKENS', content)
   if (!content) throw new Error('Gemini returned an empty reply.')
   return splitProposeEdit(content)
 }
@@ -122,6 +138,8 @@ async function askGroq(messages: Msg[], apiKey: string, model: string): Promise<
     throw new Error(`Groq error ${res.status}: ${msg}`)
   }
   const content = (data.choices?.[0]?.message?.content ?? '').trim()
+  const finish = String(data.choices?.[0]?.finish_reason || '').toLowerCase()
+  if (finish === 'length') throw limitError('finish_reason length', content)
   if (!content) throw new Error('Groq returned an empty reply.')
   return splitProposeEdit(content)
 }
@@ -132,10 +150,7 @@ function providerLabel(provider: AiProvider): string {
   return 'OpenRouter'
 }
 
-export async function askAI(
-  messages: Msg[],
-  options?: { provider?: AiProvider; model?: string; apiKey?: string }
-): Promise<Reply> {
+export async function askAI(messages: Msg[], options?: AskOptions): Promise<Reply> {
   const provider = options?.provider ?? DEFAULT_PROVIDER
   const apiKey = options?.apiKey?.trim()
   if (!apiKey) {
@@ -146,11 +161,20 @@ export async function askAI(
   // Defense in depth: never send Groq/OpenRouter keys to Gemini (or reverse).
   assertKeyMatchesProvider(provider, apiKey)
 
+  if (options?.mockLimit) {
+    throw new Error('429 rate limit mock')
+  }
+
   const model = options?.model?.trim() || getDefaultModelForProvider(provider)
 
   try {
     if (provider === 'groq') return await askGroq(messages, apiKey, model)
-    if (provider === 'openrouter') return await askOpenRouter(messages, apiKey, model)
+    if (provider === 'openrouter') {
+      return await askOpenRouter(messages, apiKey, model, {
+        allowFreeFallback: options?.allowFreeFallback,
+        fallbackModel: options?.fallbackModel
+      })
+    }
     return await askGemini(messages, apiKey, model)
   } catch (error) {
     if (error instanceof Error && /fetch|network|ECONN/i.test(error.message)) {
