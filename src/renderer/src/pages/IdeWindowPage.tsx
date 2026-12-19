@@ -86,7 +86,7 @@ type AgentProposal = {
 
 type FileActionPrompt = {
   id: string
-  kind: 'write' | 'delete' | 'mkdir'
+  kind: 'write' | 'delete' | 'mkdir' | 'command'
   path: string
   originalContent: string
   proposedContent: string
@@ -1269,7 +1269,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     setAgentBusy(true)
     const startedAt = performance.now()
     try {
-      const namedFileTool = /\b(list_files|read_file|write_file|delete_path|create_folder|list|read|write|delete|folder)\b/i.test(
+      const namedFileTool = /\b(list_files|read_file|write_file|delete_path|create_folder|run_terminal|list|read|write|delete|folder|terminal|command|powershell|run)\b/i.test(
         question
       )
       const attach =
@@ -1325,11 +1325,13 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         next.push({
           role: 'proposal',
           text:
-            action.kind === 'delete'
-              ? `Approve delete of ${action.path}?`
-              : action.kind === 'mkdir'
-                ? `Approve folder create: ${action.path}?`
-                : `Approve write to ${action.path}?`,
+            action.kind === 'command'
+              ? `Approve this terminal command in ${action.path}?`
+              : action.kind === 'delete'
+                ? `Approve delete of ${action.path}?`
+                : action.kind === 'mkdir'
+                  ? `Approve folder create: ${action.path}?`
+                  : `Approve write to ${action.path}?`,
           proposal: {
             id: action.id,
             fileName: action.path,

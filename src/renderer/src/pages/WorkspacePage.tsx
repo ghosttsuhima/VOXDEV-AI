@@ -42,7 +42,7 @@ type NavTab = 'new-chat' | 'automations' | 'customize'
 type AgentProvider = 'groq' | 'google' | 'openrouter'
 type FileActionPrompt = {
   id: string
-  kind: 'write' | 'delete' | 'mkdir'
+  kind: 'write' | 'delete' | 'mkdir' | 'command'
   path: string
   originalContent: string
   proposedContent: string
@@ -898,11 +898,13 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
             {
               role: 'proposal',
               text:
-                action.kind === 'delete'
-                  ? `Approve delete of ${action.path}?`
-                  : action.kind === 'mkdir'
-                    ? `Approve folder create: ${action.path}?`
-                    : `Approve write to ${action.path}?`,
+                action.kind === 'command'
+                  ? `Approve this terminal command in ${action.path}?`
+                  : action.kind === 'delete'
+                    ? `Approve delete of ${action.path}?`
+                    : action.kind === 'mkdir'
+                      ? `Approve folder create: ${action.path}?`
+                      : `Approve write to ${action.path}?`,
               fileAction: action
             }
           ])

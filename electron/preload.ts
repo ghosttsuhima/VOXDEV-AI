@@ -232,7 +232,7 @@ const authAPI = {
         }
         fileAction?: {
           id: string
-          kind: 'write' | 'delete' | 'mkdir'
+          kind: 'write' | 'delete' | 'mkdir' | 'command'
           path: string
           originalContent: string
           proposedContent: string

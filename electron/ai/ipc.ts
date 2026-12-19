@@ -550,7 +550,11 @@ export function registerAiIpc(): void {
       if (reply.fileAction) {
         return {
           ok: true,
-          text: reply.text || 'A file change is waiting for your approval.',
+          text:
+            reply.text ||
+            (reply.fileAction.kind === 'command'
+              ? 'A terminal command is waiting for your approval.'
+              : 'A file change is waiting for your approval.'),
           fileAction: reply.fileAction,
           ...switched,
           ...routed

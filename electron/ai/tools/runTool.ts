@@ -1,3 +1,4 @@
+import { planCommand, type PlannedCommand } from './command'
 import {
   listFiles,
   planDelete,
@@ -13,6 +14,7 @@ export type ToolArgs = Record<string, unknown>
 export type ToolOutcome =
   | { type: 'result'; text: string }
   | { type: 'approval'; plan: PlannedFileAction }
+  | { type: 'command'; plan: PlannedCommand }
 
 function str(args: ToolArgs, key: string): string {
   const value = args[key]
@@ -30,6 +32,11 @@ export async function runTool(root: string, name: string, args: ToolArgs): Promi
       outcome = { type: 'approval', plan: await planMkdir(root, str(args, 'path')) }
     } else if (name === 'delete_path' || name === 'delete') {
       outcome = { type: 'approval', plan: await planDelete(root, str(args, 'path')) }
+    } else if (name === 'run_terminal' || name === 'run_command') {
+      outcome = {
+        type: 'command',
+        plan: planCommand(root, str(args, 'command') || str(args, 'cmd'), str(args, 'cwd'))
+      }
     } else {
       outcome = { type: 'result', text: `Unknown tool: ${name}` }
     }
@@ -105,6 +112,22 @@ export const OPENAI_TOOLS = [
         type: 'object',
         properties: { path: { type: 'string' } },
         required: ['path']
+      }
+    }
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'run_terminal',
+      description:
+        'Propose one terminal command. It does not run until the user taps Approve. Show the exact command. After approval the command may act on the whole system. Never elevate, bypass UAC, or hide extra commands.',
+      parameters: {
+        type: 'object',
+        properties: {
+          command: { type: 'string', description: 'Exact command that will run after Approve' },
+          cwd: { type: 'string', description: 'Optional working folder. Default is the open workspace.' }
+        },
+        required: ['command']
       }
     }
   }
