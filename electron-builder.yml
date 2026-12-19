@@ -12,6 +12,11 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
 asarUnpack:
   - resources/**
+extraResources:
+  - from: electron/wake
+    to: wake
+    filter:
+      - '**/*'
 win:
   executableName: voxdev-ai
 nsis:

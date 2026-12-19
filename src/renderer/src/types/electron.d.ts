@@ -271,6 +271,10 @@ export interface ElectronAPI {
     model: string
     voiceId: string
   }>
+  wakeStatus?: () => Promise<{ ok: boolean; engine: 'windows' | 'none' }>
+  wakePause?: () => Promise<{ ok: boolean }>
+  wakeResume?: () => Promise<{ ok: boolean }>
+  onWakeHeard?: (handler: (payload: { phrase: string }) => void) => () => void
   voiceMicId?: () => Promise<number>
   voiceMicState?: () => Promise<{ ownerId: number | null; role: 'home' | 'ide' | null }>
   voiceClaimMic?: (payload: {

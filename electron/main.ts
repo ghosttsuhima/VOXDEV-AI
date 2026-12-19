@@ -8,6 +8,7 @@ import { registerAiSettingsIpc } from './ai-settings/ipc'
 import { getElevenLabsTtsKey } from './ai-settings/store'
 import { registerAiIpc } from './ai/ipc'
 import { registerVoiceMicIpc } from './voiceMicLock'
+import { registerWindowsWakeIpc, startWindowsWake, stopWindowsWake } from './wake/windowsWake'
 
 import {
   attachCodeServerLifecycle,
@@ -157,6 +158,8 @@ app.whenReady().then(() => {
   // Import a previously saved ElevenLabs key into encrypted settings when this worktree has no .env.
   getElevenLabsTtsKey()
   registerVoiceMicIpc()
+  registerWindowsWakeIpc()
+  startWindowsWake()
 
   ipcMain.handle('app:get-version', () => {
     return app.getVersion()
@@ -271,6 +274,7 @@ app.whenReady().then(() => {
 })
 
 app.on('before-quit', () => {
+  stopWindowsWake()
   void stopCodeServer()
 })
 

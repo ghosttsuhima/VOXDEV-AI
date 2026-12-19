@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<grammar
+  version="1.0"
+  xml:lang="en-US"
+  root="wake"
+  sapi:alphabet="x-microsoft-ups"
+  xmlns="http://www.w3.org/2001/06/grammar"
+  xmlns:sapi="https://schemas.microsoft.com/Speech/2002/06/SRGSExtensions">
+  <rule id="wake" scope="public">
+    <one-of>
+      <item>voxdev</item>
+      <item>vox dev</item>
+      <item><token sapi:display="voxdev" sapi:pron="V AA K S . D EH V">voxdev</token></item>
+      <item><token sapi:display="voxdev" sapi:pron="V AO K S . D EH V">voxdev</token></item>
+      <item><token sapi:display="voxdev" sapi:pron="V OW K S . D EH V">voxdev</token></item>
+      <item><token sapi:display="voxdev" sapi:pron="V AA K S D EH V">voxdev</token></item>
+      <item>hey voxdev</item>
+      <item>hey vox dev</item>
+      <item>hey <token sapi:display="voxdev" sapi:pron="V AA K S . D EH V">voxdev</token></item>
+      <item>hey vox</item>
+    </one-of>
+  </rule>
+</grammar>

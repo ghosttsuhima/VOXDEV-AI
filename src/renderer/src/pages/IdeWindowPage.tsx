@@ -44,7 +44,7 @@ import { VoxdevWave, type VoiceState } from '../components/VoxdevWave'
 import { VoiceCaption } from '../components/VoiceCaption'
 import { useWakeWord } from '../hooks/useWakeWord'
 import { useVoiceMicSession } from '../hooks/useVoiceMicSession'
-import { withoutLiveVoiceNotes } from '../lib/voiceStatusNotes'
+import { heardWakeNote, withoutLiveVoiceNotes } from '../lib/voiceStatusNotes'
 import { useWordByWordCaption } from '../hooks/useWordByWordCaption'
 import { syncComposerTextareaHeight } from '../lib/composerTextarea'
 import { SettingsModal, type AppSettings } from '../components/SettingsModal'
@@ -307,7 +307,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   const voiceListenRef = useRef<VoiceListenHandle | null>(null)
   const voiceModeRef = useRef(false)
   const voiceDoneRef = useRef<(() => void) | null>(null)
-  const wakeActionRef = useRef<() => void>(() => {})
+  const wakeActionRef = useRef<(phrase?: string) => void>(() => {})
   const wakeBusyRef = useRef(false)
   const speakingRef = useRef(false)
   const voiceTurnBusyRef = useRef(false)
@@ -1409,7 +1409,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     }, 700)
   }
 
-  const toggleVoiceMode = async (): Promise<void> => {
+  const toggleVoiceMode = async (opts?: { fromWake?: boolean }): Promise<void> => {
     if (isVoiceActive && voicePhase === 'listening') {
       voiceListenRef.current?.stop()
       return
@@ -1425,15 +1425,18 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     }
 
     stopSpeaking()
-    const claimed = await claimMicRef.current(true)
+    const claimed = await claimMicRef.current(!opts?.fromWake)
     if (!claimed) {
       finishVoiceTurn()
+      void releaseMicRef.current()
       return
     }
     await pauseWakeWord()
-    await new Promise((resolve) => setTimeout(resolve, 180))
+    if (!opts?.fromWake) {
+      await new Promise((resolve) => setTimeout(resolve, 180))
+    }
 
-    const mic = await ensureMicrophoneAccess()
+    const mic = opts?.fromWake ? { ok: true as const } : await ensureMicrophoneAccess()
     if (!mic.ok) {
       setMessages((current) => [
         ...current,
@@ -1548,7 +1551,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
 
   const { pause: pauseWakeWord, resume: resumeWakeWord } = useWakeWord({
     enabled: true,
-    onDetected: () => wakeActionRef.current(),
+    onDetected: (payload) => wakeActionRef.current(payload.keyword),
     onError: (message) => {
       setMessages((current) => [...current, { role: 'note', text: `Wake word: ${message}` }])
     }
@@ -1603,8 +1606,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   releaseMicRef.current = releaseMic
   foreignMicHoldRef.current = foreignHoldRef.current
 
-  /** "Hey Voxdev" → free the mic → run one STT command → resume wake-word listening. */
-  const runVoiceCommandFromWake = async (): Promise<void> => {
+  /** "Voxdev" → free the mic → run one STT command → resume wake-word listening. */
+  const runVoiceCommandFromWake = async (phrase?: string): Promise<void> => {
     if (
       wakeBusyRef.current ||
       speakingRef.current ||
@@ -1618,14 +1621,14 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     if (!claimed) return
     wakeBusyRef.current = true
     try {
-      setMessages((current) => [...current, { role: 'note', text: 'Heard "Hey Voxdev"…' }])
+      setMessages((current) => [...current, { role: 'note', text: heardWakeNote(phrase) }])
       await pauseWakeWord()
-      await new Promise((resolve) => setTimeout(resolve, 160))
       await new Promise<void>((resolve) => {
         voiceDoneRef.current = resolve
-        void toggleVoiceMode().then(() => {
+        void toggleVoiceMode({ fromWake: true }).then(() => {
           if (!voiceListenRef.current && !agentBusyRef.current && !speakingRef.current && !voiceTurnBusyRef.current) {
             finishVoiceTurn()
+            void releaseMicRef.current()
           }
         })
       })
@@ -1639,7 +1642,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   }
 
   useEffect(() => {
-    wakeActionRef.current = () => void runVoiceCommandFromWake()
+    wakeActionRef.current = (phrase?: string) => void runVoiceCommandFromWake(phrase)
   })
 
   useEffect(() => {
