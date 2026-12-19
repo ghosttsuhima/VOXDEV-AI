@@ -741,7 +741,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     window.setTimeout(() => {
       if (voiceTurnBusyRef.current || speakingRef.current || isSpeaking() || voiceListenRef.current) return
       void resumeWakeWord()
-    }, 1200)
+    }, 700)
   }
 
   const speakReply = async (replyText: string): Promise<void> => {
@@ -903,7 +903,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         return
       }
       void resumeWakeWord()
-    }, 1200)
+    }, 700)
   }
 
   const toggleVoiceMode = async (): Promise<void> => {
@@ -924,7 +924,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
     stopSpeaking()
     await pauseWakeWord()
-    await new Promise((resolve) => setTimeout(resolve, 350))
+    await new Promise((resolve) => setTimeout(resolve, 180))
 
     const mic = await ensureMicrophoneAccess()
     if (!mic.ok) {
@@ -1055,7 +1055,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     try {
       setMessages((current) => [...current, { role: 'note', text: 'Heard "Hey Voxdev"…' }])
       await pauseWakeWord()
-      await new Promise((resolve) => setTimeout(resolve, 350))
+      await new Promise((resolve) => setTimeout(resolve, 160))
       await new Promise<void>((resolve) => {
         voiceDoneRef.current = resolve
         void toggleVoiceMode().then(() => {
@@ -1064,7 +1064,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           }
         })
       })
-      await new Promise((resolve) => setTimeout(resolve, 1200))
+      await new Promise((resolve) => setTimeout(resolve, 700))
       if (!speakingRef.current && !isSpeaking() && !voiceListenRef.current) {
         await resumeWakeWord()
       }

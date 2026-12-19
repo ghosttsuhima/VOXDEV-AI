@@ -1170,7 +1170,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     window.setTimeout(() => {
       if (voiceTurnBusyRef.current || speakingRef.current || isSpeaking() || voiceListenRef.current) return
       void resumeWakeWord()
-    }, 1200)
+    }, 700)
   }
 
   const sendAgent = async (overrideText?: string, attached?: ComposerFile[]): Promise<void> => {
@@ -1348,7 +1348,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         return
       }
       void resumeWakeWord()
-    }, 1200)
+    }, 700)
   }
 
   const toggleVoiceMode = async (): Promise<void> => {
@@ -1368,7 +1368,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
 
     stopSpeaking()
     await pauseWakeWord()
-    await new Promise((resolve) => setTimeout(resolve, 350))
+    await new Promise((resolve) => setTimeout(resolve, 180))
 
     const mic = await ensureMicrophoneAccess()
     if (!mic.ok) {
@@ -1496,7 +1496,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     try {
       setMessages((current) => [...current, { role: 'note', text: 'Heard "Hey Voxdev"…' }])
       await pauseWakeWord()
-      await new Promise((resolve) => setTimeout(resolve, 350))
+      await new Promise((resolve) => setTimeout(resolve, 160))
       await new Promise<void>((resolve) => {
         voiceDoneRef.current = resolve
         void toggleVoiceMode().then(() => {
@@ -1505,7 +1505,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
           }
         })
       })
-      await new Promise((resolve) => setTimeout(resolve, 1200))
+      await new Promise((resolve) => setTimeout(resolve, 700))
       if (!speakingRef.current && !isSpeaking() && !voiceListenRef.current) {
         await resumeWakeWord()
       }

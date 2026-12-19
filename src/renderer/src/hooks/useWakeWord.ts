@@ -34,6 +34,7 @@ export function useWakeWord({ enabled = true, onDetected, onError }: UseWakeWord
   const loadedRef = useRef(false)
   const startedRef = useRef(false)
   const pausedRef = useRef(false)
+  const resumeWantedRef = useRef(false)
   const lastDetectAt = useRef(0)
   const ignoreUntil = useRef(0)
   const cbRef = useRef({ onDetected, onError })
@@ -43,6 +44,7 @@ export function useWakeWord({ enabled = true, onDetected, onError }: UseWakeWord
 
   const pause = useCallback(async () => {
     pausedRef.current = true
+    resumeWantedRef.current = false
     const engine = engineRef.current
     if (engine && startedRef.current) {
       startedRef.current = false
@@ -57,6 +59,7 @@ export function useWakeWord({ enabled = true, onDetected, onError }: UseWakeWord
 
   const resume = useCallback(async () => {
     pausedRef.current = false
+    resumeWantedRef.current = true
     const engine = engineRef.current
     if (!engine || startedRef.current) return
     if (!loadedRef.current) {
@@ -66,7 +69,7 @@ export function useWakeWord({ enabled = true, onDetected, onError }: UseWakeWord
     try {
       await engine.start()
       startedRef.current = true
-      ignoreUntil.current = Date.now() + 1200
+      ignoreUntil.current = Date.now() + 350
       setStatus('listening')
     } catch (error) {
       setStatus('error')
@@ -83,15 +86,15 @@ export function useWakeWord({ enabled = true, onDetected, onError }: UseWakeWord
       modelFiles: MODEL_FILES,
       baseAssetUrl: `${ASSET_BASE}openwakeword/models`,
       ortWasmPath: `${ASSET_BASE}openwakeword/ort/`,
-      detectionThreshold: 0.55,
-      cooldownMs: 4000
+      detectionThreshold: 0.42,
+      cooldownMs: 1800
     })
     engineRef.current = engine
 
     const offDetect = engine.on('detect', (payload) => {
       const now = Date.now()
       if (pausedRef.current || now < ignoreUntil.current) return
-      if (now - lastDetectAt.current < 4000) return
+      if (now - lastDetectAt.current < 1800) return
       lastDetectAt.current = now
       cbRef.current.onDetected?.(payload)
     })
@@ -110,14 +113,15 @@ export function useWakeWord({ enabled = true, onDetected, onError }: UseWakeWord
           await engine.load()
           if (cancelled) return
           loadedRef.current = true
-          if (pausedRef.current) {
+          if (pausedRef.current && !resumeWantedRef.current) {
             setStatus('paused')
             return
           }
+          pausedRef.current = false
           await engine.start()
           if (cancelled) return
           startedRef.current = true
-          ignoreUntil.current = Date.now() + 1200
+          ignoreUntil.current = Date.now() + 350
           setStatus('listening')
         } catch (error) {
           if (!cancelled) {
@@ -136,6 +140,7 @@ export function useWakeWord({ enabled = true, onDetected, onError }: UseWakeWord
       loadedRef.current = false
       startedRef.current = false
       pausedRef.current = false
+      resumeWantedRef.current = false
       engineRef.current = null
       void engine.stop().catch(() => undefined)
       setStatus('idle')

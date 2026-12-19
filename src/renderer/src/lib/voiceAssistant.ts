@@ -163,6 +163,8 @@ export function startVoiceDictation(options: {
   let cancelled = false
   let noSpeech = false
   let speechStarted = false
+  let peakRms = 0
+  let userStopped = false
   let mediaRecorder: MediaRecorder | null = null
   let stream: MediaStream | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -226,7 +228,8 @@ export function startVoiceDictation(options: {
     const blob = new Blob(chunks, { type: mime })
     cleanupStream()
 
-    if (!speechStarted || blob.size < 2500) {
+    const heardSpeech = speechStarted || (userStopped && blob.size >= 2500 && peakRms >= 0.006)
+    if (!heardSpeech || blob.size < 1200) {
       options.onNoSpeech?.()
       options.onEnd?.()
       return
@@ -267,7 +270,7 @@ export function startVoiceDictation(options: {
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
-          autoGainControl: false,
+          autoGainControl: true,
           channelCount: 1
         }
       })
@@ -300,10 +303,13 @@ export function startVoiceDictation(options: {
       // Silence VAD: ignore the first moments (click / speaker tail), require a
       // short run of speech, then stop after trailing silence. Incomplete live
       // WebM is not sent to Whisper — those partial clips garble the transcript.
-      const silenceMs = options.silenceMs ?? 1800
-      const noSpeechMs = options.noSpeechMs ?? 6000
+      const silenceMs = options.silenceMs ?? 1600
+      const noSpeechMs = options.noSpeechMs ?? 7000
       const listenStartedAt = Date.now()
       speechStarted = false
+      peakRms = 0
+      let noiseFloor = 0.003
+      let vadAlive = false
       let loudFrames = 0
       let lastVoiceAt = Date.now()
       vadCtx = new AudioContext()
@@ -314,15 +320,26 @@ export function startVoiceDictation(options: {
       const vadBuf = new Float32Array(analyser.fftSize)
       vadTimer = setInterval(() => {
         if (!mediaRecorder || mediaRecorder.state !== 'recording') return
+        if (vadCtx?.state === 'suspended') void vadCtx.resume().catch(() => undefined)
         analyser.getFloatTimeDomainData(vadBuf)
         let sum = 0
         for (let i = 0; i < vadBuf.length; i++) sum += vadBuf[i] * vadBuf[i]
         const rms = Math.sqrt(sum / vadBuf.length)
         const now = Date.now()
-        if (now - listenStartedAt < 450) return
-        if (rms > 0.018) {
+        peakRms = Math.max(peakRms, rms)
+        if (rms > 0.0008) vadAlive = true
+        if (!vadAlive && now - listenStartedAt >= 700) {
+          speechStarted = true
+          lastVoiceAt = now
+        }
+        if (now - listenStartedAt < 280) {
+          noiseFloor = Math.max(noiseFloor, rms)
+          return
+        }
+        const speechGate = Math.max(0.007, noiseFloor * 1.8)
+        if (rms > speechGate) {
           loudFrames += 1
-          if (loudFrames >= 2) {
+          if (loudFrames >= 1) {
             speechStarted = true
             lastVoiceAt = now
           }
@@ -387,8 +404,9 @@ export function startVoiceDictation(options: {
   return {
     stop: () => {
       if (stopped || cancelled) return
+      userStopped = true
       if (mediaRecorder && mediaRecorder.state === 'recording') {
-        if (!speechStarted) {
+        if (!speechStarted && peakRms < 0.006) {
           markNoSpeechAndStop()
           return
         }
