@@ -44,6 +44,7 @@ import { VoxdevWave, type VoiceState } from '../components/VoxdevWave'
 import { VoiceCaption } from '../components/VoiceCaption'
 import { useWakeWord } from '../hooks/useWakeWord'
 import { useVoiceMicSession } from '../hooks/useVoiceMicSession'
+import { withoutLiveVoiceNotes } from '../lib/voiceStatusNotes'
 import { useWordByWordCaption } from '../hooks/useWordByWordCaption'
 import { syncComposerTextareaHeight } from '../lib/composerTextarea'
 import { SettingsModal, type AppSettings } from '../components/SettingsModal'
@@ -1193,7 +1194,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     voiceTurnBusyRef.current = false
     setIsVoiceActive(false)
     setVoicePhase('idle')
-    setMessages((current) => [...current, { role: 'note', text: 'Voice stopped.' }])
+    setMessages((current) => [...withoutLiveVoiceNotes(current), { role: 'note', text: 'Voice stopped.' }])
     finishVoiceTurn()
     void releaseMicRef.current()
     window.setTimeout(() => {
@@ -1389,6 +1390,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     voiceTurnBusyRef.current = false
     voiceModeRef.current = false
     setIsVoiceActive(false)
+    setMessages((current) => withoutLiveVoiceNotes(current))
     finishVoiceTurn()
     void releaseMicRef.current()
     window.setTimeout(() => {
@@ -1575,7 +1577,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         voiceTurnBusyRef.current = false
         setIsVoiceActive(false)
         setVoicePhase('idle')
+        setMessages((current) => withoutLiveVoiceNotes(current))
         finishVoiceTurn()
+      } else {
+        setMessages((current) => withoutLiveVoiceNotes(current))
       }
     },
     onForeignRelease: () => {
