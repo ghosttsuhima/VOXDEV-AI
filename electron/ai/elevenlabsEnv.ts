@@ -26,11 +26,32 @@ export const ELEVENLABS_PROVIDER_LABEL = 'ElevenLabs'
 export const ELEVENLABS_OUTPUT_FORMAT = 'mp3_44100_128' as const
 export const ELEVENLABS_DEFAULT_VOICE_ID = 'Ms9OTvWb99V6DwRHZn6q'
 
+const extraEnvDirs: string[] = []
+
+/** Search these folders for `.env` after cwd. Used for known project roots. */
+export function setElevenLabsEnvSearchRoots(roots: string[]): void {
+  extraEnvDirs.length = 0
+  for (const root of roots) {
+    const dir = root.trim()
+    if (dir && !extraEnvDirs.includes(dir)) extraEnvDirs.push(dir)
+  }
+}
+
+export function isElevenLabsApiKey(raw: string): boolean {
+  const key = raw.trim()
+  return key.startsWith('sk_') && !key.startsWith('sk-or-')
+}
+
+function envCandidates(): string[] {
+  const files = [join(process.cwd(), '.env'), join(__dirname, '../../.env')]
+  for (const dir of extraEnvDirs) files.push(join(dir, '.env'))
+  return [...new Set(files)]
+}
+
 function envFileValue(name: string): string | null {
   const direct = process.env[name]?.trim()
   if (direct) return direct
-  const files = [join(process.cwd(), '.env'), join(__dirname, '../../.env')]
-  for (const file of files) {
+  for (const file of envCandidates()) {
     if (!existsSync(file)) continue
     const text = readFileSync(file, 'utf8')
     for (const line of text.split(/\r?\n/)) {

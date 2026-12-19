@@ -23,9 +23,12 @@ import {
 import { pinSavedAgent, pinSavedAgents } from '../ai/agentModels'
 import {
   ELEVENLABS_MODEL,
+  elevenLabsApiKey,
   elevenLabsVoiceId,
+  isElevenLabsApiKey,
   resolveElevenLabsModel,
-  resolveElevenLabsVoiceId
+  resolveElevenLabsVoiceId,
+  setElevenLabsEnvSearchRoots
 } from '../ai/elevenlabsEnv'
 
 export type { SavedAgent }
@@ -200,6 +203,9 @@ function keyFileName(provider: AiProvider): string {
 /** Dedicated TTS slot — never overwrites chat `openrouter.key`. */
 const VOICE_KEY_FILE = 'voice.key'
 
+/** Dedicated ElevenLabs slot. Kept apart so an old OpenRouter voice key can stay for STT. */
+const ELEVENLABS_KEY_FILE = 'elevenlabs.key'
+
 /** Dedicated Deepgram STT slot — never overwrites chat provider keys. */
 const DEEPGRAM_KEY_FILE = 'deepgram.key'
 
@@ -209,6 +215,10 @@ function keyPathFor(provider: AiProvider): string {
 
 function voiceKeyPath(): string {
   return join(settingsDir(), VOICE_KEY_FILE)
+}
+
+function elevenLabsKeyPath(): string {
+  return join(settingsDir(), ELEVENLABS_KEY_FILE)
 }
 
 function deepgramKeyPath(): string {
@@ -315,6 +325,14 @@ export function registerProjectSecretsRoot(projectRoot: string): string | null {
         /* ignore */
       }
     }
+    const elevenExisting = readEncryptedKey(elevenLabsKeyPath())
+    if (elevenExisting) {
+      try {
+        writeEncryptedBytes(join(secretsDir, ELEVENLABS_KEY_FILE), elevenExisting)
+      } catch {
+        /* ignore */
+      }
+    }
   }
   return secretsDir
 }
@@ -322,6 +340,10 @@ export function registerProjectSecretsRoot(projectRoot: string): string | null {
 export function getPreferredProjectRoot(): string | null {
   const roots = readProjectRoots()
   return roots[0] ?? null
+}
+
+export function listKnownProjectRoots(): string[] {
+  return readProjectRoots()
 }
 
 function projectKeyPath(provider: AiProvider, projectRoot?: string | null): string | null {
@@ -495,6 +517,72 @@ export function clearVoiceApiKey(): void {
  */
 export function getVoiceTtsApiKey(): string | null {
   return getVoiceApiKey() || getProviderApiKey('openrouter')
+}
+
+function projectElevenLabsKeyPath(projectRoot?: string | null): string | null {
+  const dir = getProjectSecretsDir(projectRoot)
+  if (!dir) return null
+  return join(dir, ELEVENLABS_KEY_FILE)
+}
+
+function mirrorElevenLabsKeyToProjects(key: string): void {
+  if (!safeStorage.isEncryptionAvailable()) return
+  for (const root of readProjectRoots()) {
+    try {
+      registerProjectSecretsRoot(root)
+      const path = projectElevenLabsKeyPath(root)
+      if (!path) continue
+      writeEncryptedBytes(path, key)
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+export function setElevenLabsApiKey(raw: string): void {
+  const key = raw.trim()
+  if (!key || !isElevenLabsApiKey(key)) return
+  ensureDir()
+  writeEncryptedBytes(elevenLabsKeyPath(), key)
+  mirrorElevenLabsKeyToProjects(key)
+}
+
+function readStoredElevenLabsKey(): string | null {
+  const primary = readEncryptedKey(elevenLabsKeyPath())
+  if (primary && isElevenLabsApiKey(primary)) return primary
+  for (const root of readProjectRoots()) {
+    const path = projectElevenLabsKeyPath(root)
+    if (!path) continue
+    const mirrored = readEncryptedKey(path)
+    if (mirrored && isElevenLabsApiKey(mirrored)) {
+      ensureDir()
+      writeEncryptedBytes(elevenLabsKeyPath(), mirrored)
+      return mirrored
+    }
+  }
+  return null
+}
+
+/**
+ * Return the ElevenLabs TTS key. If this worktree has no `.env`, import the key
+ * from a known project root `.env` or a saved ElevenLabs voice key, then keep it
+ * in encrypted settings so a later restart does not depend on that `.env`.
+ */
+export function getElevenLabsTtsKey(): string | null {
+  setElevenLabsEnvSearchRoots(readProjectRoots())
+  const stored = readStoredElevenLabsKey()
+  if (stored) return stored
+  const fromEnv = elevenLabsApiKey()?.trim() || ''
+  if (fromEnv && isElevenLabsApiKey(fromEnv)) {
+    setElevenLabsApiKey(fromEnv)
+    return fromEnv
+  }
+  const voice = getVoiceApiKey()?.trim() || ''
+  if (voice && isElevenLabsApiKey(voice)) {
+    setElevenLabsApiKey(voice)
+    return voice
+  }
+  return null
 }
 
 /** Encrypted Deepgram STT key. Separate from chat and ElevenLabs slots. */

@@ -5,6 +5,7 @@ import icon from '../resources/icon.png?asset'
 import { registerFsIpc } from './fsIpc'
 import { registerTerminalIpc } from './terminalHost'
 import { registerAiSettingsIpc } from './ai-settings/ipc'
+import { getElevenLabsTtsKey } from './ai-settings/store'
 import { registerAiIpc } from './ai/ipc'
 import { registerVoiceMicIpc } from './voiceMicLock'
 
@@ -107,6 +108,8 @@ app.whenReady().then(() => {
   registerTerminalIpc()
   registerAiSettingsIpc()
   registerAiIpc()
+  // Import a previously saved ElevenLabs key into encrypted settings when this worktree has no .env.
+  getElevenLabsTtsKey()
   registerVoiceMicIpc()
 
   ipcMain.handle('app:get-version', () => {

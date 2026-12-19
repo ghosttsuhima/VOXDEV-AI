@@ -9,8 +9,8 @@ import {
   getAiSettingsDir,
   getDefaultModel,
   getDefaultProvider,
+  getElevenLabsTtsKey,
   getSecretsLocations,
-  getVoiceApiKey,
   getVoiceSettings,
   hasDeepgramApiKey,
   hasProviderApiKey,
@@ -20,6 +20,7 @@ import {
   registerProjectSecretsRoot,
   removeSavedAgent,
   setDeepgramApiKey,
+  setElevenLabsApiKey,
   setProviderApiKey,
   setVoiceApiKey,
   upsertSavedAgent,
@@ -31,11 +32,7 @@ import {
 } from './store'
 import { detectKeyKind, providerDisplayName } from './keyFingerprint'
 import { elevenLabsVoiceId, resolveElevenLabsModel } from '../ai/elevenlabsEnv'
-import {
-  ELEVENLABS_VOICE_MODEL,
-  ELEVENLABS_VOICE_PROVIDER_LABEL,
-  resolveElevenLabsApiKey
-} from '../ai/tts'
+import { ELEVENLABS_VOICE_MODEL, ELEVENLABS_VOICE_PROVIDER_LABEL } from '../ai/tts'
 
 export type AiSettingsSnapshot = {
   provider: AiProvider
@@ -92,7 +89,7 @@ function snapshot(): AiSettingsSnapshot {
     hasGoogleKey: hasProviderApiKey('google'),
     hasOpenRouterKey: hasProviderApiKey('openrouter'),
     hasDeepgramKey: hasDeepgramApiKey(),
-    hasVoiceKey: Boolean(resolveElevenLabsApiKey(getVoiceApiKey())),
+    hasVoiceKey: Boolean(getElevenLabsTtsKey()),
     voiceProviderLabel: ELEVENLABS_VOICE_PROVIDER_LABEL,
     voiceModel: resolveElevenLabsModel(voice.model || ELEVENLABS_VOICE_MODEL),
     voice,
@@ -433,7 +430,8 @@ export function registerAiSettingsIpc(): void {
           }
         }
         setVoiceApiKey(key)
-        if (!hasVoiceApiKey()) {
+        setElevenLabsApiKey(key)
+        if (!hasVoiceApiKey() || !getElevenLabsTtsKey()) {
           return { ok: false, ...snapshot(), error: 'Voice key write did not persist' }
         }
         return { ok: true, ...snapshot() }
