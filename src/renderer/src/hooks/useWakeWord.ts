@@ -37,45 +37,70 @@ export function useWakeWord({ enabled = true, onDetected, onError }: UseWakeWord
   const resumeWantedRef = useRef(false)
   const lastDetectAt = useRef(0)
   const ignoreUntil = useRef(0)
+  const opChain = useRef(Promise.resolve())
   const cbRef = useRef({ onDetected, onError })
   useEffect(() => {
     cbRef.current = { onDetected, onError }
   })
 
+  const enqueue = useCallback((fn: () => Promise<void>) => {
+    const next = opChain.current.then(fn, fn)
+    opChain.current = next.then(
+      () => undefined,
+      () => undefined
+    )
+    return next
+  }, [])
+
   const pause = useCallback(async () => {
     pausedRef.current = true
     resumeWantedRef.current = false
-    const engine = engineRef.current
-    if (engine && startedRef.current) {
-      startedRef.current = false
-      try {
-        await engine.stop()
-      } catch {
-        /* already stopped */
+    await enqueue(async () => {
+      const engine = engineRef.current
+      if (engine && startedRef.current) {
+        startedRef.current = false
+        try {
+          await engine.stop()
+        } catch {
+          /* already stopped */
+        }
       }
-    }
-    setStatus((s) => (s === 'error' ? s : 'paused'))
-  }, [])
+      setStatus((s) => (s === 'error' ? s : 'paused'))
+    })
+  }, [enqueue])
 
   const resume = useCallback(async () => {
     pausedRef.current = false
     resumeWantedRef.current = true
-    const engine = engineRef.current
-    if (!engine || startedRef.current) return
-    if (!loadedRef.current) {
-      setStatus('loading')
-      return
-    }
-    try {
-      await engine.start()
-      startedRef.current = true
-      ignoreUntil.current = Date.now() + 350
-      setStatus('listening')
-    } catch (error) {
-      setStatus('error')
-      cbRef.current.onError?.(error instanceof Error ? error.message : String(error))
-    }
-  }, [])
+    await enqueue(async () => {
+      if (pausedRef.current) return
+      const engine = engineRef.current
+      if (!engine || startedRef.current) return
+      if (!loadedRef.current) {
+        setStatus('loading')
+        return
+      }
+      try {
+        await engine.start()
+        if (pausedRef.current) {
+          startedRef.current = false
+          try {
+            await engine.stop()
+          } catch {
+            /* already stopped */
+          }
+          setStatus((s) => (s === 'error' ? s : 'paused'))
+          return
+        }
+        startedRef.current = true
+        ignoreUntil.current = Date.now() + 350
+        setStatus('listening')
+      } catch (error) {
+        setStatus('error')
+        cbRef.current.onError?.(error instanceof Error ? error.message : String(error))
+      }
+    })
+  }, [enqueue])
 
   useEffect(() => {
     if (!enabled) return undefined
@@ -113,16 +138,37 @@ export function useWakeWord({ enabled = true, onDetected, onError }: UseWakeWord
           await engine.load()
           if (cancelled) return
           loadedRef.current = true
-          if (pausedRef.current && !resumeWantedRef.current) {
-            setStatus('paused')
-            return
-          }
-          pausedRef.current = false
-          await engine.start()
-          if (cancelled) return
-          startedRef.current = true
-          ignoreUntil.current = Date.now() + 350
-          setStatus('listening')
+          await enqueue(async () => {
+            if (cancelled) return
+            if (pausedRef.current && !resumeWantedRef.current) {
+              setStatus('paused')
+              return
+            }
+            pausedRef.current = false
+            await engine.start()
+            if (cancelled) {
+              startedRef.current = false
+              try {
+                await engine.stop()
+              } catch {
+                /* already stopped */
+              }
+              return
+            }
+            if (pausedRef.current) {
+              startedRef.current = false
+              try {
+                await engine.stop()
+              } catch {
+                /* already stopped */
+              }
+              setStatus((s) => (s === 'error' ? s : 'paused'))
+              return
+            }
+            startedRef.current = true
+            ignoreUntil.current = Date.now() + 350
+            setStatus('listening')
+          })
         } catch (error) {
           if (!cancelled) {
             setStatus('error')
@@ -145,7 +191,7 @@ export function useWakeWord({ enabled = true, onDetected, onError }: UseWakeWord
       void engine.stop().catch(() => undefined)
       setStatus('idle')
     }
-  }, [enabled])
+  }, [enabled, enqueue])
 
   return { status, pause, resume }
 }

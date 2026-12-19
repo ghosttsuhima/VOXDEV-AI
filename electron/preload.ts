@@ -312,7 +312,30 @@ const authAPI = {
     providerLabel: string
     model: string
     voiceId: string
-  }> => ipcRenderer.invoke('ai:tts-status')
+  }> => ipcRenderer.invoke('ai:tts-status'),
+
+  voiceMicId: (): Promise<number> => ipcRenderer.invoke('voice:mic-id'),
+  voiceMicState: (): Promise<{ ownerId: number | null; role: 'home' | 'ide' | null }> =>
+    ipcRenderer.invoke('voice:mic-state'),
+  voiceClaimMic: (payload: {
+    role: 'home' | 'ide'
+    steal?: boolean
+  }): Promise<{ ok: boolean; ownerId: number | null; role: 'home' | 'ide' | null }> =>
+    ipcRenderer.invoke('voice:claim-mic', payload),
+  voiceReleaseMic: (): Promise<{ ownerId: number | null; role: 'home' | 'ide' | null }> =>
+    ipcRenderer.invoke('voice:release-mic'),
+  onVoiceMicChanged: (
+    handler: (state: { ownerId: number | null; role: 'home' | 'ide' | null }) => void
+  ): (() => void) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      state: { ownerId: number | null; role: 'home' | 'ide' | null }
+    ): void => {
+      handler(state)
+    }
+    ipcRenderer.on('voice:mic-changed', listener)
+    return () => ipcRenderer.removeListener('voice:mic-changed', listener)
+  }
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

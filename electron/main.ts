@@ -6,6 +6,7 @@ import { registerFsIpc } from './fsIpc'
 import { registerTerminalIpc } from './terminalHost'
 import { registerAiSettingsIpc } from './ai-settings/ipc'
 import { registerAiIpc } from './ai/ipc'
+import { registerVoiceMicIpc } from './voiceMicLock'
 
 import {
   attachCodeServerLifecycle,
@@ -106,6 +107,7 @@ app.whenReady().then(() => {
   registerTerminalIpc()
   registerAiSettingsIpc()
   registerAiIpc()
+  registerVoiceMicIpc()
 
   ipcMain.handle('app:get-version', () => {
     return app.getVersion()

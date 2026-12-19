@@ -43,6 +43,8 @@ import {
 import { VoxdevWave, type VoiceState } from '../components/VoxdevWave'
 import { VoiceCaption } from '../components/VoiceCaption'
 import { useWakeWord } from '../hooks/useWakeWord'
+import { useVoiceMicSession } from '../hooks/useVoiceMicSession'
+import { withoutLiveVoiceNotes } from '../lib/voiceStatusNotes'
 import { useWordByWordCaption } from '../hooks/useWordByWordCaption'
 import { syncComposerTextareaHeight } from '../lib/composerTextarea'
 import { SettingsModal, type AppSettings } from '../components/SettingsModal'
@@ -309,6 +311,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   const wakeBusyRef = useRef(false)
   const speakingRef = useRef(false)
   const voiceTurnBusyRef = useRef(false)
+  const claimMicRef = useRef<(steal?: boolean) => Promise<boolean>>(async () => true)
+  const releaseMicRef = useRef<() => Promise<void>>(async () => {})
+  const foreignMicHoldRef = useRef(false)
+  const resumeWakeIfFreeRef = useRef<() => Promise<void>>(async () => {})
 
   const scrollAgentChatToBottom = (): void => {
     const root = agentChatScrollRef.current
@@ -1188,11 +1194,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     voiceTurnBusyRef.current = false
     setIsVoiceActive(false)
     setVoicePhase('idle')
-    setMessages((current) => [...current, { role: 'note', text: 'Voice stopped.' }])
+    setMessages((current) => [...withoutLiveVoiceNotes(current), { role: 'note', text: 'Voice stopped.' }])
     finishVoiceTurn()
+    void releaseMicRef.current()
     window.setTimeout(() => {
       if (voiceTurnBusyRef.current || speakingRef.current || isSpeaking() || voiceListenRef.current) return
-      void resumeWakeWord()
+      void resumeWakeIfFreeRef.current()
     }, 700)
   }
 
@@ -1383,7 +1390,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     voiceTurnBusyRef.current = false
     voiceModeRef.current = false
     setIsVoiceActive(false)
+    setMessages((current) => withoutLiveVoiceNotes(current))
     finishVoiceTurn()
+    void releaseMicRef.current()
     window.setTimeout(() => {
       if (
         voiceTurnBusyRef.current ||
@@ -1394,7 +1403,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       ) {
         return
       }
-      void resumeWakeWord()
+      void resumeWakeIfFreeRef.current()
     }, 700)
   }
 
@@ -1414,6 +1423,11 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     }
 
     stopSpeaking()
+    const claimed = await claimMicRef.current(true)
+    if (!claimed) {
+      finishVoiceTurn()
+      return
+    }
     await pauseWakeWord()
     await new Promise((resolve) => setTimeout(resolve, 180))
 
@@ -1424,7 +1438,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         { role: 'note', text: mic.error || 'Microphone unavailable' }
       ])
       finishVoiceTurn()
-      void resumeWakeWord()
+      void releaseMicRef.current()
+      void resumeWakeIfFreeRef.current()
       return
     }
 
@@ -1446,7 +1461,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         }
       ])
       finishVoiceTurn()
-      void resumeWakeWord()
+      void releaseMicRef.current()
+      void resumeWakeIfFreeRef.current()
       return
     }
 
@@ -1536,6 +1552,55 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     }
   })
 
+  const resumeWakeIfFree = async (): Promise<void> => {
+    if (foreignMicHoldRef.current) return
+    await resumeWakeWord()
+  }
+  resumeWakeIfFreeRef.current = resumeWakeIfFree
+
+  const { claim: claimMic, release: releaseMic, foreignHoldRef } = useVoiceMicSession({
+    role: 'ide',
+    onForeignHold: () => {
+      foreignMicHoldRef.current = true
+      void pauseWakeWord()
+      if (
+        voiceListenRef.current ||
+        speakingRef.current ||
+        isSpeaking() ||
+        voiceTurnBusyRef.current
+      ) {
+        stopSpeaking()
+        voiceListenRef.current?.cancel()
+        voiceListenRef.current = null
+        speakingRef.current = false
+        voiceModeRef.current = false
+        voiceTurnBusyRef.current = false
+        setIsVoiceActive(false)
+        setVoicePhase('idle')
+        setMessages((current) => withoutLiveVoiceNotes(current))
+        finishVoiceTurn()
+      } else {
+        setMessages((current) => withoutLiveVoiceNotes(current))
+      }
+    },
+    onForeignRelease: () => {
+      foreignMicHoldRef.current = false
+      if (
+        voiceTurnBusyRef.current ||
+        speakingRef.current ||
+        isSpeaking() ||
+        voiceListenRef.current ||
+        wakeBusyRef.current
+      ) {
+        return
+      }
+      void resumeWakeWord()
+    }
+  })
+  claimMicRef.current = claimMic
+  releaseMicRef.current = releaseMic
+  foreignMicHoldRef.current = foreignHoldRef.current
+
   /** "Hey Voxdev" → free the mic → run one STT command → resume wake-word listening. */
   const runVoiceCommandFromWake = async (): Promise<void> => {
     if (
@@ -1543,9 +1608,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       speakingRef.current ||
       isSpeaking() ||
       voiceListenRef.current ||
-      agentBusyRef.current
+      agentBusyRef.current ||
+      foreignMicHoldRef.current
     )
       return
+    const claimed = await claimMicRef.current(false)
+    if (!claimed) return
     wakeBusyRef.current = true
     try {
       setMessages((current) => [...current, { role: 'note', text: 'Heard "Hey Voxdev"…' }])
@@ -1561,7 +1629,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       })
       await new Promise((resolve) => setTimeout(resolve, 700))
       if (!speakingRef.current && !isSpeaking() && !voiceListenRef.current) {
-        await resumeWakeWord()
+        await resumeWakeIfFreeRef.current()
       }
     } finally {
       wakeBusyRef.current = false
