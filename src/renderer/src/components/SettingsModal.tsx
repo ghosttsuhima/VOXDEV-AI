@@ -834,7 +834,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="sm-voice-controls">
                       <button
                         type="button"
-                        className="sm-play-btn"
+                        className="sm-btn"
                         onClick={() => {
                           void (async () => {
                             const key = deepgramKeyDraft.trim()
@@ -855,7 +855,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       {hasDeepgramKey && (
                         <button
                           type="button"
-                          className="sm-play-btn"
+                          className="sm-btn"
                           onClick={() => {
                             void window.electronAPI?.aiSettingsClearDeepgramKey?.().then((snap) => {
                               setHasDeepgramKey(!!snap.hasDeepgramKey)
