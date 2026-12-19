@@ -27,19 +27,8 @@ export type SettingsTab =
 
 const MICROPHONES = ['System Default', 'Microphone Array', 'Headset']
 const VOICE_SPEEDS: AppSettings['agentVoiceSpeed'][] = ['0.75x', '1x', '1.25x', '1.5x', '2x']
-/** HeyGen Voice Turbo ids (via OpenRouter speech API). */
-const AGENT_VOICES = [
-  'nadine',
-  'tabitha',
-  'bram',
-  'gareth',
-  'noelle',
-  'meredith',
-  'sabrina',
-  'lucian',
-  'weston',
-  'vincent'
-]
+/** Default ElevenLabs voice. Main process restores this id from .env when needed. */
+const AGENT_VOICES = ['Ms9OTvWb99V6DwRHZn6q']
 const VOICE_LANGUAGES = ['Auto', 'English', 'Hindi', 'Spanish', 'French', 'German']
 
 interface SettingsModalProps {
@@ -271,7 +260,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [voiceKeyDraft, setVoiceKeyDraft] = useState('')
   const [hasVoiceKey, setHasVoiceKey] = useState(false)
   const [voiceProviderLabel, setVoiceProviderLabel] = useState(
-    'HeyGen Voice Turbo (via OpenRouter)'
+    'ElevenLabs'
   )
   const [voiceFlash, setVoiceFlash] = useState<string | null>(null)
 
@@ -300,16 +289,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
     setIsPreviewingVoice(true)
     void (async () => {
-      const sample = `This is ${settings.agentVoiceName} on HeyGen Voice Turbo.`
+      const sample = 'This is ElevenLabs.'
       if (window.electronAPI?.aiTts) {
         const result = await window.electronAPI.aiTts({
           text: sample,
           voice: settings.agentVoiceName
         })
         if (result.ok) {
-          const { playPcmBase64 } = await import('../lib/voiceAssistant')
+          const { playTtsBase64 } = await import('../lib/voiceAssistant')
           try {
-            await playPcmBase64(result.audioBase64, result.sampleRate || 44100)
+            await playTtsBase64(result.audioBase64, result.mimeType, result.sampleRate || 44100)
           } finally {
             setIsPreviewingVoice(false)
           }
@@ -763,9 +752,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="sm-row__text">
                       <strong>{voiceProviderLabel}</strong>
                       <span className="sm-subtext">
-                        OpenRouter <code>sk-or-v1…</code> key for spoken AI replies. Encrypted as{' '}
-                        <code>voice.key</code>
-                        {hasVoiceKey ? ' ✓' : ' (not set — may fall back to chat OpenRouter key)'}.
+                        ElevenLabs key stays in <code>.env</code> as <code>ELEVENLABS_API_KEY</code>.
+                        A saved <code>sk_</code> voice key is optional.
+                        {hasVoiceKey ? ' Key on file.' : ' Using the key from .env.'}
                       </span>
                     </div>
                     <input
@@ -773,7 +762,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="sm-input"
                       autoComplete="off"
                       spellCheck={false}
-                      placeholder="sk-or-v1…"
+                      placeholder="sk_…"
                       value={voiceKeyDraft}
                       onChange={(event) => setVoiceKeyDraft(event.target.value)}
                     />
@@ -901,7 +890,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           value={
                             (AGENT_VOICES as readonly string[]).includes(settings.agentVoiceName)
                               ? settings.agentVoiceName
-                              : 'nadine'
+                              : 'Ms9OTvWb99V6DwRHZn6q'
                           }
                           onChange={(event) => {
                             const next = event.target.value

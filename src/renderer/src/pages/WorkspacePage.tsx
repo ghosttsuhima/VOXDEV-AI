@@ -164,10 +164,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   }, [voiceCaption])
   const [hasVoiceKey, setHasVoiceKey] = useState(false)
   const [voiceKeyDraft, setVoiceKeyDraft] = useState('')
-  const [voiceId, setVoiceId] = useState('nadine')
-  const [voiceProviderLabel, setVoiceProviderLabel] = useState(
-    'HeyGen Voice Turbo (via OpenRouter)'
-  )
+  const [voiceId, setVoiceId] = useState('Ms9OTvWb99V6DwRHZn6q')
+  const [voiceProviderLabel, setVoiceProviderLabel] = useState('ElevenLabs')
   const [statusBarVisible, setStatusBarVisible] = useState(true)
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false)
   const [splitMode, setSplitMode] = useState<'none' | 'down' | 'right'>('none')
@@ -1033,7 +1031,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       setHasVoiceKey(!!result.hasVoiceKey)
       if (result.voiceProviderLabel) setVoiceProviderLabel(result.voiceProviderLabel)
       if (result.voice?.voiceId) setVoiceId(result.voice.voiceId)
-      flashKeySaved('HeyGen Voice Turbo key saved (encrypted).')
+      flashKeySaved('ElevenLabs voice key saved (encrypted).')
     } else {
       setMessages((current) => [
         ...current,
@@ -1962,19 +1960,19 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       <hr className="ide-center-keyform__sep" />
                       <strong>Voice TTS — {voiceProviderLabel}</strong>
                       <p>
-                        OpenRouter <code>sk-or-v1…</code> key for HeyGen Voice Turbo spoken replies.
-                        Stored as encrypted <code>voice.key</code> (does not replace chat OpenRouter).
-                        {hasVoiceKey ? ' Key on file ✓' : ' No voice key yet — chat OpenRouter can fall back.'}
+                        ElevenLabs key stays in <code>.env</code> as <code>ELEVENLABS_API_KEY</code>.
+                        A saved voice key is optional and does not replace the chat key.
+                        {hasVoiceKey ? ' Key on file.' : ' Using the key from .env.'}
                       </p>
                       <label className="ide-center-keyform__label" htmlFor="ide-home-voice-key">
-                        Voice / HeyGen key
+                        Voice / ElevenLabs key
                       </label>
                       <input
                         id="ide-home-voice-key"
                         type="password"
                         autoComplete="off"
                         spellCheck={false}
-                        placeholder="sk-or-v1…"
+                        placeholder="sk_…"
                         value={voiceKeyDraft}
                         onChange={(event) => setVoiceKeyDraft(event.target.value)}
                         onPaste={(event) => {

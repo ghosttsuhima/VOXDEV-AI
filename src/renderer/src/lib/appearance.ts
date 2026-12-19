@@ -225,7 +225,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   voiceChat: true,
   voiceFeedbackSounds: true,
   agentVoiceSpeed: '1x',
-  agentVoiceName: 'nadine',
+  agentVoiceName: 'Ms9OTvWb99V6DwRHZn6q',
   voiceLanguage: 'Auto',
   dictationKeywords: ['submit'],
   enabledModels: {

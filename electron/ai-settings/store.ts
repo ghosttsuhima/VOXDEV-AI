@@ -21,17 +21,23 @@ import {
   type SavedAgent
 } from './agents'
 import { pinSavedAgent, pinSavedAgents } from '../ai/agentModels'
+import {
+  ELEVENLABS_MODEL,
+  elevenLabsVoiceId,
+  resolveElevenLabsModel,
+  resolveElevenLabsVoiceId
+} from '../ai/elevenlabsEnv'
 
 export type { SavedAgent }
 export { defaultAgentLabel, sanitizeAgentLabel, MAX_SAVED_AGENTS }
 export type AgentLabels = Partial<Record<AiProvider, string>>
 
 export type VoiceSettings = {
-  /** Speak AI replies with HeyGen Voice Turbo (OpenRouter speech API). */
+  /** Speak AI replies with ElevenLabs. */
   enabled: boolean
-  /** HeyGen voice id (e.g. nadine). */
+  /** ElevenLabs voice id. */
   voiceId: string
-  /** OpenRouter model slug for TTS. */
+  /** ElevenLabs model id. */
   model: string
 }
 
@@ -518,21 +524,19 @@ function normalizeProvider(value: unknown): AiProvider {
 
 const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   enabled: true,
-  voiceId: 'nadine',
-  model: 'heygen/heygen-voice-1-turbo'
+  voiceId: elevenLabsVoiceId(),
+  model: ELEVENLABS_MODEL
 }
 
 function normalizeVoiceSettings(raw: unknown): VoiceSettings {
   const source =
     raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
-  const voiceId =
-    typeof source.voiceId === 'string' && source.voiceId.trim()
-      ? source.voiceId.trim().toLowerCase()
-      : DEFAULT_VOICE_SETTINGS.voiceId
-  const model =
-    typeof source.model === 'string' && source.model.trim()
-      ? source.model.trim()
-      : DEFAULT_VOICE_SETTINGS.model
+  const voiceId = resolveElevenLabsVoiceId(
+    typeof source.voiceId === 'string' ? source.voiceId : DEFAULT_VOICE_SETTINGS.voiceId
+  )
+  const model = resolveElevenLabsModel(
+    typeof source.model === 'string' ? source.model : DEFAULT_VOICE_SETTINGS.model
+  )
   return {
     enabled: source.enabled === false ? false : true,
     voiceId,
@@ -609,8 +613,17 @@ export function readAiConfig(): AiSettingsConfig {
       const raw = rawAgents[index] as { model?: unknown } | undefined
       return !raw || raw.model !== agent.model
     })
+    const rawVoice =
+      parsed.voice && typeof parsed.voice === 'object' && !Array.isArray(parsed.voice)
+        ? (parsed.voice as { voiceId?: unknown; model?: unknown })
+        : null
+    const voiceMigrated =
+      !rawVoice || rawVoice.voiceId !== voice.voiceId || rawVoice.model !== voice.model
     // Persist migration and verified model pins. Never drop saved agents.
-    if ((!Array.isArray(parsed.agents) || !parsed.agents.length || missingPins) && agents.length) {
+    if (
+      voiceMigrated ||
+      ((!Array.isArray(parsed.agents) || !parsed.agents.length || missingPins) && agents.length)
+    ) {
       writeFileSync(
         path,
         JSON.stringify({ provider, model, agentLabels, agents, activeAgentId, voice }, null, 2),

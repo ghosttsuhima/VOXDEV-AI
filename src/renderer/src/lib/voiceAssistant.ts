@@ -18,7 +18,7 @@ type PlaybackSession = {
 let activePlayback: PlaybackSession | null = null
 let speakGeneration = 0
 
-/** Immediately halt HeyGen / PCM Web Audio playback. */
+/** Immediately halt ElevenLabs playback. */
 export function stopSpeaking(): void {
   speakGeneration += 1
   const session = activePlayback
@@ -447,6 +447,54 @@ export async function playPcmBase64(
   return { stopped: stopped || speakGeneration !== myGen }
 }
 
+/** Play ElevenLabs MP3, or raw PCM if an older reply is still cached. */
+export async function playTtsBase64(
+  audioBase64: string,
+  mimeType?: string,
+  sampleRate = 44100
+): Promise<{ stopped: boolean }> {
+  const mime = (mimeType || '').toLowerCase()
+  if (!mime.includes('mpeg') && !mime.includes('mp3')) {
+    return playPcmBase64(audioBase64, sampleRate)
+  }
+
+  stopSpeaking()
+  const myGen = speakGeneration
+  const binary = atob(audioBase64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+
+  const audioCtx = new AudioContext()
+  const buffer = await audioCtx.decodeAudioData(bytes.buffer.slice(0))
+  const source = audioCtx.createBufferSource()
+  source.buffer = buffer
+  source.connect(audioCtx.destination)
+
+  const stopped = await new Promise<boolean>((resolve, reject) => {
+    const finish = (wasStopped: boolean): void => {
+      if (activePlayback?.source === source) activePlayback = null
+      void audioCtx.close().finally(() => resolve(wasStopped))
+    }
+    activePlayback = {
+      ctx: audioCtx,
+      source,
+      resolve: () => finish(true)
+    }
+    source.onended = () => {
+      finish(speakGeneration !== myGen)
+    }
+    try {
+      source.start(0)
+    } catch (error) {
+      activePlayback = null
+      void audioCtx.close()
+      reject(error instanceof Error ? error : new Error(String(error)))
+    }
+  })
+
+  return { stopped: stopped || speakGeneration !== myGen }
+}
+
 export async function speakAssistantReply(
   text: string,
   voiceId?: string
@@ -462,7 +510,11 @@ export async function speakAssistantReply(
   })
   if (!result.ok) return { ok: false, error: result.error }
   try {
-    const played = await playPcmBase64(result.audioBase64, result.sampleRate || 44100)
+    const played = await playTtsBase64(
+      result.audioBase64,
+      result.mimeType,
+      result.sampleRate || 44100
+    )
     return { ok: true, providerLabel: result.providerLabel, stopped: played.stopped }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }

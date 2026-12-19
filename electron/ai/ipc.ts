@@ -18,8 +18,6 @@ import {
   getProviderApiKey,
   getVoiceApiKey,
   getVoiceSettings,
-  getVoiceTtsApiKey,
-  hasVoiceApiKey,
   listSavedAgents,
   readAiConfig,
   findAgentByName,
@@ -38,11 +36,13 @@ import {
   type AutoAgent
 } from './autoRouter'
 import {
-  HEYGEN_VOICE_PROVIDER_LABEL,
-  HEYGEN_VOICE_TURBO_MODEL,
-  synthesizeHeygenVoiceTurbo,
+  ELEVENLABS_VOICE_MODEL,
+  ELEVENLABS_VOICE_PROVIDER_LABEL,
+  resolveElevenLabsApiKey,
+  synthesizeElevenLabs,
   type TtsResult
 } from './tts'
+import { resolveElevenLabsModel } from './elevenlabsEnv'
 import { transcribeSpeech, type SttResult } from './stt'
 import {
   assertKeyMatchesProvider,
@@ -260,22 +260,22 @@ export function registerAiIpc(): void {
       if (voiceCfg.enabled === false) {
         return { ok: false, error: 'Voice replies are disabled in settings' }
       }
-      const apiKey = getVoiceTtsApiKey()
+      const apiKey = resolveElevenLabsApiKey(getVoiceApiKey())
       if (!apiKey) {
         return {
           ok: false,
-          error: `${HEYGEN_VOICE_PROVIDER_LABEL} key not set. Add an OpenRouter (sk-or-v1) key under Voice / HeyGen in settings.`
+          error: `${ELEVENLABS_VOICE_PROVIDER_LABEL} key not set. Add ELEVENLABS_API_KEY in .env.`
         }
       }
       const voice =
         typeof payload?.voice === 'string' && payload.voice.trim()
           ? payload.voice
           : voiceCfg.voiceId
-      return synthesizeHeygenVoiceTurbo({
+      return synthesizeElevenLabs({
         text,
         apiKey,
         voice,
-        model: voiceCfg.model || HEYGEN_VOICE_TURBO_MODEL
+        model: resolveElevenLabsModel(voiceCfg.model || ELEVENLABS_VOICE_MODEL)
       })
     }
   )
@@ -293,10 +293,10 @@ export function registerAiIpc(): void {
     return {
       ok: true,
       enabled: voice.enabled !== false,
-      hasVoiceKey: hasVoiceApiKey(),
+      hasVoiceKey: Boolean(resolveElevenLabsApiKey(getVoiceApiKey())),
       hasFallbackOpenRouterKey: Boolean(getProviderApiKey('openrouter')),
-      providerLabel: HEYGEN_VOICE_PROVIDER_LABEL,
-      model: voice.model || HEYGEN_VOICE_TURBO_MODEL,
+      providerLabel: ELEVENLABS_VOICE_PROVIDER_LABEL,
+      model: resolveElevenLabsModel(voice.model || ELEVENLABS_VOICE_MODEL),
       voiceId: voice.voiceId
     }
   })

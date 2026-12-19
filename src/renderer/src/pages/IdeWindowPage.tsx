@@ -265,10 +265,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   const [hasOpenRouterKey, setHasOpenRouterKey] = useState(false)
   const [hasVoiceKey, setHasVoiceKey] = useState(false)
   const [voiceKeyDraft, setVoiceKeyDraft] = useState('')
-  const [voiceId, setVoiceId] = useState('nadine')
-  const [voiceProviderLabel, setVoiceProviderLabel] = useState(
-    'HeyGen Voice Turbo (via OpenRouter)'
-  )
+  const [voiceId, setVoiceId] = useState('Ms9OTvWb99V6DwRHZn6q')
+  const [voiceProviderLabel, setVoiceProviderLabel] = useState('ElevenLabs')
   const [isVoiceActive, setIsVoiceActive] = useState(false)
   const [voicePhase, setVoicePhase] = useState<VoicePhase>('idle')
   const {
@@ -1352,7 +1350,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       ...current,
       {
         role: 'note',
-        text: 'Listening… click mic again when done (Groq Whisper STT → HeyGen TTS).'
+        text: 'Listening… click mic again when done (Groq Whisper STT → ElevenLabs TTS).'
       }
     ])
 
@@ -1478,7 +1476,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       setHasVoiceKey(!!result.hasVoiceKey)
       if (result.voiceProviderLabel) setVoiceProviderLabel(result.voiceProviderLabel)
       if (result.voice?.voiceId) setVoiceId(result.voice.voiceId)
-      showToast('HeyGen Voice Turbo key saved (encrypted).')
+      showToast('ElevenLabs voice key saved (encrypted).')
     } else {
       showToast(result.error || 'Voice key save failed')
     }
@@ -2371,17 +2369,17 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                 <hr className="iwp-agent-keyform__sep" />
                 <strong>Voice TTS — {voiceProviderLabel}</strong>
                 <p className="iwp-agent-keyform__hint">
-                  OpenRouter <code>sk-or-v1…</code> for HeyGen Voice Turbo. Separate encrypted{' '}
-                  <code>voice.key</code>
-                  {hasVoiceKey ? ' ✓' : ' (optional — falls back to chat OpenRouter key)'}.
+                  ElevenLabs key lives in <code>.env</code> as <code>ELEVENLABS_API_KEY</code>. A saved{' '}
+                  <code>sk_</code> voice key is optional.
+                  {hasVoiceKey ? ' Key on file.' : ' Using the key from .env.'}
                 </p>
-                <label htmlFor="iwp-voice-key">Voice / HeyGen key</label>
+                <label htmlFor="iwp-voice-key">Voice / ElevenLabs key</label>
                 <input
                   id="iwp-voice-key"
                   type="password"
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder="sk-or-v1…"
+                  placeholder="sk_…"
                   value={voiceKeyDraft}
                   onChange={(event) => setVoiceKeyDraft(event.target.value)}
                   onPaste={(event) => {
