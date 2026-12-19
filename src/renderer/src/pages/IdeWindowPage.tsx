@@ -44,7 +44,7 @@ import { VoxdevWave, type VoiceState } from '../components/VoxdevWave'
 import { VoiceCaption } from '../components/VoiceCaption'
 import { useWakeWord } from '../hooks/useWakeWord'
 import { useVoiceMicSession } from '../hooks/useVoiceMicSession'
-import { heardWakeNote, withoutLiveVoiceNotes } from '../lib/voiceStatusNotes'
+import { commandFromVoiceTranscript, heardWakeNote, withoutLiveVoiceNotes } from '../lib/voiceStatusNotes'
 import { useWordByWordCaption } from '../hooks/useWordByWordCaption'
 import { syncComposerTextareaHeight } from '../lib/composerTextarea'
 import { SettingsModal, type AppSettings } from '../components/SettingsModal'
@@ -305,6 +305,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   const agentMessagesEndRef = useRef<HTMLDivElement | null>(null)
   const agentDraftRef = useRef<HTMLTextAreaElement | null>(null)
   const voiceListenRef = useRef<VoiceListenHandle | null>(null)
+  const wakeListenRetryRef = useRef(0)
   const voiceModeRef = useRef(false)
   const voiceDoneRef = useRef<(() => void) | null>(null)
   const wakeActionRef = useRef<(phrase?: string) => void>(() => {})
@@ -1434,6 +1435,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     await pauseWakeWord()
     if (!opts?.fromWake) {
       await new Promise((resolve) => setTimeout(resolve, 180))
+    } else {
+      // Let the wake word finish before the command recorder starts.
+      await new Promise((resolve) => setTimeout(resolve, 550))
     }
 
     const mic = opts?.fromWake ? { ok: true as const } : await ensureMicrophoneAccess()
@@ -1486,6 +1490,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
 
     const handle = startVoiceDictation({
       lang: settings.voiceLanguage,
+      ignoreSpeechMs: opts?.fromWake ? 450 : 280,
       onPhase: (phase) => {
         setVoicePhase(phase)
         if (phase === 'transcribing') {
@@ -1495,7 +1500,28 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       onPartial: (partial) => {
         if (partial && partial !== 'Transcribing…') pushCaption(partial)
       },
-      onFinal: (finalText) => {
+      onFinal: (rawText) => {
+        const finalText = commandFromVoiceTranscript(rawText)
+        if (!finalText) {
+          resetCaption()
+          stopVoiceListen()
+          voiceListenRef.current = null
+          if (opts?.fromWake && wakeListenRetryRef.current < 1) {
+            wakeListenRetryRef.current += 1
+            voiceTurnBusyRef.current = false
+            setIsVoiceActive(false)
+            void toggleVoiceMode({ fromWake: true })
+            return
+          }
+          setVoicePhase('idle')
+          setMessages((current) => [
+            ...current,
+            { role: 'note', text: "Didn't hear a finished question. Mic is idle until you speak again." }
+          ])
+          endVoiceTurn()
+          return
+        }
+        wakeListenRetryRef.current = 0
         pushCaption(finalText)
         void (async () => {
           try {
@@ -1620,6 +1646,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     const claimed = await claimMicRef.current(false)
     if (!claimed) return
     wakeBusyRef.current = true
+    wakeListenRetryRef.current = 0
     try {
       setMessages((current) => [...current, { role: 'note', text: heardWakeNote(phrase) }])
       await pauseWakeWord()

@@ -22,3 +22,38 @@ export function heardWakeNote(phrase?: string): string {
   if (raw.includes('hey')) return 'Heard "Hey Voxdev"…'
   return 'Heard "Voxdev"…'
 }
+
+function normalizeVoiceText(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+const WAKE_ONLY =
+  /^(?:hey )?(?:vox ?dev|voxdev|vox staff|vox dave|box dev|fox dev|vox)$/
+
+/** True when STT only heard the wake word, including common mishears such as "Hey, Vox Staff." */
+export function isWakeOnlyTranscript(text: string): boolean {
+  return WAKE_ONLY.test(normalizeVoiceText(text))
+}
+
+/** Drop a leading wake phrase so "Voxdev, list files" stays a command. */
+export function stripLeadingWakePhrase(text: string): string {
+  return text
+    .replace(
+      /^\s*(?:hey[,.]?\s+)?(?:vox\s*dev|voxdev|vox\s*staff|vox\s*dave|box\s*dev|fox\s*dev)(?:\s+dev)?[,.:;!\-\s]*/i,
+      ''
+    )
+    .trim()
+}
+
+/** Command text from a voice turn. Wake-only transcripts become empty and must not be sent. */
+export function commandFromVoiceTranscript(text: string): string {
+  if (isWakeOnlyTranscript(text)) return ''
+  const stripped = stripLeadingWakePhrase(text)
+  if (!stripped || isWakeOnlyTranscript(stripped)) return ''
+  return stripped
+}

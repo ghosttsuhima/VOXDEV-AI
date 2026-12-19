@@ -144,6 +144,8 @@ export function startVoiceDictation(options: {
   silenceMs?: number
   /** Abort with onNoSpeech if nothing is heard within this window (default 2500). */
   noSpeechMs?: number
+  /** Ignore speech energy at the start so a wake-word tail is not treated as the command. */
+  ignoreSpeechMs?: number
   /** Fired when recording aborted because no speech was heard. */
   onNoSpeech?: () => void
   onPhase?: (phase: Exclude<VoicePhase, 'idle' | 'speaking'>) => void
@@ -305,6 +307,7 @@ export function startVoiceDictation(options: {
       // WebM is not sent to Whisper — those partial clips garble the transcript.
       const silenceMs = options.silenceMs ?? 1600
       const noSpeechMs = options.noSpeechMs ?? 7000
+      const ignoreSpeechMs = Math.max(280, options.ignoreSpeechMs ?? 280)
       const listenStartedAt = Date.now()
       speechStarted = false
       peakRms = 0
@@ -328,11 +331,11 @@ export function startVoiceDictation(options: {
         const now = Date.now()
         peakRms = Math.max(peakRms, rms)
         if (rms > 0.0008) vadAlive = true
-        if (!vadAlive && now - listenStartedAt >= 700) {
+        if (!vadAlive && now - listenStartedAt >= 700 && peakRms >= 0.006) {
           speechStarted = true
           lastVoiceAt = now
         }
-        if (now - listenStartedAt < 280) {
+        if (now - listenStartedAt < ignoreSpeechMs) {
           noiseFloor = Math.max(noiseFloor, rms)
           return
         }
