@@ -24,6 +24,7 @@ export type SavedAgent = {
   id: string
   name: string
   provider: 'groq' | 'google' | 'openrouter'
+  model?: string
 }
 
 export type VoiceSettings = {
@@ -44,6 +45,7 @@ export type AiSettingsSnapshot = {
   hasGroqKey: boolean
   hasGoogleKey: boolean
   hasOpenRouterKey: boolean
+  hasDeepgramKey: boolean
   hasVoiceKey: boolean
   voiceProviderLabel: string
   voiceModel: string
@@ -154,6 +156,10 @@ export interface ElectronAPI {
     error?: string
   }>
   aiSettingsSetModel?: (payload: { model: string }) => Promise<AiSettingsSnapshot>
+  aiSettingsSetDeepgramKey?: (payload: {
+    key: string
+  }) => Promise<AiSettingsSnapshot & { ok: boolean; error?: string }>
+  aiSettingsClearDeepgramKey?: () => Promise<AiSettingsSnapshot & { ok: boolean; error?: string }>
   aiSettingsSetVoiceKey?: (payload: {
     key: string
   }) => Promise<AiSettingsSnapshot & { ok: boolean; error?: string }>
@@ -181,6 +187,7 @@ export interface ElectronAPI {
     file?: { name: string; path?: string; content: string; version?: number } | null
     model?: string
     provider?: 'groq' | 'google' | 'openrouter'
+    workspaceRoot?: string
   }) => Promise<
     | {
         ok: true
@@ -194,12 +201,27 @@ export interface ElectronAPI {
           version?: number
           diffPreview: string
         }
+        fileAction?: {
+          id: string
+          kind: 'write' | 'delete' | 'mkdir'
+          path: string
+          originalContent: string
+          proposedContent: string
+          isDirectory: boolean
+          diffPreview: string
+        }
         switchedFrom?: { name: string; provider: 'groq' | 'google' | 'openrouter' }
         switchedTo?: { id: string; name: string; provider: 'groq' | 'google' | 'openrouter' }
+        autoRoute?: string
+        autoAgent?: { id: string; name: string; provider: 'groq' | 'google' | 'openrouter'; model: string }
       }
     | { ok: false; error: string }
   >
   aiClearHistory?: () => Promise<{ ok: boolean }>
+  aiApplyFileAction?: (payload: {
+    id: string
+    approve: boolean
+  }) => Promise<{ ok: true; text: string } | { ok: false; error: string }>
   aiStt?: (payload: {
     audioBase64: string
     format?: string
@@ -208,18 +230,20 @@ export interface ElectronAPI {
     | {
         ok: true
         text: string
-        backend: 'groq' | 'openrouter'
+        backend: 'deepgram' | 'groq' | 'openrouter' | 'gemini'
         model: string
         providerLabel: string
       }
-    | { ok: false; error: string; status?: number; backend?: 'groq' | 'openrouter' }
+    | { ok: false; error: string; status?: number; backend?: 'deepgram' | 'groq' | 'openrouter' | 'gemini' }
   >
   aiSttStatus?: () => Promise<{
     ok: true
+    hasDeepgramKey: boolean
     hasGroqKey: boolean
+    hasGoogleKey: boolean
     hasOpenRouterKey: boolean
     hasVoiceKey: boolean
-    preferredBackend: 'groq' | 'openrouter' | null
+    preferredBackend: 'deepgram' | 'groq' | 'gemini' | 'openrouter' | null
   }>
   aiTts?: (payload: {
     text: string

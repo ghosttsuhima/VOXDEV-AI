@@ -1,4 +1,4 @@
-/** Cloud STT via MediaRecorder + Groq Whisper / OpenRouter (not Chromium Web Speech). */
+/** Cloud STT via MediaRecorder + Deepgram nova-3, then Groq Whisper (not Chromium Web Speech). */
 
 export type VoicePhase = 'idle' | 'listening' | 'transcribing' | 'speaking'
 
@@ -18,7 +18,7 @@ type PlaybackSession = {
 let activePlayback: PlaybackSession | null = null
 let speakGeneration = 0
 
-/** Immediately halt HeyGen / PCM Web Audio playback. */
+/** Immediately halt ElevenLabs playback. */
 export function stopSpeaking(): void {
   speakGeneration += 1
   const session = activePlayback
@@ -100,6 +100,18 @@ export async function ensureMicrophoneAccess(): Promise<{ ok: boolean; error?: s
   }
 }
 
+/**
+ * Auto omits a forced language so English speech stays English.
+ * Main-process STT rewrites any Urdu/Arabic result to Hindi.
+ */
+export function sttLanguageCode(language?: string): string | undefined {
+  const raw = (language || '').trim()
+  if (!raw || raw === 'Auto') return undefined
+  if (raw === 'Hindi' || raw === 'hi-IN' || raw === 'hi') return 'hi'
+  if (raw === 'English' || raw === 'en-IN' || raw === 'en') return 'en'
+  return raw.slice(0, 2).toLowerCase()
+}
+
 export async function transcribeAudioBlob(
   blob: Blob,
   language?: string
@@ -110,17 +122,18 @@ export async function transcribeAudioBlob(
   if (!blob.size) return { ok: false, error: 'Empty recording' }
   const audioBase64 = await blobToBase64(blob)
   const format = formatFromMime(blob.type || 'audio/webm')
+  const languageCode = sttLanguageCode(language)
   const result = await window.electronAPI.aiStt({
     audioBase64,
     format,
-    ...(language && language !== 'Auto' ? { language } : {})
+    ...(languageCode ? { language: languageCode } : {})
   })
   if (!result.ok) return { ok: false, error: result.error }
   return { ok: true, text: result.text, providerLabel: result.providerLabel }
 }
 
 /**
- * Record from the mic, then transcribe with Groq Whisper / OpenRouter.
+ * Record from the mic, then transcribe with Deepgram nova-3, then Groq Whisper.
  * Click stop (or auto maxMs) to end listening and start transcription.
  * Does not use webkitSpeechRecognition (fails with "network" in Electron).
  */
@@ -149,43 +162,31 @@ export function startVoiceDictation(options: {
   let stopped = false
   let cancelled = false
   let noSpeech = false
+  let speechStarted = false
+  let peakRms = 0
+  let userStopped = false
   let mediaRecorder: MediaRecorder | null = null
   let stream: MediaStream | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
   let vadTimer: ReturnType<typeof setInterval> | null = null
   let vadCtx: AudioContext | null = null
-  let partialGen = 0
-  let partialInFlight = false
-  let lastPartialAt = 0
   const chunks: BlobPart[] = []
-  const sttLang =
-    options.lang === 'Hindi' || options.lang === 'hi-IN' || options.lang === 'hi'
-      ? 'hi'
-      : options.lang && options.lang !== 'Auto' && options.lang !== 'en-IN' && options.lang !== 'en'
-        ? options.lang.slice(0, 2).toLowerCase()
-        : 'en'
+  const sttLang = options.lang
 
-  const snapshotPartial = async (): Promise<void> => {
-    if (cancelled || stopped || partialInFlight || chunks.length === 0) return
-    const now = Date.now()
-    if (now - lastPartialAt < 1600) return
-    const mime = mediaRecorder?.mimeType || 'audio/webm'
-    const blob = new Blob(chunks.slice(), { type: mime })
-    if (blob.size < 4000) {
-      lastPartialAt = now - 1100
-      return
-    }
-    lastPartialAt = now
-    partialInFlight = true
-    const gen = partialGen
-    try {
-      const result = await transcribeAudioBlob(blob, sttLang)
-      if (gen !== partialGen || cancelled || stopped) return
-      if (result.ok && result.text.trim()) options.onPartial?.(result.text.trim())
-    } catch {
-      /* live caption is best-effort; the final transcript still runs */
-    } finally {
-      if (gen === partialGen) partialInFlight = false
+  const markNoSpeechAndStop = (): void => {
+    noSpeech = true
+    cancelled = true
+    if (mediaRecorder && mediaRecorder.state === 'recording') {
+      try {
+        mediaRecorder.requestData()
+      } catch {
+        /* ignore */
+      }
+      try {
+        mediaRecorder.stop()
+      } catch {
+        /* ignore */
+      }
     }
   }
 
@@ -221,12 +222,18 @@ export function startVoiceDictation(options: {
       options.onEnd?.()
       return
     }
-    partialGen += 1
     options.onPhase?.('transcribing')
 
     const mime = recorder.mimeType || 'audio/webm'
     const blob = new Blob(chunks, { type: mime })
     cleanupStream()
+
+    const heardSpeech = speechStarted || (userStopped && blob.size >= 2500 && peakRms >= 0.006)
+    if (!heardSpeech || blob.size < 1200) {
+      options.onNoSpeech?.()
+      options.onEnd?.()
+      return
+    }
 
     try {
       const result = await transcribeAudioBlob(blob, sttLang)
@@ -263,6 +270,7 @@ export function startVoiceDictation(options: {
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
+          autoGainControl: true,
           channelCount: 1
         }
       })
@@ -292,11 +300,17 @@ export function startVoiceDictation(options: {
       options.onPartial?.('')
       mediaRecorder.start(250)
 
-      // Silence VAD: stop & transcribe after `silenceMs` of quiet once speech
-      // starts; abort via onNoSpeech if nothing is heard within `noSpeechMs`.
-      const silenceMs = options.silenceMs ?? 2500
-      const noSpeechMs = options.noSpeechMs ?? 2500
-      let speechStarted = false
+      // Silence VAD: ignore the first moments (click / speaker tail), require a
+      // short run of speech, then stop after trailing silence. Incomplete live
+      // WebM is not sent to Whisper — those partial clips garble the transcript.
+      const silenceMs = options.silenceMs ?? 1600
+      const noSpeechMs = options.noSpeechMs ?? 7000
+      const listenStartedAt = Date.now()
+      speechStarted = false
+      peakRms = 0
+      let noiseFloor = 0.003
+      let vadAlive = false
+      let loudFrames = 0
       let lastVoiceAt = Date.now()
       vadCtx = new AudioContext()
       void vadCtx.resume().catch(() => undefined)
@@ -306,21 +320,42 @@ export function startVoiceDictation(options: {
       const vadBuf = new Float32Array(analyser.fftSize)
       vadTimer = setInterval(() => {
         if (!mediaRecorder || mediaRecorder.state !== 'recording') return
+        if (vadCtx?.state === 'suspended') void vadCtx.resume().catch(() => undefined)
         analyser.getFloatTimeDomainData(vadBuf)
         let sum = 0
         for (let i = 0; i < vadBuf.length; i++) sum += vadBuf[i] * vadBuf[i]
         const rms = Math.sqrt(sum / vadBuf.length)
         const now = Date.now()
-        if (rms > 0.015) {
+        peakRms = Math.max(peakRms, rms)
+        if (rms > 0.0008) vadAlive = true
+        if (!vadAlive && now - listenStartedAt >= 700) {
           speechStarted = true
           lastVoiceAt = now
         }
+        if (now - listenStartedAt < 280) {
+          noiseFloor = Math.max(noiseFloor, rms)
+          return
+        }
+        const speechGate = Math.max(0.007, noiseFloor * 1.8)
+        if (rms > speechGate) {
+          loudFrames += 1
+          if (loudFrames >= 1) {
+            speechStarted = true
+            lastVoiceAt = now
+          }
+        } else {
+          loudFrames = 0
+        }
         const silentFor = now - lastVoiceAt
-        if (speechStarted && now - lastVoiceAt < silenceMs) void snapshotPartial()
-        if (speechStarted ? silentFor >= silenceMs : silentFor >= noSpeechMs) {
+        if (speechStarted ? silentFor >= silenceMs : now - listenStartedAt >= noSpeechMs) {
           if (!speechStarted) {
-            noSpeech = true
-            cancelled = true
+            markNoSpeechAndStop()
+            return
+          }
+          try {
+            mediaRecorder.requestData()
+          } catch {
+            /* ignore */
           }
           try {
             mediaRecorder.stop()
@@ -330,9 +365,18 @@ export function startVoiceDictation(options: {
         }
       }, 100)
 
-      const maxMs = options.maxMs ?? 12000
+      const maxMs = options.maxMs ?? 16000
       timer = setTimeout(() => {
         if (mediaRecorder && mediaRecorder.state === 'recording') {
+          if (!speechStarted) {
+            markNoSpeechAndStop()
+            return
+          }
+          try {
+            mediaRecorder.requestData()
+          } catch {
+            /* ignore */
+          }
           try {
             mediaRecorder.stop()
           } catch {
@@ -360,7 +404,17 @@ export function startVoiceDictation(options: {
   return {
     stop: () => {
       if (stopped || cancelled) return
+      userStopped = true
       if (mediaRecorder && mediaRecorder.state === 'recording') {
+        if (!speechStarted && peakRms < 0.006) {
+          markNoSpeechAndStop()
+          return
+        }
+        try {
+          mediaRecorder.requestData()
+        } catch {
+          /* ignore */
+        }
         try {
           mediaRecorder.stop()
         } catch {
@@ -447,6 +501,54 @@ export async function playPcmBase64(
   return { stopped: stopped || speakGeneration !== myGen }
 }
 
+/** Play ElevenLabs MP3, or raw PCM if an older reply is still cached. */
+export async function playTtsBase64(
+  audioBase64: string,
+  mimeType?: string,
+  sampleRate = 44100
+): Promise<{ stopped: boolean }> {
+  const mime = (mimeType || '').toLowerCase()
+  if (!mime.includes('mpeg') && !mime.includes('mp3')) {
+    return playPcmBase64(audioBase64, sampleRate)
+  }
+
+  stopSpeaking()
+  const myGen = speakGeneration
+  const binary = atob(audioBase64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+
+  const audioCtx = new AudioContext()
+  const buffer = await audioCtx.decodeAudioData(bytes.buffer.slice(0))
+  const source = audioCtx.createBufferSource()
+  source.buffer = buffer
+  source.connect(audioCtx.destination)
+
+  const stopped = await new Promise<boolean>((resolve, reject) => {
+    const finish = (wasStopped: boolean): void => {
+      if (activePlayback?.source === source) activePlayback = null
+      void audioCtx.close().finally(() => resolve(wasStopped))
+    }
+    activePlayback = {
+      ctx: audioCtx,
+      source,
+      resolve: () => finish(true)
+    }
+    source.onended = () => {
+      finish(speakGeneration !== myGen)
+    }
+    try {
+      source.start(0)
+    } catch (error) {
+      activePlayback = null
+      void audioCtx.close()
+      reject(error instanceof Error ? error : new Error(String(error)))
+    }
+  })
+
+  return { stopped: stopped || speakGeneration !== myGen }
+}
+
 export async function speakAssistantReply(
   text: string,
   voiceId?: string
@@ -456,13 +558,18 @@ export async function speakAssistantReply(
   if (!window.electronAPI?.aiTts) {
     return { ok: false, error: 'TTS IPC unavailable' }
   }
+  stopSpeaking()
   const result = await window.electronAPI.aiTts({
     text: trimmed,
     ...(voiceId ? { voice: voiceId } : {})
   })
   if (!result.ok) return { ok: false, error: result.error }
   try {
-    const played = await playPcmBase64(result.audioBase64, result.sampleRate || 44100)
+    const played = await playTtsBase64(
+      result.audioBase64,
+      result.mimeType,
+      result.sampleRate || 44100
+    )
     return { ok: true, providerLabel: result.providerLabel, stopped: played.stopped }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }

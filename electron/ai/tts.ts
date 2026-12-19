@@ -1,29 +1,25 @@
-import { OPENROUTER_API_BASE } from './openrouter/ask'
+import {
+  ELEVENLABS_MODEL,
+  ELEVENLABS_OUTPUT_FORMAT,
+  ELEVENLABS_PROVIDER_LABEL,
+  elevenLabsApiKey,
+  elevenLabsModelChain,
+  elevenLabsVoiceId,
+  resolveElevenLabsVoiceId
+} from './elevenlabsEnv'
 
-/** HeyGen Voice Turbo is exposed through OpenRouter’s speech API (not a native HeyGen sk- key). */
-export const HEYGEN_VOICE_TURBO_MODEL = 'heygen/heygen-voice-1-turbo'
-export const HEYGEN_VOICE_PROVIDER_LABEL = 'HeyGen Voice Turbo (via OpenRouter)'
-export const HEYGEN_PCM_SAMPLE_RATE = 44100
+export const ELEVENLABS_VOICE_MODEL = ELEVENLABS_MODEL
+export const ELEVENLABS_VOICE_PROVIDER_LABEL = ELEVENLABS_PROVIDER_LABEL
+export const ELEVENLABS_MP3_SAMPLE_RATE = 44100
 
-export const HEYGEN_DEFAULT_VOICES = [
-  'nadine',
-  'tabitha',
-  'bram',
-  'gareth',
-  'noelle',
-  'meredith',
-  'sabrina',
-  'lucian',
-  'weston',
-  'vincent'
-] as const
-
-export type HeygenVoiceId = (typeof HEYGEN_DEFAULT_VOICES)[number]
+/** Kept so older settings snapshots still type-check. */
+export const HEYGEN_DEFAULT_VOICES = [elevenLabsVoiceId()] as const
+export const HEYGEN_VOICE_PROVIDER_LABEL = ELEVENLABS_PROVIDER_LABEL
+export const HEYGEN_VOICE_TURBO_MODEL = ELEVENLABS_MODEL
 
 export type TtsResult =
   | {
       ok: true
-      /** Raw PCM (s16le mono) as base64 — play at HEYGEN_PCM_SAMPLE_RATE. */
       audioBase64: string
       mimeType: string
       sampleRate: number
@@ -34,17 +30,90 @@ export type TtsResult =
     }
   | { ok: false; error: string; status?: number }
 
-export function normalizeHeygenVoiceId(raw?: string | null): HeygenVoiceId {
-  const v = (raw || '').trim().toLowerCase()
-  if ((HEYGEN_DEFAULT_VOICES as readonly string[]).includes(v)) return v as HeygenVoiceId
-  return 'nadine'
+function isElevenLabsKey(raw: string): boolean {
+  return raw.startsWith('sk_') && !raw.startsWith('sk-or-')
 }
 
-/**
- * Synthesize speech via OpenRouter `/api/v1/audio/speech` with HeyGen Voice Turbo.
- * Success body is raw PCM bytes (44.1 kHz mono); errors are JSON.
- */
-export async function synthesizeHeygenVoiceTurbo(input: {
+/** `.env` first. A saved voice key is used only when it is an ElevenLabs key. */
+export function resolveElevenLabsApiKey(savedVoiceKey?: string | null): string | null {
+  const fromEnv = elevenLabsApiKey()
+  if (fromEnv) return fromEnv
+  const saved = savedVoiceKey?.trim() || ''
+  if (saved && isElevenLabsKey(saved)) return saved
+  return null
+}
+
+function errorMessage(status: number, body: string): string {
+  try {
+    const parsed = JSON.parse(body) as {
+      detail?: { message?: string; status?: string } | string
+      message?: string
+    }
+    if (typeof parsed.detail === 'string' && parsed.detail.trim()) return parsed.detail
+    if (parsed.detail && typeof parsed.detail === 'object' && parsed.detail.message) {
+      return parsed.detail.message
+    }
+    if (parsed.message) return parsed.message
+  } catch {
+    /* keep raw */
+  }
+  return body.slice(0, 400) || `TTS HTTP ${status}`
+}
+
+function isMissingModel(status: number, message: string): boolean {
+  const lower = message.toLowerCase()
+  return (
+    (status === 400 || status === 404) &&
+    lower.includes('model') &&
+    (lower.includes('does not exist') || lower.includes('not found') || lower.includes('invalid'))
+  )
+}
+
+function isMissingVoice(status: number, message: string): boolean {
+  const lower = message.toLowerCase()
+  return status === 404 && lower.includes('voice')
+}
+
+async function requestSpeech(input: {
+  apiKey: string
+  voice: string
+  model: string
+  text: string
+}): Promise<{ ok: true; buf: Buffer } | { ok: false; status: number; error: string }> {
+  let res: Response
+  try {
+    res = await fetch(
+      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(input.voice)}?output_format=${ELEVENLABS_OUTPUT_FORMAT}`,
+      {
+        method: 'POST',
+        headers: {
+          'xi-api-key': input.apiKey,
+          'content-type': 'application/json',
+          accept: 'audio/mpeg'
+        },
+        body: JSON.stringify({
+          text: input.text,
+          model_id: input.model
+        })
+      }
+    )
+  } catch (error) {
+    return {
+      ok: false,
+      status: 0,
+      error: error instanceof Error ? error.message : String(error)
+    }
+  }
+
+  const buf = Buffer.from(await res.arrayBuffer())
+  if (!res.ok) {
+    return { ok: false, status: res.status, error: errorMessage(res.status, buf.toString('utf8')) }
+  }
+  if (!buf.length) return { ok: false, status: res.status, error: 'ElevenLabs returned empty audio' }
+  return { ok: true, buf }
+}
+
+export async function synthesizeElevenLabs(input: {
   text: string
   apiKey: string
   voice?: string
@@ -53,79 +122,39 @@ export async function synthesizeHeygenVoiceTurbo(input: {
   const text = input.text.trim()
   if (!text) return { ok: false, error: 'Empty text for TTS' }
   const apiKey = input.apiKey.trim()
-  if (!apiKey) return { ok: false, error: 'Voice API key not set' }
+  if (!apiKey) return { ok: false, error: 'ElevenLabs API key not set' }
 
-  // HeyGen via OpenRouter: max ~5k–10k chars; keep replies speakable.
-  const clipped = text.length > 4500 ? `${text.slice(0, 4500)}…` : text
-  const voice = normalizeHeygenVoiceId(input.voice)
-  const model = (input.model || HEYGEN_VOICE_TURBO_MODEL).trim() || HEYGEN_VOICE_TURBO_MODEL
+  const clipped = text.length > 2500 ? `${text.slice(0, 2500)}…` : text
+  const voices = [...new Set([resolveElevenLabsVoiceId(input.voice), elevenLabsVoiceId()])]
+  const models = elevenLabsModelChain(input.model)
+  let lastError = 'ElevenLabs TTS failed'
+  let lastStatus: number | undefined
 
-  let res: Response
-  try {
-    res = await fetch(`${OPENROUTER_API_BASE}/audio/speech`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${apiKey}`,
-        'HTTP-Referer': 'https://github.com/ghosttsuhima/VOXDEV-AI',
-        'X-Title': 'VOXDEV-AI'
-      },
-      body: JSON.stringify({
-        model,
-        input: clipped,
-        voice,
-        response_format: 'pcm',
-        provider: { only: ['heygen'] }
-      })
-    })
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : String(error)
-    }
-  }
-
-  const contentType = (res.headers.get('content-type') || '').toLowerCase()
-  const buf = Buffer.from(await res.arrayBuffer())
-
-  if (!res.ok) {
-    let message = `TTS HTTP ${res.status}`
-    try {
-      const parsed = JSON.parse(buf.toString('utf8')) as {
-        error?: { message?: string }
-        message?: string
+  for (const model of models) {
+    for (const voice of voices) {
+      const result = await requestSpeech({ apiKey, voice, model, text: clipped })
+      if (result.ok) {
+        return {
+          ok: true,
+          audioBase64: result.buf.toString('base64'),
+          mimeType: 'audio/mpeg',
+          sampleRate: ELEVENLABS_MP3_SAMPLE_RATE,
+          model,
+          voice,
+          providerLabel: ELEVENLABS_PROVIDER_LABEL,
+          bytes: result.buf.length
+        }
       }
-      message = parsed.error?.message || parsed.message || message
-    } catch {
-      message = buf.toString('utf8').slice(0, 400) || message
-    }
-    if (res.status === 401 || res.status === 403) {
-      message = `Voice auth failed (${res.status}). Check the HeyGen Voice Turbo / OpenRouter key in settings.`
-    }
-    return { ok: false, error: message, status: res.status }
-  }
-
-  if (!buf.length) {
-    return { ok: false, error: 'TTS returned empty audio', status: res.status }
-  }
-
-  // Timed/JSON responses would be application/json — we request raw PCM only.
-  if (contentType.includes('application/json')) {
-    return {
-      ok: false,
-      error: 'Unexpected JSON TTS response (expected raw PCM)',
-      status: res.status
+      lastError = result.error
+      lastStatus = result.status || undefined
+      if (result.status === 401 || result.status === 403) {
+        return { ok: false, error: lastError, status: result.status }
+      }
+      if (isMissingVoice(result.status, result.error)) continue
+      if (isMissingModel(result.status, result.error)) break
+      return { ok: false, error: lastError, status: lastStatus }
     }
   }
 
-  return {
-    ok: true,
-    audioBase64: buf.toString('base64'),
-    mimeType: contentType.includes('audio') ? contentType : 'audio/pcm',
-    sampleRate: HEYGEN_PCM_SAMPLE_RATE,
-    model,
-    voice,
-    providerLabel: HEYGEN_VOICE_PROVIDER_LABEL,
-    bytes: buf.length
-  }
+  return { ok: false, error: lastError, status: lastStatus }
 }

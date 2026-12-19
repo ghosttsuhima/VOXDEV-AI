@@ -9,6 +9,7 @@ import { AutomationsView } from '../components/AutomationsView'
 import { RightFilesPanel } from '../components/RightFilesPanel'
 import { SettingsModal, type AppSettings } from '../components/SettingsModal'
 import { ChatPlainMessage } from '../components/ChatPlainMessage'
+import { ChatThinking } from '../components/ChatThinking'
 import { ComposerAutoPicker } from '../components/ComposerAutoPicker'
 import {
   ComposerContextChips,
@@ -27,6 +28,7 @@ import { useWordByWordCaption } from '../hooks/useWordByWordCaption'
 import { syncComposerTextareaHeight } from '../lib/composerTextarea'
 import {
   ensureMicrophoneAccess,
+  isSpeaking,
   speakAssistantReply,
   startVoiceDictation,
   stopSpeaking,
@@ -36,10 +38,21 @@ import {
 
 type NavTab = 'new-chat' | 'automations' | 'customize'
 type AgentProvider = 'groq' | 'google' | 'openrouter'
+type FileActionPrompt = {
+  id: string
+  kind: 'write' | 'delete' | 'mkdir'
+  path: string
+  originalContent: string
+  proposedContent: string
+  isDirectory: boolean
+  diffPreview: string
+}
+
 type CenterChatMessage = {
-  role: 'user' | 'assistant' | 'note'
+  role: 'user' | 'assistant' | 'note' | 'proposal'
   text: string
   workedMs?: number
+  fileAction?: FileActionPrompt
 }
 type AgentLabelMap = { groq: string; google: string; openrouter: string }
 type SavedAgentRow = { id: string; name: string; provider: AgentProvider }
@@ -163,10 +176,10 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   }, [voiceCaption])
   const [hasVoiceKey, setHasVoiceKey] = useState(false)
   const [voiceKeyDraft, setVoiceKeyDraft] = useState('')
-  const [voiceId, setVoiceId] = useState('nadine')
-  const [voiceProviderLabel, setVoiceProviderLabel] = useState(
-    'HeyGen Voice Turbo (via OpenRouter)'
-  )
+  const [hasDeepgramKey, setHasDeepgramKey] = useState(false)
+  const [deepgramKeyDraft, setDeepgramKeyDraft] = useState('')
+  const [voiceId, setVoiceId] = useState('Ms9OTvWb99V6DwRHZn6q')
+  const [voiceProviderLabel, setVoiceProviderLabel] = useState('ElevenLabs')
   const [statusBarVisible, setStatusBarVisible] = useState(true)
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false)
   const [splitMode, setSplitMode] = useState<'none' | 'down' | 'right'>('none')
@@ -211,6 +224,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const voiceDoneRef = useRef<(() => void) | null>(null)
   const wakeActionRef = useRef<() => void>(() => {})
   const wakeBusyRef = useRef(false)
+  const speakingRef = useRef(false)
+  const voiceTurnBusyRef = useRef(false)
 
   const scrollChatToBottom = (): void => {
     const root = chatScrollRef.current
@@ -459,6 +474,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     hasGoogleKey: boolean
     hasOpenRouterKey?: boolean
     hasVoiceKey?: boolean
+    hasDeepgramKey?: boolean
     voiceProviderLabel?: string
     voice?: { voiceId?: string }
     agentLabels?: Partial<AgentLabelMap>
@@ -469,6 +485,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     setHasGoogleKey(snap.hasGoogleKey)
     setHasOpenRouterKey(!!snap.hasOpenRouterKey)
     if (typeof snap.hasVoiceKey === 'boolean') setHasVoiceKey(snap.hasVoiceKey)
+    if (typeof snap.hasDeepgramKey === 'boolean') setHasDeepgramKey(snap.hasDeepgramKey)
     if (snap.voiceProviderLabel) setVoiceProviderLabel(snap.voiceProviderLabel)
     if (snap.voice?.voiceId) setVoiceId(snap.voice.voiceId)
     if (snap.agentLabels) applyAgentLabels(snap.agentLabels)
@@ -527,15 +544,17 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     setProvider(uiProvider)
     applyKeyFlags(snap)
     const labels = applyAgentLabels(snap.agentLabels)
-    const list = applySavedAgents(snap.agents, snap.activeAgentId ?? null)
-    const active =
-      (snap.activeAgentId && list.find((a) => a.id === snap.activeAgentId)) ||
-      list.find((a) => a.provider === uiProvider) ||
-      null
+    const autoOn = snap.model === 'Auto' && !snap.activeAgentId
+    const list = applySavedAgents(snap.agents, autoOn ? null : (snap.activeAgentId ?? null))
+    const active = autoOn
+      ? null
+      : (snap.activeAgentId && list.find((a) => a.id === snap.activeAgentId)) ||
+        list.find((a) => a.provider === uiProvider) ||
+        null
     // Keep the empty new-chat canvas clear. The key form opens from the agent menu or on send.
     if (opts?.revealKeyForm) setShowKeyForm(true)
     else setShowKeyForm(false)
-    const display = active?.name || agentName(uiProvider, labels)
+    const display = autoOn ? 'Auto' : active?.name || agentName(uiProvider, labels)
     setSelectedModel(display)
     setLabelDraft(display)
   }
@@ -727,16 +746,26 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     stopSpeaking()
     voiceListenRef.current?.cancel()
     voiceListenRef.current = null
+    speakingRef.current = false
     voiceModeRef.current = false
+    voiceTurnBusyRef.current = false
     setIsVoiceActive(false)
     setVoicePhase('idle')
     setMessages((current) => [...current, { role: 'note', text: 'Voice stopped.' }])
+    finishVoiceTurn()
+    window.setTimeout(() => {
+      if (voiceTurnBusyRef.current || speakingRef.current || isSpeaking() || voiceListenRef.current) return
+      void resumeWakeWord()
+    }, 700)
   }
 
   const speakReply = async (replyText: string): Promise<void> => {
     if (!settings.voiceChat || !voiceModeRef.current) return
+    await pauseWakeWord()
+    speakingRef.current = true
     setVoicePhase('speaking')
     const spoken = await speakAssistantReply(replyText, voiceId || settings.agentVoiceName)
+    speakingRef.current = false
     setVoicePhase('idle')
     if (!spoken.ok) {
       setMessages((current) => [
@@ -752,7 +781,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     // Stop note is emitted by stopVoiceActivity when the user hits Stop.
   }
 
-  const handleSubmit = (overrideText?: string, attached?: ComposerFile[]): void => {
+  const handleSubmit = (overrideText?: string, attached?: ComposerFile[]): Promise<void> => {
     const sendingFiles = attached !== undefined
     const fromComposer = overrideText === undefined || sendingFiles
     const typed = (sendingFiles ? prompt : (overrideText ?? prompt)).trim()
@@ -761,7 +790,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       (fromComposer && (sendingFiles || composerFiles.length > 0)
         ? 'Read the attached file and respond based on its contents.'
         : '')
-    if (!raw) return
+    if (!raw) return Promise.resolve()
     const files = sendingFiles
       ? [
           ...composerFiles.filter((file) => !attached.some((item) => item.name === file.name)),
@@ -789,7 +818,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
     if (chatBusyRef.current) {
       setMessages((current) => [...current, { role: 'note', text: 'Pehla kaam abhi chal raha hai.' }])
-      return
+      return Promise.resolve()
     }
 
     setMessages((current) => [...current, { role: 'user', text }])
@@ -799,31 +828,36 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         ...current,
         { role: 'note', text: 'AI chat needs the Electron app (main process).' }
       ])
-      return
+      return Promise.resolve()
     }
 
-    if (!hasActiveKey) {
+    const autoSelected = selectedModel === 'Auto'
+    const hasAnyKey = hasGroqKey || hasGoogleKey || hasOpenRouterKey
+    if (autoSelected ? !hasAnyKey : !hasActiveKey) {
       setShowKeyForm(true)
       setMessages((current) => [
         ...current,
         {
           role: 'note',
-          text: `Paste your ${agentName(provider)} API key in Add API key above (in this app only), then Save.`
+          text: autoSelected
+            ? 'Paste at least one API key in Add API key above (in this app only), then Save.'
+            : `Paste your ${agentName(provider)} API key in Add API key above (in this app only), then Save.`
         }
       ])
-      return
+      return Promise.resolve()
     }
 
     chatBusyRef.current = true
     setChatBusy(true)
     const startedAt = performance.now()
-    void (async () => {
+    return (async () => {
       try {
         const result = await window.electronAPI!.aiAsk!({
           question,
           file: null,
           model: resolveChatModel(selectedModel),
-          provider
+          provider,
+          workspaceRoot: `C:\\Projects\\${selectedProject}`
         })
         const workedMs = Math.round(performance.now() - startedAt)
         if (!result.ok) {
@@ -831,7 +865,12 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           setMessages((current) => [...current, { role: 'note', text: result.error }])
           return
         }
-        if (result.switchedTo) {
+        if (result.autoRoute) {
+          setActiveAgentId(null)
+          setSelectedModel('Auto')
+          setLabelDraft('Auto')
+          setMessages((current) => [...current, { role: 'note', text: result.autoRoute as string }])
+        } else if (result.switchedTo) {
           setProvider(result.switchedTo.provider)
           setActiveAgentId(result.switchedTo.id)
           setSelectedModel(result.switchedTo.name)
@@ -843,9 +882,25 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
             }
           ])
         }
-        const reply = result.text || '(empty reply)'
-        setMessages((current) => [...current, { role: 'assistant', text: reply, workedMs }])
-        await speakReply(reply)
+        const reply = result.text || (result.fileAction ? '' : '(empty reply)')
+        if (reply) setMessages((current) => [...current, { role: 'assistant', text: reply, workedMs }])
+        if (result.fileAction) {
+          const action = result.fileAction
+          setMessages((current) => [
+            ...current,
+            {
+              role: 'proposal',
+              text:
+                action.kind === 'delete'
+                  ? `Approve delete of ${action.path}?`
+                  : action.kind === 'mkdir'
+                    ? `Approve folder create: ${action.path}?`
+                    : `Approve write to ${action.path}?`,
+              fileAction: action
+            }
+          ])
+        }
+        if (reply) await speakReply(reply)
       } catch (error) {
         setMessages((current) => [
           ...current,
@@ -858,13 +913,68 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     })()
   }
 
+  const settleFileAction = async (id: string, approve: boolean): Promise<void> => {
+    if (!window.electronAPI?.aiApplyFileAction) {
+      setMessages((current) => [...current, { role: 'note', text: 'File approval needs the Electron app.' }])
+      return
+    }
+    const result = await window.electronAPI.aiApplyFileAction({ id, approve })
+    setMessages((current) =>
+      current.map((message) =>
+        message.role === 'proposal' && message.fileAction?.id === id
+          ? {
+              role: 'note' as const,
+              text: result.ok ? result.text : result.error
+            }
+          : message
+      )
+    )
+  }
+
+  const finishVoiceTurn = (): void => {
+    const done = voiceDoneRef.current
+    voiceDoneRef.current = null
+    done?.()
+  }
+
+  const endVoiceTurn = (): void => {
+    voiceTurnBusyRef.current = false
+    voiceModeRef.current = false
+    setIsVoiceActive(false)
+    finishVoiceTurn()
+    window.setTimeout(() => {
+      if (
+        voiceTurnBusyRef.current ||
+        speakingRef.current ||
+        isSpeaking() ||
+        voiceListenRef.current ||
+        wakeBusyRef.current
+      ) {
+        return
+      }
+      void resumeWakeWord()
+    }, 700)
+  }
+
   const toggleVoiceMode = async (): Promise<void> => {
     // Second click while recording → stop & transcribe (cloud STT).
     if (isVoiceActive && voicePhase === 'listening') {
       voiceListenRef.current?.stop()
       return
     }
-    if (voicePhase === 'transcribing' || voicePhase === 'speaking') return
+    if (
+      voiceTurnBusyRef.current ||
+      voicePhase === 'transcribing' ||
+      voicePhase === 'speaking' ||
+      speakingRef.current ||
+      isSpeaking()
+    ) {
+      return
+    }
+
+    stopSpeaking()
+    await pauseWakeWord()
+    await new Promise((resolve) => setTimeout(resolve, 180))
 
     const mic = await ensureMicrophoneAccess()
     if (!mic.ok) {
@@ -872,22 +982,34 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         ...current,
         { role: 'note', text: mic.error || 'Microphone unavailable' }
       ])
+      finishVoiceTurn()
+      void resumeWakeWord()
       return
     }
 
     const sttStatus = await window.electronAPI?.aiSttStatus?.()
-    if (sttStatus && !sttStatus.hasGroqKey && !sttStatus.hasOpenRouterKey && !sttStatus.hasVoiceKey) {
+    if (
+      sttStatus &&
+      !sttStatus.hasDeepgramKey &&
+      !sttStatus.hasGroqKey &&
+      !sttStatus.hasGoogleKey &&
+      !sttStatus.hasOpenRouterKey &&
+      !sttStatus.hasVoiceKey
+    ) {
       setShowKeyForm(true)
       setMessages((current) => [
         ...current,
         {
           role: 'note',
-          text: 'Cloud speech needs a Groq or OpenRouter key (encrypted). Add one in API key, then try the mic again.'
+          text: 'Cloud speech needs a Deepgram key, or a Groq / Google / OpenRouter key. Add one in API key, then try the mic again.'
         }
       ])
+      finishVoiceTurn()
+      void resumeWakeWord()
       return
     }
 
+    voiceTurnBusyRef.current = true
     voiceModeRef.current = true
     setIsVoiceActive(true)
     resetCaption()
@@ -896,12 +1018,12 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       ...current,
       {
         role: 'note',
-        text: 'Listening… click the mic again when done (Groq Whisper / OpenRouter STT).'
+        text: 'Listening...'
       }
     ])
 
     const handle = startVoiceDictation({
-      lang: settings.voiceLanguage === 'Hindi' ? 'hi' : 'en',
+      lang: settings.voiceLanguage,
       onPhase: (phase) => {
         setVoicePhase(phase)
         if (phase === 'transcribing') {
@@ -917,49 +1039,52 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       onFinal: (finalText) => {
         pushCaption(finalText)
         void (async () => {
-          await Promise.race([
-            whenCaptionShown(),
-            new Promise((resolve) => setTimeout(resolve, 3500))
-          ])
-          await new Promise((resolve) => setTimeout(resolve, 420))
-          stopVoiceListen()
-          setIsVoiceActive(false)
-          setPrompt(finalText)
-          handleSubmit(finalText)
-          resetCaption()
+          try {
+            setVoicePhase('transcribing')
+            await Promise.race([
+              whenCaptionShown(),
+              new Promise((resolve) => setTimeout(resolve, 3500))
+            ])
+            await new Promise((resolve) => setTimeout(resolve, 420))
+            stopVoiceListen()
+            setIsVoiceActive(false)
+            setPrompt(finalText)
+            await handleSubmit(finalText)
+            resetCaption()
+          } finally {
+            endVoiceTurn()
+          }
         })()
       },
       onNoSpeech: () => {
         resetCaption()
+        setVoicePhase('idle')
         setMessages((current) => [
           ...current,
-          { role: 'note', text: "Didn't hear anything — asking again." }
+          { role: 'note', text: "Didn't hear a finished question. Mic is idle until you speak again." }
         ])
-        void speakReply("Sorry, I didn't catch that — please say it again.")
+        endVoiceTurn()
       },
       onError: (message) => {
         stopVoiceListen()
         resetCaption()
-        voiceModeRef.current = false
-        setIsVoiceActive(false)
         setVoicePhase('idle')
         setMessages((current) => [...current, { role: 'note', text: message }])
+        endVoiceTurn()
       },
       onEnd: () => {
         voiceListenRef.current = null
         setIsVoiceActive(false)
-        setVoicePhase((p) => (p === 'speaking' ? p : 'idle'))
-        const done = voiceDoneRef.current
-        voiceDoneRef.current = null
-        done?.()
+        if (!voiceTurnBusyRef.current) {
+          setVoicePhase((p) => (p === 'speaking' ? p : 'idle'))
+        }
       }
     })
 
     if ('error' in handle) {
-      voiceModeRef.current = false
-      setIsVoiceActive(false)
       setVoicePhase('idle')
       setMessages((current) => [...current, { role: 'note', text: handle.error }])
+      endVoiceTurn()
       return
     }
     voiceListenRef.current = handle
@@ -977,7 +1102,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const runVoiceCommandFromWake = async (): Promise<void> => {
     if (
       wakeBusyRef.current ||
-      voicePhase !== 'idle' ||
+      speakingRef.current ||
+      isSpeaking() ||
       voiceListenRef.current ||
       chatBusyRef.current
     )
@@ -986,14 +1112,19 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     try {
       setMessages((current) => [...current, { role: 'note', text: 'Heard "Hey Voxdev"…' }])
       await pauseWakeWord()
-      await new Promise((resolve) => setTimeout(resolve, 200))
+      await new Promise((resolve) => setTimeout(resolve, 160))
       await new Promise<void>((resolve) => {
-        void toggleVoiceMode().finally(() => {
-          if (voiceListenRef.current) voiceDoneRef.current = resolve
-          else resolve()
+        voiceDoneRef.current = resolve
+        void toggleVoiceMode().then(() => {
+          if (!voiceListenRef.current && !chatBusyRef.current && !speakingRef.current && !voiceTurnBusyRef.current) {
+            finishVoiceTurn()
+          }
         })
       })
-      await resumeWakeWord()
+      await new Promise((resolve) => setTimeout(resolve, 700))
+      if (!speakingRef.current && !isSpeaking() && !voiceListenRef.current) {
+        await resumeWakeWord()
+      }
     } finally {
       wakeBusyRef.current = false
     }
@@ -1021,11 +1152,27 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       setHasVoiceKey(!!result.hasVoiceKey)
       if (result.voiceProviderLabel) setVoiceProviderLabel(result.voiceProviderLabel)
       if (result.voice?.voiceId) setVoiceId(result.voice.voiceId)
-      flashKeySaved('HeyGen Voice Turbo key saved (encrypted).')
+      flashKeySaved('ElevenLabs voice key saved (encrypted).')
     } else {
       setMessages((current) => [
         ...current,
         { role: 'note', text: result.error || 'Voice key save failed' }
+      ])
+    }
+  }
+
+  const saveDeepgramKey = async (): Promise<void> => {
+    const key = deepgramKeyDraft.trim()
+    if (!key || !window.electronAPI?.aiSettingsSetDeepgramKey) return
+    const result = await window.electronAPI.aiSettingsSetDeepgramKey({ key })
+    setDeepgramKeyDraft('')
+    if (result.ok) {
+      setHasDeepgramKey(!!result.hasDeepgramKey)
+      flashKeySaved('Deepgram key saved (encrypted).')
+    } else {
+      setMessages((current) => [
+        ...current,
+        { role: 'note', text: result.error || 'Deepgram key save failed' }
       ])
     }
   }
@@ -1950,19 +2097,19 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       <hr className="ide-center-keyform__sep" />
                       <strong>Voice TTS — {voiceProviderLabel}</strong>
                       <p>
-                        OpenRouter <code>sk-or-v1…</code> key for HeyGen Voice Turbo spoken replies.
-                        Stored as encrypted <code>voice.key</code> (does not replace chat OpenRouter).
-                        {hasVoiceKey ? ' Key on file ✓' : ' No voice key yet — chat OpenRouter can fall back.'}
+                        ElevenLabs key stays in <code>.env</code> as <code>ELEVENLABS_API_KEY</code>.
+                        A saved voice key is optional and does not replace the chat key.
+                        {hasVoiceKey ? ' Key on file.' : ' Using the key from .env.'}
                       </p>
                       <label className="ide-center-keyform__label" htmlFor="ide-home-voice-key">
-                        Voice / HeyGen key
+                        Voice / ElevenLabs key
                       </label>
                       <input
                         id="ide-home-voice-key"
                         type="password"
                         autoComplete="off"
                         spellCheck={false}
-                        placeholder="sk-or-v1…"
+                        placeholder="sk_…"
                         value={voiceKeyDraft}
                         onChange={(event) => setVoiceKeyDraft(event.target.value)}
                         onPaste={(event) => {
@@ -1990,6 +2137,49 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           </button>
                         )}
                       </div>
+                      <hr className="ide-center-keyform__sep" />
+                      <strong>Voice STT — Deepgram nova-3</strong>
+                      <p>
+                        Deepgram is the first speech-to-text hop. If the key is missing or Deepgram
+                        fails, Groq Whisper is used. The key stays encrypted.
+                        {hasDeepgramKey ? ' Key on file.' : ' No Deepgram key saved yet.'}
+                      </p>
+                      <label className="ide-center-keyform__label" htmlFor="ide-home-deepgram-key">
+                        Deepgram API key
+                      </label>
+                      <input
+                        id="ide-home-deepgram-key"
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder="Deepgram API key"
+                        value={deepgramKeyDraft}
+                        onChange={(event) => setDeepgramKeyDraft(event.target.value)}
+                        onPaste={(event) => {
+                          const pasted = event.clipboardData.getData('text')
+                          if (pasted) {
+                            event.preventDefault()
+                            setDeepgramKeyDraft(pasted.trim())
+                          }
+                        }}
+                      />
+                      <div className="ide-center-keyform__actions">
+                        <button type="button" onClick={() => void saveDeepgramKey()}>
+                          Save Deepgram key
+                        </button>
+                        {hasDeepgramKey && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void window.electronAPI?.aiSettingsClearDeepgramKey?.().then((snap) => {
+                                if (snap) applyKeyFlags(snap)
+                              })
+                            }}
+                          >
+                            Clear Deepgram key
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                   {!showKeyForm && keySaveFlash && (
@@ -2010,10 +2200,40 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     </button>
                   )}
                   {/* Oldest → newest (array order); never reverse */}
-                  {messages.map((message, index) => (
+                  {messages.map((message, index) => {
+                    if (message.role === 'proposal' && message.fileAction) {
+                      const action = message.fileAction
+                      return (
+                        <div
+                          key={`proposal-${action.id}-${index}`}
+                          className="ide-center-msg ide-center-msg--proposal"
+                          data-chat-index={index}
+                        >
+                          <ChatPlainMessage role="assistant" text={message.text} actions={false} />
+                          <pre className="ide-center-proposal__diff">{action.diffPreview}</pre>
+                          <div className="ide-center-proposal__actions">
+                            <button
+                              type="button"
+                              className="ide-center-proposal__apply"
+                              onClick={() => void settleFileAction(action.id, true)}
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              className="ide-center-proposal__reject"
+                              onClick={() => void settleFileAction(action.id, false)}
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    }
+                    return (
                     <ChatPlainMessage
                       key={`m-${index}-${message.role}`}
-                      role={message.role}
+                      role={message.role === 'proposal' ? 'note' : message.role}
                       text={message.text}
                       workedMs={message.workedMs}
                       className={`ide-center-msg ide-center-msg--${message.role}`}
@@ -2035,10 +2255,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           : undefined
                       }
                     />
-                  ))}
-                  {chatBusy && (
-                    <ChatPlainMessage role="note" text="Thinking…" className="ide-center-msg ide-center-msg--note" />
-                  )}
+                    )
+                  })}
+                  {chatBusy && <ChatThinking />}
                   <div ref={messagesEndRef} data-chat-end="" />
                   </div>
                 </div>

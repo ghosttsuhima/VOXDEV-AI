@@ -1231,6 +1231,51 @@
   font-size: 12.5px;
 }
 
+.ide-center-msg--proposal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ide-center-proposal__diff {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: 8px;
+  border-radius: 6px;
+  background: #0c0c0c;
+  border: 1px solid #2a2a2a;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+}
+
+.ide-center-proposal__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.ide-center-proposal__apply,
+.ide-center-proposal__reject {
+  border: none;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ide-center-proposal__apply {
+  background: #d4b46a;
+  color: #0a0f1c;
+  font-weight: 600;
+}
+
+.ide-center-proposal__reject {
+  background: #2a2a2a;
+  color: #cfcfcf;
+}
+
 /* Context Row above Prompt Box */
 .ide-context-row {
   display: flex;

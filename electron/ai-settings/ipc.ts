@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import type { AiProvider } from '../ai/askAI'
 import {
+  clearDeepgramApiKey,
   clearProviderApiKey,
   clearVoiceApiKey,
   defaultAgentLabel,
@@ -9,13 +10,16 @@ import {
   getDefaultModel,
   getDefaultProvider,
   getSecretsLocations,
+  getVoiceApiKey,
   getVoiceSettings,
+  hasDeepgramApiKey,
   hasProviderApiKey,
   hasVoiceApiKey,
   listSavedAgents,
   readAiConfig,
   registerProjectSecretsRoot,
   removeSavedAgent,
+  setDeepgramApiKey,
   setProviderApiKey,
   setVoiceApiKey,
   upsertSavedAgent,
@@ -26,10 +30,11 @@ import {
   type VoiceSettings
 } from './store'
 import { detectKeyKind, providerDisplayName } from './keyFingerprint'
+import { elevenLabsVoiceId, resolveElevenLabsModel } from '../ai/elevenlabsEnv'
 import {
-  HEYGEN_DEFAULT_VOICES,
-  HEYGEN_VOICE_PROVIDER_LABEL,
-  HEYGEN_VOICE_TURBO_MODEL
+  ELEVENLABS_VOICE_MODEL,
+  ELEVENLABS_VOICE_PROVIDER_LABEL,
+  resolveElevenLabsApiKey
 } from '../ai/tts'
 
 export type AiSettingsSnapshot = {
@@ -44,7 +49,9 @@ export type AiSettingsSnapshot = {
   hasGroqKey: boolean
   hasGoogleKey: boolean
   hasOpenRouterKey: boolean
-  /** Dedicated HeyGen TTS key slot (OpenRouter sk-or-v1). */
+  /** Dedicated Deepgram STT key slot. Missing key skips Deepgram. */
+  hasDeepgramKey: boolean
+  /** Dedicated ElevenLabs TTS key slot. .env is preferred when present. */
   hasVoiceKey: boolean
   voiceProviderLabel: string
   voiceModel: string
@@ -84,11 +91,12 @@ function snapshot(): AiSettingsSnapshot {
     hasGroqKey: hasProviderApiKey('groq'),
     hasGoogleKey: hasProviderApiKey('google'),
     hasOpenRouterKey: hasProviderApiKey('openrouter'),
-    hasVoiceKey: hasVoiceApiKey(),
-    voiceProviderLabel: HEYGEN_VOICE_PROVIDER_LABEL,
-    voiceModel: voice.model || HEYGEN_VOICE_TURBO_MODEL,
+    hasDeepgramKey: hasDeepgramApiKey(),
+    hasVoiceKey: Boolean(resolveElevenLabsApiKey(getVoiceApiKey())),
+    voiceProviderLabel: ELEVENLABS_VOICE_PROVIDER_LABEL,
+    voiceModel: resolveElevenLabsModel(voice.model || ELEVENLABS_VOICE_MODEL),
     voice,
-    heygenVoices: [...HEYGEN_DEFAULT_VOICES],
+    heygenVoices: [elevenLabsVoiceId()],
     agentLabels: resolvedLabels(config.agentLabels),
     agents: config.agents,
     activeAgentId: config.activeAgentId
@@ -342,8 +350,66 @@ export function registerAiSettingsIpc(): void {
     'ai-settings:set-model',
     (_event, payload: { model: string }): AiSettingsSnapshot => {
       const model = typeof payload?.model === 'string' ? payload.model : getDefaultModel()
-      writeAiConfig({ model })
+      writeAiConfig({
+        model,
+        ...(model.trim() === 'Auto' ? { activeAgentId: null } : {})
+      })
       return snapshot()
+    }
+  )
+
+  ipcMain.handle(
+    'ai-settings:set-deepgram-key',
+    (
+      _event,
+      payload: { key?: string }
+    ): AiSettingsSnapshot & { ok: boolean; error?: string } => {
+      try {
+        const key = typeof payload?.key === 'string' ? payload.key.trim() : ''
+        if (!key) {
+          return { ok: false, ...snapshot(), error: 'Empty Deepgram key' }
+        }
+        if (
+          key.startsWith('gsk_') ||
+          key.startsWith('sk-or-') ||
+          key.startsWith('sk_') ||
+          key.startsWith('AIza')
+        ) {
+          return {
+            ok: false,
+            ...snapshot(),
+            error:
+              'Paste a Deepgram API key. Chat and ElevenLabs keys stay in their own slots.'
+          }
+        }
+        setDeepgramApiKey(key)
+        if (!hasDeepgramApiKey()) {
+          return { ok: false, ...snapshot(), error: 'Deepgram key write did not persist' }
+        }
+        return { ok: true, ...snapshot() }
+      } catch (error) {
+        return {
+          ok: false,
+          ...snapshot(),
+          error: error instanceof Error ? error.message : String(error)
+        }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'ai-settings:clear-deepgram-key',
+    (): AiSettingsSnapshot & { ok: boolean; error?: string } => {
+      try {
+        clearDeepgramApiKey()
+        return { ok: true, ...snapshot() }
+      } catch (error) {
+        return {
+          ok: false,
+          ...snapshot(),
+          error: error instanceof Error ? error.message : String(error)
+        }
+      }
     }
   )
 
@@ -358,13 +424,12 @@ export function registerAiSettingsIpc(): void {
         if (!key) {
           return { ok: false, ...snapshot(), error: 'Empty voice key' }
         }
-        // sk-or-v1… is OpenRouter; HeyGen Voice Turbo is routed through OpenRouter speech API.
-        if (!/^sk-or-v1-/i.test(key) && !/^sk-or-/i.test(key)) {
+        if (!key.startsWith('sk_') || key.startsWith('sk-or-')) {
           return {
             ok: false,
             ...snapshot(),
             error:
-              'HeyGen Voice Turbo in VOXDEV uses an OpenRouter key (sk-or-v1…). Native HeyGen keys are not wired here.'
+              'Paste an ElevenLabs API key (sk_…). Chat keys stay in their own slot. .env is used when this slot is empty.'
           }
         }
         setVoiceApiKey(key)

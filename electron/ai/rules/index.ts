@@ -1,3 +1,4 @@
+import { codingRule } from './coding'
 import { editRule } from './edits'
 import { identityRule } from './identity'
 import { languageRule } from './language'
@@ -20,3 +21,5 @@ export const AI_RULES: AiRule[] = [
 ]
 
 export const VOXDEV_SYSTEM = AI_RULES.map((rule) => rule.text.trim()).join('\n\n')
+
+export const VOXDEV_CODING_SYSTEM = `${VOXDEV_SYSTEM}\n\n${codingRule.text.trim()}`

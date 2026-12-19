@@ -12,6 +12,7 @@ type SavedAgent = {
   id: string
   name: string
   provider: 'groq' | 'google' | 'openrouter'
+  model?: string
 }
 
 type VoiceSettings = {
@@ -32,6 +33,7 @@ type AiSettingsSnapshot = {
   hasGroqKey: boolean
   hasGoogleKey: boolean
   hasOpenRouterKey: boolean
+  hasDeepgramKey: boolean
   hasVoiceKey: boolean
   voiceProviderLabel: string
   voiceModel: string
@@ -190,6 +192,12 @@ const authAPI = {
   }> => ipcRenderer.invoke('ai-settings:clear-key', payload),
   aiSettingsSetModel: (payload: { model: string }): Promise<AiSettingsSnapshot> =>
     ipcRenderer.invoke('ai-settings:set-model', payload),
+  aiSettingsSetDeepgramKey: (payload: {
+    key: string
+  }): Promise<AiSettingsSnapshot & { ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('ai-settings:set-deepgram-key', payload),
+  aiSettingsClearDeepgramKey: (): Promise<AiSettingsSnapshot & { ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('ai-settings:clear-deepgram-key'),
   aiSettingsSetVoiceKey: (payload: {
     key: string
   }): Promise<AiSettingsSnapshot & { ok: boolean; error?: string }> =>
@@ -208,6 +216,7 @@ const authAPI = {
     file?: { name: string; path?: string; content: string; version?: number } | null
     model?: string
     provider?: 'groq' | 'google' | 'openrouter'
+    workspaceRoot?: string
   }): Promise<
     | {
         ok: true
@@ -221,8 +230,19 @@ const authAPI = {
           version?: number
           diffPreview: string
         }
+        fileAction?: {
+          id: string
+          kind: 'write' | 'delete' | 'mkdir'
+          path: string
+          originalContent: string
+          proposedContent: string
+          isDirectory: boolean
+          diffPreview: string
+        }
         switchedFrom?: { name: string; provider: 'groq' | 'google' | 'openrouter' }
         switchedTo?: { id: string; name: string; provider: 'groq' | 'google' | 'openrouter' }
+        autoRoute?: string
+        autoAgent?: { id: string; name: string; provider: 'groq' | 'google' | 'openrouter'; model: string }
       }
     | { ok: false; error: string }
   > => ipcRenderer.invoke('ai:ask', payload),
@@ -240,6 +260,11 @@ const authAPI = {
     errors: Partial<Record<'groq' | 'google' | 'openrouter', string>>
   }> => ipcRenderer.invoke('ai:list-models'),
   aiClearHistory: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('ai:clear-history'),
+  aiApplyFileAction: (payload: {
+    id: string
+    approve: boolean
+  }): Promise<{ ok: true; text: string } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('ai:apply-file-action', payload),
   aiStt: (payload: {
     audioBase64: string
     format?: string
@@ -248,18 +273,20 @@ const authAPI = {
     | {
         ok: true
         text: string
-        backend: 'groq' | 'openrouter'
+        backend: 'deepgram' | 'groq' | 'openrouter' | 'gemini'
         model: string
         providerLabel: string
       }
-    | { ok: false; error: string; status?: number; backend?: 'groq' | 'openrouter' }
+    | { ok: false; error: string; status?: number; backend?: 'deepgram' | 'groq' | 'openrouter' | 'gemini' }
   > => ipcRenderer.invoke('ai:stt', payload),
   aiSttStatus: (): Promise<{
     ok: true
+    hasDeepgramKey: boolean
     hasGroqKey: boolean
+    hasGoogleKey: boolean
     hasOpenRouterKey: boolean
     hasVoiceKey: boolean
-    preferredBackend: 'groq' | 'openrouter' | null
+    preferredBackend: 'deepgram' | 'groq' | 'gemini' | 'openrouter' | null
   }> => ipcRenderer.invoke('ai:stt-status'),
   aiTts: (payload: {
     text: string

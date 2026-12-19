@@ -1,0 +1,61 @@
+.vox-chat-thinking {
+  align-self: stretch;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 2px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.vox-chat-thinking__label {
+  display: inline-block;
+  font-family: var(--vox-font-ui, 'Segoe UI', Inter, ui-sans-serif, system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  background-image: linear-gradient(
+    90deg,
+    var(--vox-thinking-dim, #8a8a8a) 0%,
+    var(--vox-thinking-dim, #8a8a8a) 38%,
+    var(--vox-thinking-hi, #d8d8d8) 50%,
+    var(--vox-thinking-dim, #8a8a8a) 62%,
+    var(--vox-thinking-dim, #8a8a8a) 100%
+  );
+  background-size: 220% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: vox-chat-thinking-shimmer 1.6s linear infinite;
+}
+
+html[data-theme^='voxdev-light'] .vox-chat-thinking__label,
+html[data-theme^='voxdev-light'] .ide-shell .vox-chat-thinking .vox-chat-thinking__label,
+html[data-theme^='voxdev-light'] .iwp-shell .vox-chat-thinking .vox-chat-thinking__label {
+  --vox-thinking-dim: #8a8a8a;
+  --vox-thinking-hi: #cfcfcf;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+@keyframes vox-chat-thinking-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vox-chat-thinking__label {
+    animation: none;
+    background: none;
+    color: var(--vox-text-muted, #8d8d8d);
+    -webkit-text-fill-color: currentColor;
+  }
+}

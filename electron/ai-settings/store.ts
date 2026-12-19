@@ -4,7 +4,6 @@ import { join, resolve } from 'path'
 import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_GROQ_MODEL,
-  DEFAULT_OPENROUTER_MODEL,
   DEFAULT_PROVIDER,
   getDefaultModelForProvider,
   type AiProvider
@@ -21,17 +20,24 @@ import {
   upsertAgentInList,
   type SavedAgent
 } from './agents'
+import { pinSavedAgent, pinSavedAgents } from '../ai/agentModels'
+import {
+  ELEVENLABS_MODEL,
+  elevenLabsVoiceId,
+  resolveElevenLabsModel,
+  resolveElevenLabsVoiceId
+} from '../ai/elevenlabsEnv'
 
 export type { SavedAgent }
 export { defaultAgentLabel, sanitizeAgentLabel, MAX_SAVED_AGENTS }
 export type AgentLabels = Partial<Record<AiProvider, string>>
 
 export type VoiceSettings = {
-  /** Speak AI replies with HeyGen Voice Turbo (OpenRouter speech API). */
+  /** Speak AI replies with ElevenLabs. */
   enabled: boolean
-  /** HeyGen voice id (e.g. nadine). */
+  /** ElevenLabs voice id. */
   voiceId: string
-  /** OpenRouter model slug for TTS. */
+  /** ElevenLabs model id. */
   model: string
 }
 
@@ -148,15 +154,21 @@ export function upsertSavedAgent(input: {
   id?: string
 }): { agents: SavedAgent[]; agent: SavedAgent; created: boolean } {
   const config = readAiConfig()
-  const result = upsertAgentInList(config.agents, input)
+  const pinned = pinSavedAgent({
+    id: input.id || '',
+    name: input.name,
+    provider: input.provider
+  })
+  const result = upsertAgentInList(config.agents, { ...input, model: pinned.model })
+  const agents = pinSavedAgents(result.agents)
   writeAiConfig({
-    agents: result.agents,
+    agents,
     provider: input.provider,
     model: 'Auto',
     activeAgentId: result.agent.id,
-    agentLabels: deriveAgentLabels(result.agents)
+    agentLabels: deriveAgentLabels(agents)
   })
-  return result
+  return { ...result, agents, agent: pinSavedAgent(result.agent) }
 }
 
 /** Explicit delete only — never called from Save. */
@@ -188,12 +200,19 @@ function keyFileName(provider: AiProvider): string {
 /** Dedicated TTS slot — never overwrites chat `openrouter.key`. */
 const VOICE_KEY_FILE = 'voice.key'
 
+/** Dedicated Deepgram STT slot — never overwrites chat provider keys. */
+const DEEPGRAM_KEY_FILE = 'deepgram.key'
+
 function keyPathFor(provider: AiProvider): string {
   return join(settingsDir(), keyFileName(provider))
 }
 
 function voiceKeyPath(): string {
   return join(settingsDir(), VOICE_KEY_FILE)
+}
+
+function deepgramKeyPath(): string {
+  return join(settingsDir(), DEEPGRAM_KEY_FILE)
 }
 
 function configPath(): string {
@@ -284,6 +303,14 @@ export function registerProjectSecretsRoot(projectRoot: string): string | null {
     if (voiceExisting) {
       try {
         writeEncryptedBytes(join(secretsDir, VOICE_KEY_FILE), voiceExisting)
+      } catch {
+        /* ignore */
+      }
+    }
+    const deepgramExisting = readEncryptedKey(deepgramKeyPath())
+    if (deepgramExisting) {
+      try {
+        writeEncryptedBytes(join(secretsDir, DEEPGRAM_KEY_FILE), deepgramExisting)
       } catch {
         /* ignore */
       }
@@ -391,6 +418,39 @@ function clearMirroredVoiceKey(): void {
   }
 }
 
+function projectDeepgramKeyPath(projectRoot?: string | null): string | null {
+  const dir = getProjectSecretsDir(projectRoot)
+  if (!dir) return null
+  return join(dir, DEEPGRAM_KEY_FILE)
+}
+
+function mirrorDeepgramKeyToProjects(key: string): void {
+  if (!safeStorage.isEncryptionAvailable()) return
+  for (const root of readProjectRoots()) {
+    try {
+      registerProjectSecretsRoot(root)
+      const path = projectDeepgramKeyPath(root)
+      if (!path) continue
+      writeEncryptedBytes(path, key)
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function clearMirroredDeepgramKey(): void {
+  for (const root of readProjectRoots()) {
+    const path = projectDeepgramKeyPath(root)
+    if (path && existsSync(path)) {
+      try {
+        unlinkSync(path)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
 /** Encrypted HeyGen Voice Turbo (OpenRouter) TTS key — separate from chat OpenRouter. */
 export function setVoiceApiKey(raw: string): void {
   const key = raw.trim()
@@ -435,6 +495,44 @@ export function clearVoiceApiKey(): void {
  */
 export function getVoiceTtsApiKey(): string | null {
   return getVoiceApiKey() || getProviderApiKey('openrouter')
+}
+
+/** Encrypted Deepgram STT key. Separate from chat and ElevenLabs slots. */
+export function setDeepgramApiKey(raw: string): void {
+  const key = raw.trim()
+  if (!key) {
+    clearDeepgramApiKey()
+    return
+  }
+  ensureDir()
+  writeEncryptedBytes(deepgramKeyPath(), key)
+  mirrorDeepgramKeyToProjects(key)
+}
+
+export function getDeepgramApiKey(): string | null {
+  const primary = readEncryptedKey(deepgramKeyPath())
+  if (primary) return primary
+  for (const root of readProjectRoots()) {
+    const path = projectDeepgramKeyPath(root)
+    if (!path) continue
+    const mirrored = readEncryptedKey(path)
+    if (mirrored) {
+      ensureDir()
+      writeEncryptedBytes(deepgramKeyPath(), mirrored)
+      return mirrored
+    }
+  }
+  return null
+}
+
+export function hasDeepgramApiKey(): boolean {
+  return Boolean(getDeepgramApiKey())
+}
+
+export function clearDeepgramApiKey(): void {
+  const path = deepgramKeyPath()
+  if (existsSync(path)) unlinkSync(path)
+  clearMirroredDeepgramKey()
 }
 
 /** Writes only this provider's key file. Never deletes or overwrites the other provider. */
@@ -512,21 +610,19 @@ function normalizeProvider(value: unknown): AiProvider {
 
 const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   enabled: true,
-  voiceId: 'nadine',
-  model: 'heygen/heygen-voice-1-turbo'
+  voiceId: elevenLabsVoiceId(),
+  model: ELEVENLABS_MODEL
 }
 
 function normalizeVoiceSettings(raw: unknown): VoiceSettings {
   const source =
     raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
-  const voiceId =
-    typeof source.voiceId === 'string' && source.voiceId.trim()
-      ? source.voiceId.trim().toLowerCase()
-      : DEFAULT_VOICE_SETTINGS.voiceId
-  const model =
-    typeof source.model === 'string' && source.model.trim()
-      ? source.model.trim()
-      : DEFAULT_VOICE_SETTINGS.model
+  const voiceId = resolveElevenLabsVoiceId(
+    typeof source.voiceId === 'string' ? source.voiceId : DEFAULT_VOICE_SETTINGS.voiceId
+  )
+  const model = resolveElevenLabsModel(
+    typeof source.model === 'string' ? source.model : DEFAULT_VOICE_SETTINGS.model
+  )
   return {
     enabled: source.enabled === false ? false : true,
     voiceId,
@@ -558,16 +654,18 @@ export function readAiConfig(): AiSettingsConfig {
     }
     const provider = normalizeProvider(parsed.provider)
     const legacyLabels = normalizeAgentLabels(parsed.agentLabels)
-    let agents = normalizeSavedAgents(parsed.agents)
+    let agents = pinSavedAgents(normalizeSavedAgents(parsed.agents))
     if (!agents.length && (Object.keys(legacyLabels).length || ALL_PROVIDERS.some(hasProviderApiKey))) {
-      agents = migrateAgentsFromLabels(legacyLabels)
+      agents = pinSavedAgents(migrateAgentsFromLabels(legacyLabels))
     }
     const agentLabels = deriveAgentLabels(agents)
     const voice = normalizeVoiceSettings(parsed.voice)
     const activeAgentId =
-      typeof parsed.activeAgentId === 'string' && agents.some((a) => a.id === parsed.activeAgentId)
-        ? parsed.activeAgentId
-        : (agents[0]?.id ?? null)
+      parsed.activeAgentId === null
+        ? null
+        : typeof parsed.activeAgentId === 'string' && agents.some((a) => a.id === parsed.activeAgentId)
+          ? parsed.activeAgentId
+          : (agents[0]?.id ?? null)
     const fallback = getDefaultModelForProvider(provider)
     let model =
       typeof parsed.model === 'string' && parsed.model.trim() ? parsed.model.trim() : fallback
@@ -582,11 +680,8 @@ export function readAiConfig(): AiSettingsConfig {
     ) {
       model = DEFAULT_GEMINI_MODEL
     }
-    if (
-      provider === 'openrouter' &&
-      (model === 'meta/muse-ember-1.1:free' || model === 'meta/muse-ember-1.1')
-    ) {
-      model = DEFAULT_OPENROUTER_MODEL
+    if (provider === 'openrouter' && model === 'meta/muse-ember-1.1:free') {
+      model = 'meta/muse-ember-1.1'
     }
     if (
       !model ||
@@ -599,15 +694,27 @@ export function readAiConfig(): AiSettingsConfig {
     ) {
       model = 'Auto'
     }
-    // Persist migration once so agents[] is on disk.
-    if (!Array.isArray(parsed.agents) || !parsed.agents.length) {
-      if (agents.length) {
-        writeFileSync(
-          path,
-          JSON.stringify({ provider, model, agentLabels, agents, activeAgentId, voice }, null, 2),
-          'utf8'
-        )
-      }
+    const rawAgents = Array.isArray(parsed.agents) ? parsed.agents : []
+    const missingPins = agents.some((agent, index) => {
+      const raw = rawAgents[index] as { model?: unknown } | undefined
+      return !raw || raw.model !== agent.model
+    })
+    const rawVoice =
+      parsed.voice && typeof parsed.voice === 'object' && !Array.isArray(parsed.voice)
+        ? (parsed.voice as { voiceId?: unknown; model?: unknown })
+        : null
+    const voiceMigrated =
+      !rawVoice || rawVoice.voiceId !== voice.voiceId || rawVoice.model !== voice.model
+    // Persist migration and verified model pins. Never drop saved agents.
+    if (
+      voiceMigrated ||
+      ((!Array.isArray(parsed.agents) || !parsed.agents.length || missingPins) && agents.length)
+    ) {
+      writeFileSync(
+        path,
+        JSON.stringify({ provider, model, agentLabels, agents, activeAgentId, voice }, null, 2),
+        'utf8'
+      )
     }
     return { provider, model, agentLabels, agents, activeAgentId, voice }
   } catch {
@@ -619,7 +726,7 @@ export function writeAiConfig(patch: Partial<AiSettingsConfig>): AiSettingsConfi
   const current = readAiConfig()
   const provider = normalizeProvider(patch.provider ?? current.provider)
   const agents =
-    patch.agents !== undefined ? normalizeSavedAgents(patch.agents) : current.agents
+    patch.agents !== undefined ? pinSavedAgents(normalizeSavedAgents(patch.agents)) : current.agents
   const agentLabels =
     patch.agentLabels !== undefined
       ? normalizeAgentLabels(patch.agentLabels)
@@ -628,10 +735,14 @@ export function writeAiConfig(patch: Partial<AiSettingsConfig>): AiSettingsConfi
     patch.activeAgentId !== undefined
       ? patch.activeAgentId && agents.some((a) => a.id === patch.activeAgentId)
         ? patch.activeAgentId
-        : (agents[0]?.id ?? null)
+        : patch.activeAgentId === null
+          ? null
+          : (agents[0]?.id ?? null)
       : current.activeAgentId && agents.some((a) => a.id === current.activeAgentId)
         ? current.activeAgentId
-        : (agents[0]?.id ?? null)
+        : current.activeAgentId === null
+          ? null
+          : (agents[0]?.id ?? null)
   let model = typeof patch.model === 'string' ? patch.model.trim() : current.model
   if (
     !model ||
