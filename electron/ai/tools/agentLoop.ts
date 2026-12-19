@@ -1,5 +1,5 @@
 import type { AiProvider, AskOptions, Msg, Reply } from '../askAI'
-import { VOXDEV_SYSTEM } from '../rules'
+import { VOXDEV_CODING_SYSTEM, VOXDEV_SYSTEM } from '../rules'
 import { stashFileAction } from './pending'
 import { GEMINI_TOOLS, OPENAI_TOOLS, runTool, type ToolOutcome } from './runTool'
 
@@ -17,8 +17,9 @@ type OpenAiMessage = {
   tool_call_id?: string
 }
 
-function toolSystem(workspaceRoot: string): string {
-  return `${VOXDEV_SYSTEM}
+function toolSystem(workspaceRoot: string, codingTurn: boolean): string {
+  const base = codingTurn ? VOXDEV_CODING_SYSTEM : VOXDEV_SYSTEM
+  return `${base}
 
 You can use local file tools on this machine. The open workspace is ${workspaceRoot}.
 Relative paths stay inside that workspace. If the user names a full path, use that path.
@@ -169,11 +170,12 @@ async function runOpenAi(
   model: string,
   messages: Msg[],
   root: string,
-  windowId: number
+  windowId: number,
+  codingTurn: boolean
 ): Promise<Reply> {
   const url = provider === 'groq' ? GROQ_URL : OPENROUTER_URL
   const chat: OpenAiMessage[] = [
-    { role: 'system', content: toolSystem(root) },
+    { role: 'system', content: toolSystem(root, codingTurn) },
     ...messages
       .filter((message) => message.role === 'user' || message.role === 'assistant')
       .map((message) => ({ role: message.role as 'user' | 'assistant', content: message.content }))
@@ -308,7 +310,8 @@ async function runGemini(
   model: string,
   messages: Msg[],
   root: string,
-  windowId: number
+  windowId: number,
+  codingTurn: boolean
 ): Promise<Reply> {
   const contents: GeminiContent[] = messages
     .filter((message) => message.role === 'user' || message.role === 'assistant')
@@ -325,7 +328,7 @@ async function runGemini(
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const body: Record<string, unknown> = {
-      systemInstruction: { parts: [{ text: toolSystem(root) }] },
+      systemInstruction: { parts: [{ text: toolSystem(root, codingTurn) }] },
       contents,
       generationConfig: { maxOutputTokens: 8192 }
     }
@@ -406,13 +409,23 @@ export async function runFileAgent(input: {
   messages: Msg[]
   workspaceRoot: string
   windowId: number
+  codingTurn?: boolean
   options?: AskOptions
 }): Promise<Reply> {
   if (input.options?.mockLimit) {
     throw new Error('429 rate limit mock')
   }
+  const codingTurn = Boolean(input.codingTurn)
+  if (codingTurn) console.log('[coding-prompt] applied')
   if (input.provider === 'google') {
-    return runGemini(input.apiKey, input.model, input.messages, input.workspaceRoot, input.windowId)
+    return runGemini(
+      input.apiKey,
+      input.model,
+      input.messages,
+      input.workspaceRoot,
+      input.windowId,
+      codingTurn
+    )
   }
   return runOpenAi(
     input.provider,
@@ -420,6 +433,7 @@ export async function runFileAgent(input: {
     input.model,
     input.messages,
     input.workspaceRoot,
-    input.windowId
+    input.windowId,
+    codingTurn
   )
 }

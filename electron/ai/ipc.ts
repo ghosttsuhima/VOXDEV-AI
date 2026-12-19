@@ -420,12 +420,13 @@ export function registerAiIpc(): void {
     let autoAgent: { id: string; name: string; provider: AiProvider; model: string } | undefined
     let fromName = providerDisplayName(provider)
     let lastError = 'Token limit exceeded.'
+    const kind = classifyTask(question, {
+      hasFile: Boolean(file),
+      fileChars: file?.content.length ?? 0
+    })
+    const codingTurn = kind === 'code'
 
     if (autoMode) {
-      const kind = classifyTask(question, {
-        hasFile: Boolean(file),
-        fileChars: file?.content.length ?? 0
-      })
       const chain = buildAutoChain(kind, keyedSavedAgents())
       if (!chain.length) {
         return { ok: false, error: 'Auto needs at least one saved agent with a matching API key.' }
@@ -444,6 +445,7 @@ export function registerAiIpc(): void {
               messages,
               workspaceRoot,
               windowId: win.id,
+              codingTurn,
               options: {
                 fallbackModel: attempt.fallbackModel,
                 allowFreeFallback: true,
@@ -512,6 +514,7 @@ export function registerAiIpc(): void {
             messages: startMessages,
             workspaceRoot,
             windowId: win.id,
+            codingTurn,
             options: { fallbackModel: attempt.fallbackModel }
           })
           if (index > 0 && attempt.agent) {
