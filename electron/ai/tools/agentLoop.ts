@@ -52,6 +52,41 @@ function fenceCalls(text: string): Array<{ name: string; args: Record<string, un
   return calls
 }
 
+function lastUserText(messages: Msg[]): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === 'user') return messages[i].content
+  }
+  return ''
+}
+
+function namedPath(question: string): string {
+  const quoted = question.match(/["'`]([^"'`]+)["'`]/)
+  if (quoted?.[1]) return quoted[1]
+  const file = question.match(/\b([\w.-]+\.[A-Za-z0-9]+)\b/)
+  return file?.[1] ?? ''
+}
+
+function wantsFileChange(question: string): boolean {
+  return /\b(write|create|save|delete|remove)\b/i.test(question)
+}
+
+function fallbackCalls(text: string, question: string): Array<{ name: string; args: Record<string, unknown> }> {
+  const fenced = fenceCalls(text)
+  if (fenced.length) return fenced
+  const del = text.match(/```propose_delete\s*\n([\s\S]*?)```/i)
+  if (del) {
+    const args = parseArgs(del[1])
+    const path = typeof args.path === 'string' ? args.path : namedPath(question)
+    if (path) return [{ name: 'delete_path', args: { path } }]
+  }
+  const edit = text.match(/```propose_edit\s*\n([\s\S]*?)```/i)
+  const path = namedPath(question)
+  if (edit && path && /\b(write|create|save)\b/i.test(question)) {
+    return [{ name: 'write_file', args: { path, content: edit[1].replace(/^\n/, '').replace(/\n$/, '') } }]
+  }
+  return []
+}
+
 function stripFences(text: string): string {
   return text.replace(/```tool\s*\n[\s\S]*?```/gi, '').trim()
 }
@@ -146,6 +181,8 @@ async function runOpenAi(
   let useTools = true
   let pending: Reply['fileAction'] | null = null
   let lastText = ''
+  const question = lastUserText(messages)
+  let nudged = false
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const body: Record<string, unknown> = {
@@ -154,8 +191,15 @@ async function runOpenAi(
       temperature: 0.2,
       max_tokens: 8192
     }
-    if (useTools) body.tools = OPENAI_TOOLS
+    if (useTools) {
+      body.tools = OPENAI_TOOLS
+      if (round === 0 && wantsFileChange(question)) body.tool_choice = 'required'
+    }
     let posted = await postJson(url, apiKey, body, 'bearer')
+    if (posted.status === 400 && body.tool_choice) {
+      delete body.tool_choice
+      posted = await postJson(url, apiKey, body, 'bearer')
+    }
     if (
       posted.status.toString().startsWith('2') === false &&
       useTools &&
@@ -163,6 +207,7 @@ async function runOpenAi(
     ) {
       useTools = false
       delete body.tools
+      delete body.tool_choice
       posted = await postJson(url, apiKey, body, 'bearer')
     }
     if (posted.status < 200 || posted.status >= 300) {
@@ -180,8 +225,20 @@ async function runOpenAi(
     }))
     const calls = native.length
       ? native.map((call) => ({ name: call.name, args: parseArgs(call.arguments) }))
-      : fenceCalls(text)
-    if (!calls.length) return replyFrom(text, pending)
+      : fallbackCalls(text, question)
+    if (!calls.length) {
+      if (!nudged && wantsFileChange(question)) {
+        nudged = true
+        chat.push({ role: 'assistant', content: text || '' })
+        chat.push({
+          role: 'user',
+          content:
+            'Call write_file, create_folder, or delete_path for the path the user named. Do not use propose_edit. Do not claim the change already happened.'
+        })
+        continue
+      }
+      return replyFrom(text, pending)
+    }
 
     if (native.length) {
       chat.push({
@@ -262,6 +319,8 @@ async function runGemini(
   let useTools = true
   let pending: Reply['fileAction'] | null = null
   let lastText = ''
+  const question = lastUserText(messages)
+  let nudged = false
   const url = `${GEMINI_URL}/models/${encodeURIComponent(model)}:generateContent`
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
@@ -270,8 +329,17 @@ async function runGemini(
       contents,
       generationConfig: { maxOutputTokens: 8192 }
     }
-    if (useTools) body.tools = GEMINI_TOOLS
+    if (useTools) {
+      body.tools = GEMINI_TOOLS
+      if (round === 0 && wantsFileChange(question)) {
+        body.toolConfig = { functionCallingConfig: { mode: 'ANY' } }
+      }
+    }
     let posted = await postJson(url, apiKey, body, 'goog')
+    if (posted.status === 400 && body.toolConfig) {
+      delete body.toolConfig
+      posted = await postJson(url, apiKey, body, 'goog')
+    }
     if (
       posted.status.toString().startsWith('2') === false &&
       useTools &&
@@ -279,6 +347,7 @@ async function runGemini(
     ) {
       useTools = false
       delete body.tools
+      delete body.toolConfig
       posted = await postJson(url, apiKey, body, 'goog')
     }
     if (posted.status < 200 || posted.status >= 300) {
@@ -296,8 +365,23 @@ async function runGemini(
           name: part.functionCall?.name ?? '',
           args: part.functionCall?.args ?? {}
         }))
-      : fenceCalls(text)
-    if (!calls.length) return replyFrom(text, pending)
+      : fallbackCalls(text, question)
+    if (!calls.length) {
+      if (!nudged && wantsFileChange(question)) {
+        nudged = true
+        contents.push({ role: 'model', parts: [{ text: text || '' }] })
+        contents.push({
+          role: 'user',
+          parts: [
+            {
+              text: 'Call write_file, create_folder, or delete_path for the path the user named. Do not use propose_edit. Do not claim the change already happened.'
+            }
+          ]
+        })
+        continue
+      }
+      return replyFrom(text, pending)
+    }
 
     contents.push({ role: 'model', parts: parts.length ? parts : [{ text }] })
     const applied = await applyCalls(root, windowId, calls, pending)

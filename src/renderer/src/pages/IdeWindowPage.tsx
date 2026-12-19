@@ -1262,8 +1262,11 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     setAgentBusy(true)
     const startedAt = performance.now()
     try {
+      const namedFileTool = /\b(list_files|read_file|write_file|delete_path|create_folder|list|read|write|delete|folder)\b/i.test(
+        question
+      )
       const attach =
-        activeFile && !isSecretFileName(activeFile.name)
+        !namedFileTool && activeFile && !isSecretFileName(activeFile.name)
           ? {
               name: activeFile.name,
               path: activeFile.path,
