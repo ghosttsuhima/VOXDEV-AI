@@ -62,6 +62,7 @@ const authAPI = {
   windowMinimize: (): void => ipcRenderer.send('window:minimize'),
   windowMaximize: (): void => ipcRenderer.send('window:toggle-maximize'),
   windowClose: (): void => ipcRenderer.send('window:close'),
+  openHomeWindow: (): Promise<{ success: boolean }> => ipcRenderer.invoke('window:open-home'),
   openIdeWindow: (payload: { folderName: string; folderPath: string }): Promise<{
     success: boolean
     mode?: 'voxdev-shell' | 'classic' | 'code-server'
