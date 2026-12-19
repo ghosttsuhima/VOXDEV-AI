@@ -270,6 +270,16 @@ export interface ElectronAPI {
     model: string
     voiceId: string
   }>
+  voiceMicId?: () => Promise<number>
+  voiceMicState?: () => Promise<{ ownerId: number | null; role: 'home' | 'ide' | null }>
+  voiceClaimMic?: (payload: {
+    role: 'home' | 'ide'
+    steal?: boolean
+  }) => Promise<{ ok: boolean; ownerId: number | null; role: 'home' | 'ide' | null }>
+  voiceReleaseMic?: () => Promise<{ ownerId: number | null; role: 'home' | 'ide' | null }>
+  onVoiceMicChanged?: (
+    handler: (state: { ownerId: number | null; role: 'home' | 'ide' | null }) => void
+  ) => () => void
 }
 
 export interface VoxdevAPI {
