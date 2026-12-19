@@ -19,6 +19,7 @@ import {
   getDefaultModel,
   getProviderApiKey,
   getPreferredProjectRoot,
+  getElevenLabsTtsKey,
   getVoiceApiKey,
   getVoiceSettings,
   listSavedAgents,
@@ -41,7 +42,6 @@ import {
 import {
   ELEVENLABS_VOICE_MODEL,
   ELEVENLABS_VOICE_PROVIDER_LABEL,
-  resolveElevenLabsApiKey,
   synthesizeElevenLabs,
   type TtsResult
 } from './tts'
@@ -301,11 +301,11 @@ export function registerAiIpc(): void {
       if (voiceCfg.enabled === false) {
         return { ok: false, error: 'Voice replies are disabled in settings' }
       }
-      const apiKey = resolveElevenLabsApiKey(getVoiceApiKey())
+      const apiKey = getElevenLabsTtsKey()
       if (!apiKey) {
         return {
           ok: false,
-          error: `${ELEVENLABS_VOICE_PROVIDER_LABEL} key not set. Add ELEVENLABS_API_KEY in .env.`
+          error: `${ELEVENLABS_VOICE_PROVIDER_LABEL} key not set. Add it in voice settings or ELEVENLABS_API_KEY in .env.`
         }
       }
       const voice =
@@ -334,7 +334,7 @@ export function registerAiIpc(): void {
     return {
       ok: true,
       enabled: voice.enabled !== false,
-      hasVoiceKey: Boolean(resolveElevenLabsApiKey(getVoiceApiKey())),
+      hasVoiceKey: Boolean(getElevenLabsTtsKey()),
       hasFallbackOpenRouterKey: Boolean(getProviderApiKey('openrouter')),
       providerLabel: ELEVENLABS_VOICE_PROVIDER_LABEL,
       model: resolveElevenLabsModel(voice.model || ELEVENLABS_VOICE_MODEL),

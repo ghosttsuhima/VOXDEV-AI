@@ -5,6 +5,7 @@ import {
   elevenLabsApiKey,
   elevenLabsModelChain,
   elevenLabsVoiceId,
+  isElevenLabsApiKey,
   resolveElevenLabsVoiceId
 } from './elevenlabsEnv'
 
@@ -30,16 +31,20 @@ export type TtsResult =
     }
   | { ok: false; error: string; status?: number }
 
-function isElevenLabsKey(raw: string): boolean {
-  return raw.startsWith('sk_') && !raw.startsWith('sk-or-')
-}
-
-/** `.env` first. A saved voice key is used only when it is an ElevenLabs key. */
-export function resolveElevenLabsApiKey(savedVoiceKey?: string | null): string | null {
-  const fromEnv = elevenLabsApiKey()
-  if (fromEnv) return fromEnv
+/**
+ * Encrypted ElevenLabs slot first, then `.env` from cwd or a known project root,
+ * then a saved voice key only when that voice key is itself an ElevenLabs key.
+ */
+export function resolveElevenLabsApiKey(
+  savedVoiceKey?: string | null,
+  savedElevenKey?: string | null
+): string | null {
+  const dedicated = savedElevenKey?.trim() || ''
+  if (dedicated && isElevenLabsApiKey(dedicated)) return dedicated
+  const fromEnv = elevenLabsApiKey()?.trim() || ''
+  if (fromEnv && isElevenLabsApiKey(fromEnv)) return fromEnv
   const saved = savedVoiceKey?.trim() || ''
-  if (saved && isElevenLabsKey(saved)) return saved
+  if (saved && isElevenLabsApiKey(saved)) return saved
   return null
 }
 
