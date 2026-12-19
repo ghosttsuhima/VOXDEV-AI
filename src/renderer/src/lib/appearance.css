@@ -90,6 +90,24 @@ html[data-theme^='voxdev-light'] .vox-chat-code code {
   color: #f3f3f3;
 }
 
+html[data-theme^='voxdev-light'] .vox-chat-code.hljs span.hljs-keyword,
+html[data-theme^='voxdev-light'] .vox-chat-code.hljs span.hljs-literal {
+  color: #e0a050;
+}
+
+html[data-theme^='voxdev-light'] .vox-chat-code.hljs span.hljs-string {
+  color: #b8e986;
+}
+
+html[data-theme^='voxdev-light'] .vox-chat-code.hljs span.hljs-title,
+html[data-theme^='voxdev-light'] .vox-chat-code.hljs span.hljs-title.function_ {
+  color: #dcdcaa;
+}
+
+html[data-theme^='voxdev-light'] .vox-chat-code.hljs span.hljs-number {
+  color: #b5cea8;
+}
+
 html[data-theme^='voxdev-light'] .iwp-shell button,
 html[data-theme^='voxdev-light'] .iwp-shell span,
 html[data-theme^='voxdev-light'] .iwp-shell p,

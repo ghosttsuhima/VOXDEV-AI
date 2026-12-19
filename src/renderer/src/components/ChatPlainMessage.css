@@ -162,6 +162,9 @@
   background: #0e0e0e;
   color: #d4d4d4;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 13px;
   font-weight: 450;
@@ -169,14 +172,26 @@
   white-space: pre;
 }
 
+.vox-chat-code::-webkit-scrollbar,
+.vox-chat-code code::-webkit-scrollbar,
+.vox-chat-code__hl::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 .vox-chat-code code,
 .vox-chat-code__hl {
+  display: block;
   font-family: inherit;
   font-size: inherit;
   background: transparent;
   border: none;
   padding: 0;
   color: inherit;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 /* Dark IDE-like tokens — keywords orange/tan, strings lime (fenced code only) */
@@ -247,4 +262,47 @@
 
 .vox-chat-code.hljs .hljs-strong {
   font-weight: 700;
+}
+
+/* Keep fence tokens colorful even when a light theme recolors every span. */
+html .vox-chat-code.hljs span.hljs-keyword,
+html .vox-chat-code.hljs span.hljs-selector-tag,
+html .vox-chat-code.hljs span.hljs-literal,
+html .vox-chat-code.hljs span.hljs-section,
+html .vox-chat-code.hljs span.hljs-link {
+  color: #e0a050;
+}
+
+html .vox-chat-code.hljs span.hljs-string,
+html .vox-chat-code.hljs span.hljs-meta .hljs-string,
+html .vox-chat-code.hljs span.hljs-doctag,
+html .vox-chat-code.hljs span.hljs-template-tag,
+html .vox-chat-code.hljs span.hljs-template-variable {
+  color: #b8e986;
+}
+
+html .vox-chat-code.hljs span.hljs-comment,
+html .vox-chat-code.hljs span.hljs-quote {
+  color: #6a9955;
+}
+
+html .vox-chat-code.hljs span.hljs-number,
+html .vox-chat-code.hljs span.hljs-regexp,
+html .vox-chat-code.hljs span.hljs-bullet {
+  color: #b5cea8;
+}
+
+html .vox-chat-code.hljs span.hljs-type,
+html .vox-chat-code.hljs span.hljs-built_in,
+html .vox-chat-code.hljs span.hljs-title,
+html .vox-chat-code.hljs span.hljs-title.function_ {
+  color: #dcdcaa;
+}
+
+html .vox-chat-code.hljs span.hljs-attr,
+html .vox-chat-code.hljs span.hljs-attribute,
+html .vox-chat-code.hljs span.hljs-variable,
+html .vox-chat-code.hljs span.hljs-params,
+html .vox-chat-code.hljs span.hljs-property {
+  color: #9cdcfe;
 }
