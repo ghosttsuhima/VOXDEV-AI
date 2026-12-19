@@ -1,6 +1,6 @@
 import { realpath, readdir, readFile, stat, mkdir, writeFile, rm } from 'fs/promises'
 import { homedir } from 'os'
-import { basename, dirname, join, resolve, sep } from 'path'
+import { basename, dirname, join, relative, resolve, sep } from 'path'
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out'])
 const READ_LIMIT = 100_000
@@ -16,6 +16,7 @@ export type PlannedFileAction = {
   original: string
   content: string
   isDirectory: boolean
+  relocatedFrom?: string
 }
 
 function normalize(value: string): string {
@@ -63,6 +64,69 @@ function otherUserPath(full: string): boolean {
 function osDenied(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException)?.code
   return code === 'EACCES' || code === 'EPERM' || code === 'EBUSY' || code === 'ENOTEMPTY'
+}
+
+function publicDesktopRoot(): string {
+  return join(dirname(homedir()), 'Public', 'Desktop')
+}
+
+function underPublicDesktop(full: string): boolean {
+  if (process.platform !== 'win32') return false
+  return insideRoot(publicDesktopRoot(), full)
+}
+
+async function canCreateIn(dir: string): Promise<boolean> {
+  const probe = join(dir, `.voxdev-write-probe-${process.pid}-${Date.now()}`)
+  try {
+    await mkdir(probe)
+    return true
+  } catch {
+    return false
+  } finally {
+    try {
+      await rm(probe, { recursive: true, force: true })
+    } catch {
+      /* probe folder is gone or was never created */
+    }
+  }
+}
+
+async function userWritableDesktop(): Promise<string> {
+  const home = homedir()
+  const candidates = [join(home, 'Desktop'), join(home, 'OneDrive', 'Desktop')]
+  for (const dir of candidates) {
+    try {
+      const info = await stat(dir)
+      if (info.isDirectory() && (await canCreateIn(dir))) return dir
+    } catch {
+      /* try the next Desktop folder */
+    }
+  }
+  throw new ToolError('Your Desktop folder is not writable.')
+}
+
+/** Public Desktop is often read-only for a normal user. Keep the name, use a folder they can write. */
+export async function placeWritableMkdir(
+  full: string
+): Promise<{ path: string; relocatedFrom?: string }> {
+  if (!underPublicDesktop(full)) return { path: full }
+  let current = full
+  while (underPublicDesktop(current) || samePath(current, publicDesktopRoot())) {
+    try {
+      const info = await stat(current)
+      if (info.isDirectory() && (await canCreateIn(current))) return { path: full }
+      break
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') break
+      const parent = dirname(current)
+      if (parent === current) break
+      current = parent
+    }
+  }
+  const desktop = await userWritableDesktop()
+  const rel = relative(publicDesktopRoot(), full)
+  const placed = !rel || rel.startsWith('..') ? join(desktop, basename(full)) : join(desktop, rel)
+  return { path: placed, relocatedFrom: full }
 }
 
 export function describeFsError(error: unknown): string {
@@ -197,11 +261,20 @@ export async function planMkdir(root: string, requestedPath: string): Promise<Pl
   if (!requestedPath.trim() || requestedPath.trim() === '.') {
     throw new ToolError('Give a folder name.')
   }
-  const full = await resolveAllowed(root, requestedPath)
+  const requested = await resolveAllowed(root, requestedPath)
+  const placed = await placeWritableMkdir(requested)
+  const full = placed.path
   try {
     const info = await stat(full)
     if (info.isDirectory()) {
-      return { kind: 'mkdir', path: full, original: '', content: '', isDirectory: true }
+      return {
+        kind: 'mkdir',
+        path: full,
+        original: '',
+        content: '',
+        isDirectory: true,
+        relocatedFrom: placed.relocatedFrom
+      }
     }
     throw new ToolError('A file already exists at this path.')
   } catch (error) {
@@ -210,7 +283,14 @@ export async function planMkdir(root: string, requestedPath: string): Promise<Pl
       throw new ToolError(describeFsError(error))
     }
   }
-  return { kind: 'mkdir', path: full, original: '', content: '', isDirectory: true }
+  return {
+    kind: 'mkdir',
+    path: full,
+    original: '',
+    content: '',
+    isDirectory: true,
+    relocatedFrom: placed.relocatedFrom
+  }
 }
 
 function protectedDelete(full: string, extra: string[]): boolean {
@@ -266,8 +346,12 @@ export async function applyPlannedAction(root: string, action: PlannedFileAction
       return `Wrote ${full}`
     }
     if (action.kind === 'mkdir') {
-      await mkdir(full, { recursive: true })
-      return `Created folder ${full}`
+      const placed = await placeWritableMkdir(full)
+      await mkdir(placed.path, { recursive: true })
+      if (placed.relocatedFrom || action.relocatedFrom) {
+        return `Public Desktop is not writable for this user. Created folder ${placed.path}`
+      }
+      return `Created folder ${placed.path}`
     }
     const rootReal = await realpath(root)
     if (protectedDelete(full, [rootReal]) || isSecret(full)) {

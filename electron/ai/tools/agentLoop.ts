@@ -26,6 +26,7 @@ Relative paths stay inside that workspace. If the user names a full path, use th
 list_files and read_file run immediately. write_file, create_folder, delete_path, and run_terminal only propose a change. The app waits for the user to approve. Never claim a write, delete, or command already happened.
 run_terminal proposes one exact command. After the user taps Approve, that command may act on the whole system. It still runs only after Approve. Never elevate, bypass UAC, hide extra commands, or skip approval.
 Do not read or write secrets, API keys, or .env files. Do not try to bypass Windows permissions, UAC, or antivirus. If a tool returns an access error, show that error.
+Desktop means the signed-in user's Desktop folder. Do not create folders on C:\\Users\\Public\\Desktop. If Public Desktop is not writable, the app creates the folder on the user's Desktop after Approve and reports that path.
 If native tools are unavailable, reply with one fence:
 
 \`\`\`tool

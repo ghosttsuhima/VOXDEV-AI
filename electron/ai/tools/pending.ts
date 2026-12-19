@@ -52,7 +52,9 @@ export function stashFileAction(windowId: number, root: string, plan: PlannedFil
         ? previewDiff(plan.original, plan.content)
         : plan.kind === 'delete'
           ? `Delete ${plan.isDirectory ? 'folder' : 'file'}: ${plan.path}`
-          : `Create folder: ${plan.path}`
+          : plan.relocatedFrom
+            ? `Create folder: ${plan.path}\nPublic Desktop is not writable, so this uses your Desktop.`
+            : `Create folder: ${plan.path}`
   }
 }
 

@@ -94,7 +94,8 @@ export const OPENAI_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'create_folder',
-      description: 'Propose creating one folder. Does not create until the user approves.',
+      description:
+        'Propose creating one folder. Does not create until the user approves. Desktop means the signed-in user Desktop, not C:\\Users\\Public\\Desktop.',
       parameters: {
         type: 'object',
         properties: { path: { type: 'string' } },
