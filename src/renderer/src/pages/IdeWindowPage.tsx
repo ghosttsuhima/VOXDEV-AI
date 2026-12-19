@@ -2539,7 +2539,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
               <textarea
                 ref={agentDraftRef}
                 rows={1}
-                placeholder="Plan, @ for context, / for commands"
+                placeholder=""
                 value={agentDraft}
                 disabled={agentBusy}
                 onChange={(event) => {
