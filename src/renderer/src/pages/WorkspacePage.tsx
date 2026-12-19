@@ -972,7 +972,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       ...current,
       {
         role: 'note',
-        text: 'Listening… click the mic again when done (Deepgram nova-3, then Groq Whisper).'
+        text: 'Listening...'
       }
     ])
 

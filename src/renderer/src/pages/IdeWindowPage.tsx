@@ -1415,7 +1415,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       ...current,
       {
         role: 'note',
-        text: 'Listening… click mic again when done (Deepgram nova-3, then Groq Whisper).'
+        text: 'Listening...'
       }
     ])
 
