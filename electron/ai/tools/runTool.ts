@@ -21,20 +21,23 @@ function str(args: ToolArgs, key: string): string {
 
 export async function runTool(root: string, name: string, args: ToolArgs): Promise<ToolOutcome> {
   try {
-    if (name === 'list_files') return { type: 'result', text: await listFiles(root, str(args, 'path') || '.') }
-    if (name === 'read_file') return { type: 'result', text: await readTextFile(root, str(args, 'path')) }
-    if (name === 'write_file') {
-      return { type: 'approval', plan: await planWrite(root, str(args, 'path'), str(args, 'content')) }
+    let outcome: ToolOutcome
+    if (name === 'list_files') outcome = { type: 'result', text: await listFiles(root, str(args, 'path') || '.') }
+    else if (name === 'read_file') outcome = { type: 'result', text: await readTextFile(root, str(args, 'path')) }
+    else if (name === 'write_file') {
+      outcome = { type: 'approval', plan: await planWrite(root, str(args, 'path'), str(args, 'content')) }
+    } else if (name === 'create_folder') {
+      outcome = { type: 'approval', plan: await planMkdir(root, str(args, 'path')) }
+    } else if (name === 'delete_path' || name === 'delete') {
+      outcome = { type: 'approval', plan: await planDelete(root, str(args, 'path')) }
+    } else {
+      outcome = { type: 'result', text: `Unknown tool: ${name}` }
     }
-    if (name === 'create_folder') {
-      return { type: 'approval', plan: await planMkdir(root, str(args, 'path')) }
-    }
-    if (name === 'delete_path' || name === 'delete') {
-      return { type: 'approval', plan: await planDelete(root, str(args, 'path')) }
-    }
-    return { type: 'result', text: `Unknown tool: ${name}` }
+    console.log(`[file-tools] ${name} ${outcome.type}`)
+    return outcome
   } catch (error) {
     const message = error instanceof ToolError || error instanceof Error ? error.message : String(error)
+    console.log(`[file-tools] ${name} error`)
     return { type: 'result', text: `Error: ${message}` }
   }
 }
