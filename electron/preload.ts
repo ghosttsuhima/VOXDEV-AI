@@ -315,6 +315,18 @@ const authAPI = {
     voiceId: string
   }> => ipcRenderer.invoke('ai:tts-status'),
 
+  wakeStatus: (): Promise<{ ok: boolean; engine: 'windows' | 'none' }> =>
+    ipcRenderer.invoke('wake:status'),
+  wakePause: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('wake:pause'),
+  wakeResume: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('wake:resume'),
+  onWakeHeard: (handler: (payload: { phrase: string }) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: { phrase: string }): void => {
+      handler(payload)
+    }
+    ipcRenderer.on('wake:heard', listener)
+    return () => ipcRenderer.removeListener('wake:heard', listener)
+  },
+
   voiceMicId: (): Promise<number> => ipcRenderer.invoke('voice:mic-id'),
   voiceMicState: (): Promise<{ ownerId: number | null; role: 'home' | 'ide' | null }> =>
     ipcRenderer.invoke('voice:mic-state'),

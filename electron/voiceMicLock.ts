@@ -14,6 +14,10 @@ function snapshot(): VoiceMicState {
   return { ownerId, role: ownerRole }
 }
 
+export function currentVoiceMicOwner(): number | null {
+  return ownerId
+}
+
 function broadcast(): void {
   const state = snapshot()
   for (const win of BrowserWindow.getAllWindows()) {

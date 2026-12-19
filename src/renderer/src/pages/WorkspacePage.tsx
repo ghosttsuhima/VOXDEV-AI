@@ -25,7 +25,7 @@ import { VoxdevWave, type VoiceState } from '../components/VoxdevWave'
 import { VoiceCaption } from '../components/VoiceCaption'
 import { useWakeWord } from '../hooks/useWakeWord'
 import { useVoiceMicSession } from '../hooks/useVoiceMicSession'
-import { withoutLiveVoiceNotes } from '../lib/voiceStatusNotes'
+import { commandFromVoiceTranscript, heardWakeNote, withoutLiveVoiceNotes } from '../lib/voiceStatusNotes'
 import { useWordByWordCaption } from '../hooks/useWordByWordCaption'
 import { syncComposerTextareaHeight } from '../lib/composerTextarea'
 import {
@@ -222,9 +222,10 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
   const promptInputRef = useRef<HTMLTextAreaElement | null>(null)
   const voiceListenRef = useRef<VoiceListenHandle | null>(null)
+  const wakeListenRetryRef = useRef(0)
   const voiceModeRef = useRef(false)
   const voiceDoneRef = useRef<(() => void) | null>(null)
-  const wakeActionRef = useRef<() => void>(() => {})
+  const wakeActionRef = useRef<(phrase?: string) => void>(() => {})
   const wakeBusyRef = useRef(false)
   const speakingRef = useRef(false)
   const voiceTurnBusyRef = useRef(false)
@@ -967,7 +968,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     }, 700)
   }
 
-  const toggleVoiceMode = async (): Promise<void> => {
+  const toggleVoiceMode = async (opts?: { fromWake?: boolean }): Promise<void> => {
     // Second click while recording → stop & transcribe (cloud STT).
     if (isVoiceActive && voicePhase === 'listening') {
       voiceListenRef.current?.stop()
@@ -984,15 +985,21 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     }
 
     stopSpeaking()
-    const claimed = await claimMicRef.current(true)
+    const claimed = await claimMicRef.current(!opts?.fromWake)
     if (!claimed) {
       finishVoiceTurn()
+      void releaseMicRef.current()
       return
     }
     await pauseWakeWord()
-    await new Promise((resolve) => setTimeout(resolve, 180))
+    if (!opts?.fromWake) {
+      await new Promise((resolve) => setTimeout(resolve, 180))
+    } else {
+      // Let the wake word finish before the command recorder starts.
+      await new Promise((resolve) => setTimeout(resolve, 550))
+    }
 
-    const mic = await ensureMicrophoneAccess()
+    const mic = opts?.fromWake ? { ok: true as const } : await ensureMicrophoneAccess()
     if (!mic.ok) {
       setMessages((current) => [
         ...current,
@@ -1042,6 +1049,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
     const handle = startVoiceDictation({
       lang: settings.voiceLanguage,
+      ignoreSpeechMs: opts?.fromWake ? 450 : 280,
       onPhase: (phase) => {
         setVoicePhase(phase)
         if (phase === 'transcribing') {
@@ -1054,7 +1062,28 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       onPartial: (partial) => {
         if (partial && partial !== 'Transcribing…') pushCaption(partial)
       },
-      onFinal: (finalText) => {
+      onFinal: (rawText) => {
+        const finalText = commandFromVoiceTranscript(rawText)
+        if (!finalText) {
+          resetCaption()
+          stopVoiceListen()
+          voiceListenRef.current = null
+          if (opts?.fromWake && wakeListenRetryRef.current < 1) {
+            wakeListenRetryRef.current += 1
+            voiceTurnBusyRef.current = false
+            setIsVoiceActive(false)
+            void toggleVoiceMode({ fromWake: true })
+            return
+          }
+          setVoicePhase('idle')
+          setMessages((current) => [
+            ...current,
+            { role: 'note', text: "Didn't hear a finished question. Mic is idle until you speak again." }
+          ])
+          endVoiceTurn()
+          return
+        }
+        wakeListenRetryRef.current = 0
         pushCaption(finalText)
         void (async () => {
           try {
@@ -1110,7 +1139,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
   const { pause: pauseWakeWord, resume: resumeWakeWord } = useWakeWord({
     enabled: true,
-    onDetected: () => wakeActionRef.current(),
+    onDetected: (payload) => wakeActionRef.current(payload.keyword),
     onError: (message) => {
       setMessages((current) => [...current, { role: 'note', text: `Wake word: ${message}` }])
     }
@@ -1165,8 +1194,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   releaseMicRef.current = releaseMic
   foreignMicHoldRef.current = foreignHoldRef.current
 
-  /** "Hey Voxdev" → free the mic → run one STT command → resume wake-word listening. */
-  const runVoiceCommandFromWake = async (): Promise<void> => {
+  /** "Voxdev" → free the mic → run one STT command → resume wake-word listening. */
+  const runVoiceCommandFromWake = async (phrase?: string): Promise<void> => {
     if (
       wakeBusyRef.current ||
       speakingRef.current ||
@@ -1179,15 +1208,16 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     const claimed = await claimMicRef.current(false)
     if (!claimed) return
     wakeBusyRef.current = true
+    wakeListenRetryRef.current = 0
     try {
-      setMessages((current) => [...current, { role: 'note', text: 'Heard "Hey Voxdev"…' }])
+      setMessages((current) => [...current, { role: 'note', text: heardWakeNote(phrase) }])
       await pauseWakeWord()
-      await new Promise((resolve) => setTimeout(resolve, 160))
       await new Promise<void>((resolve) => {
         voiceDoneRef.current = resolve
-        void toggleVoiceMode().then(() => {
+        void toggleVoiceMode({ fromWake: true }).then(() => {
           if (!voiceListenRef.current && !chatBusyRef.current && !speakingRef.current && !voiceTurnBusyRef.current) {
             finishVoiceTurn()
+            void releaseMicRef.current()
           }
         })
       })
@@ -1201,7 +1231,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   }
 
   useEffect(() => {
-    wakeActionRef.current = () => void runVoiceCommandFromWake()
+    wakeActionRef.current = (phrase?: string) => void runVoiceCommandFromWake(phrase)
   })
 
   useEffect(() => {
