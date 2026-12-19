@@ -86,7 +86,9 @@ html[data-theme^='voxdev-light'] .ide-getting-started,
 html[data-theme^='voxdev-light'] .ide-getting-started span,
 html[data-theme^='voxdev-light'] .ide-getting-started button,
 html[data-theme^='voxdev-light'] .vox-chat-code,
-html[data-theme^='voxdev-light'] .vox-chat-code code {
+html[data-theme^='voxdev-light'] .vox-chat-code code,
+html[data-theme^='voxdev-light'] .ide-center-proposal__diff,
+html[data-theme^='voxdev-light'] .iwp-proposal__diff {
   color: #f3f3f3;
 }
 

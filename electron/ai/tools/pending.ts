@@ -1,9 +1,12 @@
 import { previewDiff } from '../edits'
+import { runApprovedCommand, type PlannedCommand } from './command'
 import { applyPlannedAction, type PlannedFileAction } from './workspaceFs'
+
+export type FileActionKind = PlannedFileAction['kind'] | 'command'
 
 export type FileAction = {
   id: string
-  kind: PlannedFileAction['kind']
+  kind: FileActionKind
   path: string
   originalContent: string
   proposedContent: string
@@ -11,16 +14,28 @@ export type FileAction = {
   diffPreview: string
 }
 
-type StoredAction = PlannedFileAction & {
+type StoredFile = PlannedFileAction & {
   id: string
   windowId: number
   root: string
 }
 
+type StoredCommand = PlannedCommand & {
+  id: string
+  windowId: number
+  root: string
+}
+
+type StoredAction = StoredFile | StoredCommand
+
 const pending = new Map<string, StoredAction>()
 
+function nextId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+}
+
 export function stashFileAction(windowId: number, root: string, plan: PlannedFileAction): FileAction {
-  const id = `fs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const id = nextId('fs')
   pending.set(id, { ...plan, id, windowId, root })
   const originalContent = plan.kind === 'write' ? plan.original : plan.original
   const proposedContent =
@@ -41,6 +56,20 @@ export function stashFileAction(windowId: number, root: string, plan: PlannedFil
   }
 }
 
+export function stashCommandAction(windowId: number, root: string, plan: PlannedCommand): FileAction {
+  const id = nextId('cmd')
+  pending.set(id, { ...plan, id, windowId, root })
+  return {
+    id,
+    kind: 'command',
+    path: plan.path,
+    originalContent: plan.command,
+    proposedContent: plan.command,
+    isDirectory: false,
+    diffPreview: plan.command
+  }
+}
+
 export async function applyPendingFileAction(
   windowId: number,
   id: string,
@@ -48,11 +77,20 @@ export async function applyPendingFileAction(
 ): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   const stored = pending.get(id)
   if (!stored || stored.windowId !== windowId) {
-    return { ok: false, error: 'That file action is no longer waiting.' }
+    return { ok: false, error: 'That action is no longer waiting.' }
   }
   pending.delete(id)
-  if (!approve) return { ok: true, text: 'File action cancelled.' }
+  if (!approve) {
+    return {
+      ok: true,
+      text: stored.kind === 'command' ? 'Terminal command cancelled.' : 'File action cancelled.'
+    }
+  }
   try {
+    if (stored.kind === 'command') {
+      const text = await runApprovedCommand(stored)
+      return { ok: true, text }
+    }
     const text = await applyPlannedAction(stored.root, stored)
     return { ok: true, text }
   } catch (error) {

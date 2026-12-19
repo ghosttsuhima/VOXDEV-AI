@@ -18,7 +18,7 @@ export type AutoAttempt = {
 
 const CODE_RE =
   /\b(code|coding|implement|refactor|debug|bug|fix|function|class|typescript|javascript|python|rust|compile|stack trace|pull request|unit test|regex|sql|api endpoint|component)\b/i
-const FILE_RE = /\b(read|write|delete|list|folder|file|directory|save|create folder)\b/i
+const FILE_RE = /\b(read|write|delete|list|folder|file|directory|save|create folder|terminal|command|powershell|shell|run)\b/i
 const VISION_RE = /\b(image|screenshot|photo|picture|diagram|ocr|see this)\b/i
 const SEARCH_RE = /\b(latest|news|today|who is|current|search|look up|price of)\b/i
 const LONG_RE = /\b(summarize|summary|entire|whole file|long|document|transcript|chapter)\b/i

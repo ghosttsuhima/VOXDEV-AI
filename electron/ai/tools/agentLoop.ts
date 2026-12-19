@@ -1,6 +1,6 @@
 import type { AiProvider, AskOptions, Msg, Reply } from '../askAI'
 import { VOXDEV_CODING_SYSTEM, VOXDEV_SYSTEM } from '../rules'
-import { stashFileAction } from './pending'
+import { stashCommandAction, stashFileAction } from './pending'
 import { GEMINI_TOOLS, OPENAI_TOOLS, runTool, type ToolOutcome } from './runTool'
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions'
@@ -23,7 +23,8 @@ function toolSystem(workspaceRoot: string, codingTurn: boolean): string {
 
 You can use local file tools on this machine. The open workspace is ${workspaceRoot}.
 Relative paths stay inside that workspace. If the user names a full path, use that path.
-list_files and read_file run immediately. write_file, create_folder, and delete_path only propose a change. The app waits for the user to approve. Never claim a write or delete already happened.
+list_files and read_file run immediately. write_file, create_folder, delete_path, and run_terminal only propose a change. The app waits for the user to approve. Never claim a write, delete, or command already happened.
+run_terminal proposes one exact command. After the user taps Approve, that command may act on the whole system. It still runs only after Approve. Never elevate, bypass UAC, hide extra commands, or skip approval.
 Do not read or write secrets, API keys, or .env files. Do not try to bypass Windows permissions, UAC, or antivirus. If a tool returns an access error, show that error.
 If native tools are unavailable, reply with one fence:
 
@@ -68,7 +69,7 @@ function namedPath(question: string): string {
 }
 
 function wantsFileChange(question: string): boolean {
-  return /\b(write|create|save|delete|remove)\b/i.test(question)
+  return /\b(write|create|save|delete|remove|terminal|command|powershell|run)\b/i.test(question)
 }
 
 function fallbackCalls(text: string, question: string): Array<{ name: string; args: Record<string, unknown> }> {
@@ -94,7 +95,16 @@ function stripFences(text: string): string {
 
 function replyFrom(text: string, action: Reply['fileAction'] | null): Reply {
   const cleaned = stripFences(text)
-  if (action) return { text: cleaned || 'A file change is waiting for your approval.', fileAction: action }
+  if (action) {
+    return {
+      text:
+        cleaned ||
+        (action.kind === 'command'
+          ? 'A terminal command is waiting for your approval.'
+          : 'A file change is waiting for your approval.'),
+      fileAction: action
+    }
+  }
   const fence = /```propose_edit\s*\n([\s\S]*?)```/i
   const match = cleaned.match(fence)
   if (!match) return { text: cleaned }
@@ -115,6 +125,9 @@ async function applyCalls(
     if (outcome.type === 'approval') {
       next = stashFileAction(windowId, root, outcome.plan)
       notes.push(`${call.name}: Not applied. Waiting for user approval.`)
+    } else if (outcome.type === 'command') {
+      next = stashCommandAction(windowId, root, outcome.plan)
+      notes.push(`${call.name}: Not run. Waiting for user approval of: ${outcome.plan.command}`)
     } else {
       notes.push(`${call.name}:\n${outcome.text}`)
     }
@@ -235,7 +248,7 @@ async function runOpenAi(
         chat.push({
           role: 'user',
           content:
-            'Call write_file, create_folder, or delete_path for the path the user named. Do not use propose_edit. Do not claim the change already happened.'
+            'Call write_file, create_folder, delete_path, or run_terminal for what the user asked. Do not use propose_edit. Do not claim the change or command already happened.'
         })
         continue
       }
@@ -281,7 +294,8 @@ async function runOpenAi(
         ...chat,
         {
           role: 'user',
-          content: 'The file change is waiting for approval. Explain it briefly. Do not call any tool.'
+          content:
+            'The file change or terminal command is waiting for approval. Explain it briefly. Show the exact command if this is a terminal request. Do not call any tool.'
         }
       ],
       temperature: 0.2,
@@ -377,7 +391,7 @@ async function runGemini(
           role: 'user',
           parts: [
             {
-              text: 'Call write_file, create_folder, or delete_path for the path the user named. Do not use propose_edit. Do not claim the change already happened.'
+              text: 'Call write_file, create_folder, delete_path, or run_terminal for what the user asked. Do not use propose_edit. Do not claim the change or command already happened.'
             }
           ]
         })
@@ -399,7 +413,12 @@ async function runGemini(
   }
 
   if (!pending) return replyFrom(lastText, null)
-  return replyFrom('This file change is waiting for your approval.', pending)
+  return replyFrom(
+    pending?.kind === 'command'
+      ? 'This terminal command is waiting for your approval.'
+      : 'This file change is waiting for your approval.',
+    pending
+  )
 }
 
 export async function runFileAgent(input: {

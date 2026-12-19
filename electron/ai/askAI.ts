@@ -5,7 +5,7 @@ import { VOXDEV_SYSTEM } from './rules'
 export type Msg = { role: 'user' | 'assistant' | 'system'; content: string }
 export type FileAction = {
   id: string
-  kind: 'write' | 'delete' | 'mkdir'
+  kind: 'write' | 'delete' | 'mkdir' | 'command'
   path: string
   originalContent: string
   proposedContent: string
