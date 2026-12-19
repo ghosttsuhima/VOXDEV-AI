@@ -9,6 +9,7 @@ import { AutomationsView } from '../components/AutomationsView'
 import { RightFilesPanel } from '../components/RightFilesPanel'
 import { SettingsModal, type AppSettings } from '../components/SettingsModal'
 import { ChatPlainMessage } from '../components/ChatPlainMessage'
+import { ChatThinking } from '../components/ChatThinking'
 import { ComposerAutoPicker } from '../components/ComposerAutoPicker'
 import {
   ComposerContextChips,
@@ -2047,9 +2048,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       }
                     />
                   ))}
-                  {chatBusy && (
-                    <ChatPlainMessage role="note" text="Thinking…" className="ide-center-msg ide-center-msg--note" />
-                  )}
+                  {chatBusy && <ChatThinking />}
                   <div ref={messagesEndRef} data-chat-end="" />
                   </div>
                 </div>

@@ -27,6 +27,7 @@ import {
   type VoicePhase
 } from '../lib/voiceAssistant'
 import { ChatPlainMessage } from '../components/ChatPlainMessage'
+import { ChatThinking } from '../components/ChatThinking'
 import { ComposerAutoPicker } from '../components/ComposerAutoPicker'
 import {
   ComposerContextChips,
@@ -2487,9 +2488,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                   />
                 )
               })}
-              {agentBusy && (
-                <ChatPlainMessage role="note" text="Thinking…" className="iwp-msg iwp-msg--note" />
-              )}
+              {agentBusy && <ChatThinking />}
               <div ref={agentMessagesEndRef} data-chat-end="" />
               </div>
             </div>
