@@ -72,6 +72,7 @@ export function highlightChatCode(code: string, langHint?: string): { html: stri
     .trim()
     .toLowerCase()
     .replace(/^\./, '')
+    .split(/[\s,{]/)[0] || ''
   const mapped = ALIASES[hint] || hint
 
   try {
