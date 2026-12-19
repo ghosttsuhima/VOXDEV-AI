@@ -1,5 +1,27 @@
 export const SETTINGS_STORAGE_KEY = 'voxdev.settings'
 
+/** Default ElevenLabs voice. Restart must not restore a HeyGen name. */
+export const DEFAULT_ELEVENLABS_VOICE_ID = 'Ms9OTvWb99V6DwRHZn6q'
+
+const LEGACY_VOICE_NAMES = new Set([
+  'nadine',
+  'tabitha',
+  'bram',
+  'gareth',
+  'noelle',
+  'meredith',
+  'sabrina',
+  'lucian',
+  'weston',
+  'vincent'
+])
+
+export function resolveAgentVoiceName(raw: unknown): string {
+  const name = typeof raw === 'string' ? raw.trim() : ''
+  if (!name || LEGACY_VOICE_NAMES.has(name.toLowerCase())) return DEFAULT_ELEVENLABS_VOICE_ID
+  return name
+}
+
 export type AppTheme =
   | 'system'
   | 'voxdev-dark'
@@ -225,7 +247,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   voiceChat: true,
   voiceFeedbackSounds: true,
   agentVoiceSpeed: '1x',
-  agentVoiceName: 'Ms9OTvWb99V6DwRHZn6q',
+  agentVoiceName: DEFAULT_ELEVENLABS_VOICE_ID,
   voiceLanguage: 'Auto',
   dictationKeywords: ['submit'],
   enabledModels: {
@@ -366,6 +388,8 @@ export function loadSettings(): AppSettings {
       backgroundTint: tintAmount > 0,
       geminiApiKey: '',
       openRouterApiKey: '',
+      voiceChat: parsed.voiceChat === false ? false : true,
+      agentVoiceName: resolveAgentVoiceName(parsed.agentVoiceName),
       enabledModels: { ...DEFAULT_SETTINGS.enabledModels, ...parsed.enabledModels }
     }
   } catch {

@@ -23,6 +23,7 @@ import {
 import { pinSavedAgent, pinSavedAgents } from '../ai/agentModels'
 import {
   ELEVENLABS_MODEL,
+  ELEVENLABS_VOICE_PROVIDER,
   elevenLabsApiKey,
   elevenLabsVoiceId,
   isElevenLabsApiKey,
@@ -38,6 +39,8 @@ export type AgentLabels = Partial<Record<AiProvider, string>>
 export type VoiceSettings = {
   /** Speak AI replies with ElevenLabs. */
   enabled: boolean
+  /** TTS provider. Always ElevenLabs. */
+  provider: typeof ELEVENLABS_VOICE_PROVIDER
   /** ElevenLabs voice id. */
   voiceId: string
   /** ElevenLabs model id. */
@@ -696,23 +699,30 @@ function normalizeProvider(value: unknown): AiProvider {
   return 'groq'
 }
 
-const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
-  enabled: true,
-  voiceId: elevenLabsVoiceId(),
-  model: ELEVENLABS_MODEL
+function defaultVoiceSettings(): VoiceSettings {
+  return {
+    enabled: true,
+    provider: ELEVENLABS_VOICE_PROVIDER,
+    voiceId: elevenLabsVoiceId(),
+    model: ELEVENLABS_MODEL
+  }
 }
 
+const DEFAULT_VOICE_SETTINGS: VoiceSettings = defaultVoiceSettings()
+
 function normalizeVoiceSettings(raw: unknown): VoiceSettings {
+  const defaults = defaultVoiceSettings()
   const source =
     raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
   const voiceId = resolveElevenLabsVoiceId(
-    typeof source.voiceId === 'string' ? source.voiceId : DEFAULT_VOICE_SETTINGS.voiceId
+    typeof source.voiceId === 'string' ? source.voiceId : defaults.voiceId
   )
   const model = resolveElevenLabsModel(
-    typeof source.model === 'string' ? source.model : DEFAULT_VOICE_SETTINGS.model
+    typeof source.model === 'string' ? source.model : defaults.model
   )
   return {
     enabled: source.enabled === false ? false : true,
+    provider: ELEVENLABS_VOICE_PROVIDER,
     voiceId,
     model
   }
@@ -725,7 +735,7 @@ function emptyConfig(): AiSettingsConfig {
     agentLabels: {},
     agents: [],
     activeAgentId: null,
-    voice: { ...DEFAULT_VOICE_SETTINGS }
+    voice: defaultVoiceSettings()
   }
 }
 
@@ -789,10 +799,14 @@ export function readAiConfig(): AiSettingsConfig {
     })
     const rawVoice =
       parsed.voice && typeof parsed.voice === 'object' && !Array.isArray(parsed.voice)
-        ? (parsed.voice as { voiceId?: unknown; model?: unknown })
+        ? (parsed.voice as { voiceId?: unknown; model?: unknown; provider?: unknown; enabled?: unknown })
         : null
     const voiceMigrated =
-      !rawVoice || rawVoice.voiceId !== voice.voiceId || rawVoice.model !== voice.model
+      !rawVoice ||
+      rawVoice.voiceId !== voice.voiceId ||
+      rawVoice.model !== voice.model ||
+      rawVoice.provider !== voice.provider ||
+      rawVoice.enabled !== voice.enabled
     // Persist migration and verified model pins. Never drop saved agents.
     if (
       voiceMigrated ||
@@ -849,7 +863,7 @@ export function writeAiConfig(patch: Partial<AiSettingsConfig>): AiSettingsConfi
   const voice =
     patch.voice !== undefined
       ? normalizeVoiceSettings(patch.voice)
-      : current.voice || { ...DEFAULT_VOICE_SETTINGS }
+      : current.voice || defaultVoiceSettings()
   const next: AiSettingsConfig = {
     provider,
     model,
@@ -864,7 +878,18 @@ export function writeAiConfig(patch: Partial<AiSettingsConfig>): AiSettingsConfi
 }
 
 export function getVoiceSettings(): VoiceSettings {
-  return readAiConfig().voice || { ...DEFAULT_VOICE_SETTINGS }
+  return readAiConfig().voice || defaultVoiceSettings()
+}
+
+/** Rewrite saved voice settings so a restart keeps ElevenLabs as the speaking voice. */
+export function ensureElevenLabsVoiceDefaults(): VoiceSettings {
+  const current = getVoiceSettings()
+  return writeVoiceSettings({
+    enabled: current.enabled !== false,
+    provider: ELEVENLABS_VOICE_PROVIDER,
+    voiceId: current.voiceId,
+    model: current.model
+  })
 }
 
 export function writeVoiceSettings(patch: Partial<VoiceSettings>): VoiceSettings {
@@ -874,7 +899,7 @@ export function writeVoiceSettings(patch: Partial<VoiceSettings>): VoiceSettings
   return next
 }
 
-export { DEFAULT_VOICE_SETTINGS }
+export { DEFAULT_VOICE_SETTINGS, ELEVENLABS_VOICE_PROVIDER }
 
 /**
  * @deprecated Prefer upsertSavedAgent — kept so older callers upsert a named entry

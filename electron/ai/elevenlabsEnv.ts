@@ -15,6 +15,7 @@ const LEGACY_VOICES = new Set([
 ])
 
 /** Live-verified 19 Dec 2026 against the stored ElevenLabs key. */
+export const ELEVENLABS_VOICE_PROVIDER = 'elevenlabs' as const
 export const ELEVENLABS_MODEL = 'eleven_flash_v2_5'
 export const ELEVENLABS_MODEL_FALLBACKS = [
   'eleven_flash_v2_5',
@@ -96,6 +97,11 @@ export function elevenLabsModelChain(preferred?: string | null): string[] {
   const first = resolveElevenLabsModel(preferred)
   const chain = [first, ...ELEVENLABS_MODEL_FALLBACKS]
   return [...new Set(chain)]
+}
+
+export function isLegacyVoiceName(raw?: string | null): boolean {
+  const voice = (raw || '').trim().toLowerCase()
+  return !voice || LEGACY_VOICES.has(voice)
 }
 
 /** HeyGen names and case-folded ids are not valid ElevenLabs voice ids. */

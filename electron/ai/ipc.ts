@@ -45,7 +45,7 @@ import {
   synthesizeElevenLabs,
   type TtsResult
 } from './tts'
-import { resolveElevenLabsModel } from './elevenlabsEnv'
+import { resolveElevenLabsModel, resolveElevenLabsVoiceId } from './elevenlabsEnv'
 import { transcribeSpeech, type SttResult } from './stt'
 import { runFileAgent } from './tools/agentLoop'
 import { applyPendingFileAction, type FileAction } from './tools/pending'
@@ -308,10 +308,11 @@ export function registerAiIpc(): void {
           error: `${ELEVENLABS_VOICE_PROVIDER_LABEL} key not set. Add it in voice settings or ELEVENLABS_API_KEY in .env.`
         }
       }
-      const voice =
+      const voice = resolveElevenLabsVoiceId(
         typeof payload?.voice === 'string' && payload.voice.trim()
           ? payload.voice
           : voiceCfg.voiceId
+      )
       return synthesizeElevenLabs({
         text,
         apiKey,
