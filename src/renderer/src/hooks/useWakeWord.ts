@@ -10,11 +10,10 @@ export type UseWakeWordOptions = {
 }
 
 const MODEL_FILES: Record<string, string> = {
-  hey_voxdev: 'hey_voxdev_v0.1.onnx',
-  voxdev: 'hey_voxdev_v0.1.onnx'
+  hey_voxdev: 'hey_voxdev_v0.1.onnx'
 }
 
-const WAKE_KEYWORDS = ['hey_voxdev', 'voxdev']
+const WAKE_KEYWORDS = ['hey_voxdev']
 
 // Assets live in public/openwakeword (models + ort wasm/mjs shims copied from
 // node_modules) — offline, no CDN. Relative base keeps file:// builds working.
@@ -35,6 +34,8 @@ export function useWakeWord({ enabled = true, onDetected, onError }: UseWakeWord
   const loadedRef = useRef(false)
   const startedRef = useRef(false)
   const pausedRef = useRef(false)
+  const lastDetectAt = useRef(0)
+  const ignoreUntil = useRef(0)
   const cbRef = useRef({ onDetected, onError })
   useEffect(() => {
     cbRef.current = { onDetected, onError }
@@ -65,6 +66,7 @@ export function useWakeWord({ enabled = true, onDetected, onError }: UseWakeWord
     try {
       await engine.start()
       startedRef.current = true
+      ignoreUntil.current = Date.now() + 1200
       setStatus('listening')
     } catch (error) {
       setStatus('error')
@@ -81,12 +83,16 @@ export function useWakeWord({ enabled = true, onDetected, onError }: UseWakeWord
       modelFiles: MODEL_FILES,
       baseAssetUrl: `${ASSET_BASE}openwakeword/models`,
       ortWasmPath: `${ASSET_BASE}openwakeword/ort/`,
-      detectionThreshold: 0.3,
-      cooldownMs: 2500
+      detectionThreshold: 0.55,
+      cooldownMs: 4000
     })
     engineRef.current = engine
 
     const offDetect = engine.on('detect', (payload) => {
+      const now = Date.now()
+      if (pausedRef.current || now < ignoreUntil.current) return
+      if (now - lastDetectAt.current < 4000) return
+      lastDetectAt.current = now
       cbRef.current.onDetected?.(payload)
     })
     const offError = engine.on('error', (error) => {
@@ -111,6 +117,7 @@ export function useWakeWord({ enabled = true, onDetected, onError }: UseWakeWord
           await engine.start()
           if (cancelled) return
           startedRef.current = true
+          ignoreUntil.current = Date.now() + 1200
           setStatus('listening')
         } catch (error) {
           if (!cancelled) {

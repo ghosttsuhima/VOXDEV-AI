@@ -20,6 +20,7 @@ import type { DirEntry } from '../types/electron'
 import voxdevLogo from '../assets/voxdev-mark.png'
 import {
   ensureMicrophoneAccess,
+  isSpeaking,
   speakAssistantReply,
   startVoiceDictation,
   stopSpeaking,
@@ -294,6 +295,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   const voiceDoneRef = useRef<(() => void) | null>(null)
   const wakeActionRef = useRef<() => void>(() => {})
   const wakeBusyRef = useRef(false)
+  const speakingRef = useRef(false)
+  const voiceTurnBusyRef = useRef(false)
 
   const scrollAgentChatToBottom = (): void => {
     const root = agentChatScrollRef.current
@@ -1157,10 +1160,17 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     stopSpeaking()
     voiceListenRef.current?.cancel()
     voiceListenRef.current = null
+    speakingRef.current = false
     voiceModeRef.current = false
+    voiceTurnBusyRef.current = false
     setIsVoiceActive(false)
     setVoicePhase('idle')
     setMessages((current) => [...current, { role: 'note', text: 'Voice stopped.' }])
+    finishVoiceTurn()
+    window.setTimeout(() => {
+      if (voiceTurnBusyRef.current || speakingRef.current || isSpeaking() || voiceListenRef.current) return
+      void resumeWakeWord()
+    }, 1200)
   }
 
   const sendAgent = async (overrideText?: string, attached?: ComposerFile[]): Promise<void> => {
@@ -1290,9 +1300,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       }
       setMessages((current) => [...current, ...next])
 
-      if (voiceModeRef.current && result.text) {
+      if (settings.voiceChat && voiceModeRef.current && result.text) {
+        await pauseWakeWord()
+        speakingRef.current = true
         setVoicePhase('speaking')
         const spoken = await speakAssistantReply(result.text, voiceId)
+        speakingRef.current = false
         setVoicePhase('idle')
         if (!spoken.ok) {
           setMessages((current) => [
@@ -1313,12 +1326,49 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     }
   }
 
+  const finishVoiceTurn = (): void => {
+    const done = voiceDoneRef.current
+    voiceDoneRef.current = null
+    done?.()
+  }
+
+  const endVoiceTurn = (): void => {
+    voiceTurnBusyRef.current = false
+    voiceModeRef.current = false
+    setIsVoiceActive(false)
+    finishVoiceTurn()
+    window.setTimeout(() => {
+      if (
+        voiceTurnBusyRef.current ||
+        speakingRef.current ||
+        isSpeaking() ||
+        voiceListenRef.current ||
+        wakeBusyRef.current
+      ) {
+        return
+      }
+      void resumeWakeWord()
+    }, 1200)
+  }
+
   const toggleVoiceMode = async (): Promise<void> => {
     if (isVoiceActive && voicePhase === 'listening') {
       voiceListenRef.current?.stop()
       return
     }
-    if (voicePhase === 'transcribing' || voicePhase === 'speaking') return
+    if (
+      voiceTurnBusyRef.current ||
+      voicePhase === 'transcribing' ||
+      voicePhase === 'speaking' ||
+      speakingRef.current ||
+      isSpeaking()
+    ) {
+      return
+    }
+
+    stopSpeaking()
+    await pauseWakeWord()
+    await new Promise((resolve) => setTimeout(resolve, 350))
 
     const mic = await ensureMicrophoneAccess()
     if (!mic.ok) {
@@ -1326,6 +1376,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         ...current,
         { role: 'note', text: mic.error || 'Microphone unavailable' }
       ])
+      finishVoiceTurn()
+      void resumeWakeWord()
       return
     }
 
@@ -1339,9 +1391,12 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
           text: 'Cloud speech needs a Groq or OpenRouter key. Add one via API Key, then try again.'
         }
       ])
+      finishVoiceTurn()
+      void resumeWakeWord()
       return
     }
 
+    voiceTurnBusyRef.current = true
     voiceModeRef.current = true
     setIsVoiceActive(true)
     resetCaption()
@@ -1355,7 +1410,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     ])
 
     const handle = startVoiceDictation({
-      lang: 'en',
+      lang: settings.voiceLanguage,
       onPhase: (phase) => {
         setVoicePhase(phase)
         if (phase === 'transcribing') {
@@ -1368,53 +1423,52 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       onFinal: (finalText) => {
         pushCaption(finalText)
         void (async () => {
-          await Promise.race([
-            whenCaptionShown(),
-            new Promise((resolve) => setTimeout(resolve, 3500))
-          ])
-          await new Promise((resolve) => setTimeout(resolve, 420))
-          stopVoiceListen()
-          setIsVoiceActive(false)
-          setAgentDraft(finalText)
-          void sendAgent(finalText)
-          resetCaption()
+          try {
+            setVoicePhase('transcribing')
+            await Promise.race([
+              whenCaptionShown(),
+              new Promise((resolve) => setTimeout(resolve, 3500))
+            ])
+            await new Promise((resolve) => setTimeout(resolve, 420))
+            stopVoiceListen()
+            setIsVoiceActive(false)
+            setAgentDraft(finalText)
+            await sendAgent(finalText)
+            resetCaption()
+          } finally {
+            endVoiceTurn()
+          }
         })()
       },
       onNoSpeech: () => {
         resetCaption()
+        setVoicePhase('idle')
         setMessages((current) => [
           ...current,
-          { role: 'note', text: "Didn't hear anything — asking again." }
+          { role: 'note', text: "Didn't hear a finished question. Mic is idle until you speak again." }
         ])
-        void (async () => {
-          setVoicePhase('speaking')
-          await speakAssistantReply("Sorry, I didn't catch that — please say it again.", voiceId)
-          setVoicePhase('idle')
-        })()
+        endVoiceTurn()
       },
       onError: (message) => {
         stopVoiceListen()
         resetCaption()
-        voiceModeRef.current = false
-        setIsVoiceActive(false)
         setVoicePhase('idle')
         setMessages((current) => [...current, { role: 'note', text: message }])
+        endVoiceTurn()
       },
       onEnd: () => {
         voiceListenRef.current = null
         setIsVoiceActive(false)
-        setVoicePhase((p) => (p === 'speaking' ? p : 'idle'))
-        const done = voiceDoneRef.current
-        voiceDoneRef.current = null
-        done?.()
+        if (!voiceTurnBusyRef.current) {
+          setVoicePhase((p) => (p === 'speaking' ? p : 'idle'))
+        }
       }
     })
 
     if ('error' in handle) {
-      voiceModeRef.current = false
-      setIsVoiceActive(false)
       setVoicePhase('idle')
       setMessages((current) => [...current, { role: 'note', text: handle.error }])
+      endVoiceTurn()
       return
     }
     voiceListenRef.current = handle
@@ -1432,7 +1486,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   const runVoiceCommandFromWake = async (): Promise<void> => {
     if (
       wakeBusyRef.current ||
-      voicePhase !== 'idle' ||
+      speakingRef.current ||
+      isSpeaking() ||
       voiceListenRef.current ||
       agentBusyRef.current
     )
@@ -1441,14 +1496,19 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     try {
       setMessages((current) => [...current, { role: 'note', text: 'Heard "Hey Voxdev"…' }])
       await pauseWakeWord()
-      await new Promise((resolve) => setTimeout(resolve, 200))
+      await new Promise((resolve) => setTimeout(resolve, 350))
       await new Promise<void>((resolve) => {
-        void toggleVoiceMode().finally(() => {
-          if (voiceListenRef.current) voiceDoneRef.current = resolve
-          else resolve()
+        voiceDoneRef.current = resolve
+        void toggleVoiceMode().then(() => {
+          if (!voiceListenRef.current && !agentBusyRef.current && !speakingRef.current && !voiceTurnBusyRef.current) {
+            finishVoiceTurn()
+          }
         })
       })
-      await resumeWakeWord()
+      await new Promise((resolve) => setTimeout(resolve, 1200))
+      if (!speakingRef.current && !isSpeaking() && !voiceListenRef.current) {
+        await resumeWakeWord()
+      }
     } finally {
       wakeBusyRef.current = false
     }

@@ -28,6 +28,7 @@ import { useWordByWordCaption } from '../hooks/useWordByWordCaption'
 import { syncComposerTextareaHeight } from '../lib/composerTextarea'
 import {
   ensureMicrophoneAccess,
+  isSpeaking,
   speakAssistantReply,
   startVoiceDictation,
   stopSpeaking,
@@ -210,6 +211,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const voiceDoneRef = useRef<(() => void) | null>(null)
   const wakeActionRef = useRef<() => void>(() => {})
   const wakeBusyRef = useRef(false)
+  const speakingRef = useRef(false)
+  const voiceTurnBusyRef = useRef(false)
 
   const scrollChatToBottom = (): void => {
     const root = chatScrollRef.current
@@ -728,16 +731,26 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     stopSpeaking()
     voiceListenRef.current?.cancel()
     voiceListenRef.current = null
+    speakingRef.current = false
     voiceModeRef.current = false
+    voiceTurnBusyRef.current = false
     setIsVoiceActive(false)
     setVoicePhase('idle')
     setMessages((current) => [...current, { role: 'note', text: 'Voice stopped.' }])
+    finishVoiceTurn()
+    window.setTimeout(() => {
+      if (voiceTurnBusyRef.current || speakingRef.current || isSpeaking() || voiceListenRef.current) return
+      void resumeWakeWord()
+    }, 1200)
   }
 
   const speakReply = async (replyText: string): Promise<void> => {
     if (!settings.voiceChat || !voiceModeRef.current) return
+    await pauseWakeWord()
+    speakingRef.current = true
     setVoicePhase('speaking')
     const spoken = await speakAssistantReply(replyText, voiceId || settings.agentVoiceName)
+    speakingRef.current = false
     setVoicePhase('idle')
     if (!spoken.ok) {
       setMessages((current) => [
@@ -753,7 +766,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     // Stop note is emitted by stopVoiceActivity when the user hits Stop.
   }
 
-  const handleSubmit = (overrideText?: string, attached?: ComposerFile[]): void => {
+  const handleSubmit = (overrideText?: string, attached?: ComposerFile[]): Promise<void> => {
     const sendingFiles = attached !== undefined
     const fromComposer = overrideText === undefined || sendingFiles
     const typed = (sendingFiles ? prompt : (overrideText ?? prompt)).trim()
@@ -762,7 +775,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       (fromComposer && (sendingFiles || composerFiles.length > 0)
         ? 'Read the attached file and respond based on its contents.'
         : '')
-    if (!raw) return
+    if (!raw) return Promise.resolve()
     const files = sendingFiles
       ? [
           ...composerFiles.filter((file) => !attached.some((item) => item.name === file.name)),
@@ -790,7 +803,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
     if (chatBusyRef.current) {
       setMessages((current) => [...current, { role: 'note', text: 'Pehla kaam abhi chal raha hai.' }])
-      return
+      return Promise.resolve()
     }
 
     setMessages((current) => [...current, { role: 'user', text }])
@@ -800,7 +813,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         ...current,
         { role: 'note', text: 'AI chat needs the Electron app (main process).' }
       ])
-      return
+      return Promise.resolve()
     }
 
     const autoSelected = selectedModel === 'Auto'
@@ -816,13 +829,13 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
             : `Paste your ${agentName(provider)} API key in Add API key above (in this app only), then Save.`
         }
       ])
-      return
+      return Promise.resolve()
     }
 
     chatBusyRef.current = true
     setChatBusy(true)
     const startedAt = performance.now()
-    void (async () => {
+    return (async () => {
       try {
         const result = await window.electronAPI!.aiAsk!({
           question,
@@ -868,13 +881,50 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     })()
   }
 
+  const finishVoiceTurn = (): void => {
+    const done = voiceDoneRef.current
+    voiceDoneRef.current = null
+    done?.()
+  }
+
+  const endVoiceTurn = (): void => {
+    voiceTurnBusyRef.current = false
+    voiceModeRef.current = false
+    setIsVoiceActive(false)
+    finishVoiceTurn()
+    window.setTimeout(() => {
+      if (
+        voiceTurnBusyRef.current ||
+        speakingRef.current ||
+        isSpeaking() ||
+        voiceListenRef.current ||
+        wakeBusyRef.current
+      ) {
+        return
+      }
+      void resumeWakeWord()
+    }, 1200)
+  }
+
   const toggleVoiceMode = async (): Promise<void> => {
     // Second click while recording → stop & transcribe (cloud STT).
     if (isVoiceActive && voicePhase === 'listening') {
       voiceListenRef.current?.stop()
       return
     }
-    if (voicePhase === 'transcribing' || voicePhase === 'speaking') return
+    if (
+      voiceTurnBusyRef.current ||
+      voicePhase === 'transcribing' ||
+      voicePhase === 'speaking' ||
+      speakingRef.current ||
+      isSpeaking()
+    ) {
+      return
+    }
+
+    stopSpeaking()
+    await pauseWakeWord()
+    await new Promise((resolve) => setTimeout(resolve, 350))
 
     const mic = await ensureMicrophoneAccess()
     if (!mic.ok) {
@@ -882,6 +932,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         ...current,
         { role: 'note', text: mic.error || 'Microphone unavailable' }
       ])
+      finishVoiceTurn()
+      void resumeWakeWord()
       return
     }
 
@@ -895,9 +947,12 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           text: 'Cloud speech needs a Groq or OpenRouter key (encrypted). Add one in API key, then try the mic again.'
         }
       ])
+      finishVoiceTurn()
+      void resumeWakeWord()
       return
     }
 
+    voiceTurnBusyRef.current = true
     voiceModeRef.current = true
     setIsVoiceActive(true)
     resetCaption()
@@ -911,7 +966,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     ])
 
     const handle = startVoiceDictation({
-      lang: settings.voiceLanguage === 'Hindi' ? 'hi' : 'en',
+      lang: settings.voiceLanguage,
       onPhase: (phase) => {
         setVoicePhase(phase)
         if (phase === 'transcribing') {
@@ -927,49 +982,52 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       onFinal: (finalText) => {
         pushCaption(finalText)
         void (async () => {
-          await Promise.race([
-            whenCaptionShown(),
-            new Promise((resolve) => setTimeout(resolve, 3500))
-          ])
-          await new Promise((resolve) => setTimeout(resolve, 420))
-          stopVoiceListen()
-          setIsVoiceActive(false)
-          setPrompt(finalText)
-          handleSubmit(finalText)
-          resetCaption()
+          try {
+            setVoicePhase('transcribing')
+            await Promise.race([
+              whenCaptionShown(),
+              new Promise((resolve) => setTimeout(resolve, 3500))
+            ])
+            await new Promise((resolve) => setTimeout(resolve, 420))
+            stopVoiceListen()
+            setIsVoiceActive(false)
+            setPrompt(finalText)
+            await handleSubmit(finalText)
+            resetCaption()
+          } finally {
+            endVoiceTurn()
+          }
         })()
       },
       onNoSpeech: () => {
         resetCaption()
+        setVoicePhase('idle')
         setMessages((current) => [
           ...current,
-          { role: 'note', text: "Didn't hear anything — asking again." }
+          { role: 'note', text: "Didn't hear a finished question. Mic is idle until you speak again." }
         ])
-        void speakReply("Sorry, I didn't catch that — please say it again.")
+        endVoiceTurn()
       },
       onError: (message) => {
         stopVoiceListen()
         resetCaption()
-        voiceModeRef.current = false
-        setIsVoiceActive(false)
         setVoicePhase('idle')
         setMessages((current) => [...current, { role: 'note', text: message }])
+        endVoiceTurn()
       },
       onEnd: () => {
         voiceListenRef.current = null
         setIsVoiceActive(false)
-        setVoicePhase((p) => (p === 'speaking' ? p : 'idle'))
-        const done = voiceDoneRef.current
-        voiceDoneRef.current = null
-        done?.()
+        if (!voiceTurnBusyRef.current) {
+          setVoicePhase((p) => (p === 'speaking' ? p : 'idle'))
+        }
       }
     })
 
     if ('error' in handle) {
-      voiceModeRef.current = false
-      setIsVoiceActive(false)
       setVoicePhase('idle')
       setMessages((current) => [...current, { role: 'note', text: handle.error }])
+      endVoiceTurn()
       return
     }
     voiceListenRef.current = handle
@@ -987,7 +1045,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const runVoiceCommandFromWake = async (): Promise<void> => {
     if (
       wakeBusyRef.current ||
-      voicePhase !== 'idle' ||
+      speakingRef.current ||
+      isSpeaking() ||
       voiceListenRef.current ||
       chatBusyRef.current
     )
@@ -996,14 +1055,19 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     try {
       setMessages((current) => [...current, { role: 'note', text: 'Heard "Hey Voxdev"…' }])
       await pauseWakeWord()
-      await new Promise((resolve) => setTimeout(resolve, 200))
+      await new Promise((resolve) => setTimeout(resolve, 350))
       await new Promise<void>((resolve) => {
-        void toggleVoiceMode().finally(() => {
-          if (voiceListenRef.current) voiceDoneRef.current = resolve
-          else resolve()
+        voiceDoneRef.current = resolve
+        void toggleVoiceMode().then(() => {
+          if (!voiceListenRef.current && !chatBusyRef.current && !speakingRef.current && !voiceTurnBusyRef.current) {
+            finishVoiceTurn()
+          }
         })
       })
-      await resumeWakeWord()
+      await new Promise((resolve) => setTimeout(resolve, 1200))
+      if (!speakingRef.current && !isSpeaking() && !voiceListenRef.current) {
+        await resumeWakeWord()
+      }
     } finally {
       wakeBusyRef.current = false
     }

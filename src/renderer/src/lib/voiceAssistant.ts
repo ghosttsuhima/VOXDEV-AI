@@ -100,6 +100,15 @@ export async function ensureMicrophoneAccess(): Promise<{ ok: boolean; error?: s
   }
 }
 
+/** Auto / empty means Whisper should detect the language. Do not force English. */
+export function sttLanguageCode(language?: string): string | undefined {
+  const raw = (language || '').trim()
+  if (!raw || raw === 'Auto') return undefined
+  if (raw === 'Hindi' || raw === 'hi-IN' || raw === 'hi') return 'hi'
+  if (raw === 'English' || raw === 'en-IN' || raw === 'en') return 'en'
+  return raw.slice(0, 2).toLowerCase()
+}
+
 export async function transcribeAudioBlob(
   blob: Blob,
   language?: string
@@ -110,10 +119,11 @@ export async function transcribeAudioBlob(
   if (!blob.size) return { ok: false, error: 'Empty recording' }
   const audioBase64 = await blobToBase64(blob)
   const format = formatFromMime(blob.type || 'audio/webm')
+  const languageCode = sttLanguageCode(language)
   const result = await window.electronAPI.aiStt({
     audioBase64,
     format,
-    ...(language && language !== 'Auto' ? { language } : {})
+    ...(languageCode ? { language: languageCode } : {})
   })
   if (!result.ok) return { ok: false, error: result.error }
   return { ok: true, text: result.text, providerLabel: result.providerLabel }
@@ -149,43 +159,29 @@ export function startVoiceDictation(options: {
   let stopped = false
   let cancelled = false
   let noSpeech = false
+  let speechStarted = false
   let mediaRecorder: MediaRecorder | null = null
   let stream: MediaStream | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
   let vadTimer: ReturnType<typeof setInterval> | null = null
   let vadCtx: AudioContext | null = null
-  let partialGen = 0
-  let partialInFlight = false
-  let lastPartialAt = 0
   const chunks: BlobPart[] = []
-  const sttLang =
-    options.lang === 'Hindi' || options.lang === 'hi-IN' || options.lang === 'hi'
-      ? 'hi'
-      : options.lang && options.lang !== 'Auto' && options.lang !== 'en-IN' && options.lang !== 'en'
-        ? options.lang.slice(0, 2).toLowerCase()
-        : 'en'
+  const sttLang = options.lang
 
-  const snapshotPartial = async (): Promise<void> => {
-    if (cancelled || stopped || partialInFlight || chunks.length === 0) return
-    const now = Date.now()
-    if (now - lastPartialAt < 1600) return
-    const mime = mediaRecorder?.mimeType || 'audio/webm'
-    const blob = new Blob(chunks.slice(), { type: mime })
-    if (blob.size < 4000) {
-      lastPartialAt = now - 1100
-      return
-    }
-    lastPartialAt = now
-    partialInFlight = true
-    const gen = partialGen
-    try {
-      const result = await transcribeAudioBlob(blob, sttLang)
-      if (gen !== partialGen || cancelled || stopped) return
-      if (result.ok && result.text.trim()) options.onPartial?.(result.text.trim())
-    } catch {
-      /* live caption is best-effort; the final transcript still runs */
-    } finally {
-      if (gen === partialGen) partialInFlight = false
+  const markNoSpeechAndStop = (): void => {
+    noSpeech = true
+    cancelled = true
+    if (mediaRecorder && mediaRecorder.state === 'recording') {
+      try {
+        mediaRecorder.requestData()
+      } catch {
+        /* ignore */
+      }
+      try {
+        mediaRecorder.stop()
+      } catch {
+        /* ignore */
+      }
     }
   }
 
@@ -221,12 +217,17 @@ export function startVoiceDictation(options: {
       options.onEnd?.()
       return
     }
-    partialGen += 1
     options.onPhase?.('transcribing')
 
     const mime = recorder.mimeType || 'audio/webm'
     const blob = new Blob(chunks, { type: mime })
     cleanupStream()
+
+    if (!speechStarted || blob.size < 2500) {
+      options.onNoSpeech?.()
+      options.onEnd?.()
+      return
+    }
 
     try {
       const result = await transcribeAudioBlob(blob, sttLang)
@@ -263,6 +264,7 @@ export function startVoiceDictation(options: {
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
+          autoGainControl: false,
           channelCount: 1
         }
       })
@@ -292,11 +294,14 @@ export function startVoiceDictation(options: {
       options.onPartial?.('')
       mediaRecorder.start(250)
 
-      // Silence VAD: stop & transcribe after `silenceMs` of quiet once speech
-      // starts; abort via onNoSpeech if nothing is heard within `noSpeechMs`.
-      const silenceMs = options.silenceMs ?? 2500
-      const noSpeechMs = options.noSpeechMs ?? 2500
-      let speechStarted = false
+      // Silence VAD: ignore the first moments (click / speaker tail), require a
+      // short run of speech, then stop after trailing silence. Incomplete live
+      // WebM is not sent to Whisper — those partial clips garble the transcript.
+      const silenceMs = options.silenceMs ?? 1800
+      const noSpeechMs = options.noSpeechMs ?? 6000
+      const listenStartedAt = Date.now()
+      speechStarted = false
+      let loudFrames = 0
       let lastVoiceAt = Date.now()
       vadCtx = new AudioContext()
       void vadCtx.resume().catch(() => undefined)
@@ -311,16 +316,26 @@ export function startVoiceDictation(options: {
         for (let i = 0; i < vadBuf.length; i++) sum += vadBuf[i] * vadBuf[i]
         const rms = Math.sqrt(sum / vadBuf.length)
         const now = Date.now()
-        if (rms > 0.015) {
-          speechStarted = true
-          lastVoiceAt = now
+        if (now - listenStartedAt < 450) return
+        if (rms > 0.018) {
+          loudFrames += 1
+          if (loudFrames >= 2) {
+            speechStarted = true
+            lastVoiceAt = now
+          }
+        } else {
+          loudFrames = 0
         }
         const silentFor = now - lastVoiceAt
-        if (speechStarted && now - lastVoiceAt < silenceMs) void snapshotPartial()
-        if (speechStarted ? silentFor >= silenceMs : silentFor >= noSpeechMs) {
+        if (speechStarted ? silentFor >= silenceMs : now - listenStartedAt >= noSpeechMs) {
           if (!speechStarted) {
-            noSpeech = true
-            cancelled = true
+            markNoSpeechAndStop()
+            return
+          }
+          try {
+            mediaRecorder.requestData()
+          } catch {
+            /* ignore */
           }
           try {
             mediaRecorder.stop()
@@ -330,9 +345,18 @@ export function startVoiceDictation(options: {
         }
       }, 100)
 
-      const maxMs = options.maxMs ?? 12000
+      const maxMs = options.maxMs ?? 16000
       timer = setTimeout(() => {
         if (mediaRecorder && mediaRecorder.state === 'recording') {
+          if (!speechStarted) {
+            markNoSpeechAndStop()
+            return
+          }
+          try {
+            mediaRecorder.requestData()
+          } catch {
+            /* ignore */
+          }
           try {
             mediaRecorder.stop()
           } catch {
@@ -361,6 +385,15 @@ export function startVoiceDictation(options: {
     stop: () => {
       if (stopped || cancelled) return
       if (mediaRecorder && mediaRecorder.state === 'recording') {
+        if (!speechStarted) {
+          markNoSpeechAndStop()
+          return
+        }
+        try {
+          mediaRecorder.requestData()
+        } catch {
+          /* ignore */
+        }
         try {
           mediaRecorder.stop()
         } catch {
@@ -504,6 +537,7 @@ export async function speakAssistantReply(
   if (!window.electronAPI?.aiTts) {
     return { ok: false, error: 'TTS IPC unavailable' }
   }
+  stopSpeaking()
   const result = await window.electronAPI.aiTts({
     text: trimmed,
     ...(voiceId ? { voice: voiceId } : {})

@@ -60,6 +60,7 @@ async function transcribeGroq(input: {
   form.append('file', blob, filename)
   form.append('model', GROQ_WHISPER_MODEL)
   form.append('response_format', 'json')
+  form.append('temperature', '0')
   if (input.language) form.append('language', input.language)
 
   let res: Response
