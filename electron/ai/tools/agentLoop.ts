@@ -22,9 +22,12 @@ function toolSystem(workspaceRoot: string, codingTurn: boolean): string {
   return `${base}
 
 You can use local file tools on this machine. The open workspace is ${workspaceRoot}.
-Relative paths stay inside that workspace. If the user names a full path, use that path.
+Relative paths stay inside that workspace. If the user names a full path, use that path. A new project with no named path goes in a new folder under C:\\Projects.
+Understand casual Hindi, Hinglish, and English. "project banao", "React app bana do", "folder banao", and "file likho" are real requests. For a project, finish the folder, scaffold files, and the create or install command. Do not stop after an empty folder.
 list_files and read_file run immediately. write_file, create_folder, delete_path, and run_terminal only propose a change. The app waits for the user to approve. Never claim a write, delete, or command already happened.
+Propose one write, folder, delete, or command at a time. After the user approves, you will be asked to continue any remaining steps.
 run_terminal proposes one exact command. After the user taps Approve, that command may act on the whole system. It still runs only after Approve. Never elevate, bypass UAC, hide extra commands, or skip approval.
+A scaffold command must be non-interactive and one line. For React, prefer npm create vite@latest with a template, then npm install if packages are missing. Set cwd to the project folder once that folder exists.
 Do not read or write secrets, API keys, or .env files. Do not try to bypass Windows permissions, UAC, or antivirus. If a tool returns an access error, show that error.
 Desktop means the signed-in user's Desktop folder. Do not create folders on C:\\Users\\Public\\Desktop. If Public Desktop is not writable, the app creates the folder on the user's Desktop after Approve and reports that path.
 If native tools are unavailable, reply with one fence:
@@ -70,7 +73,9 @@ function namedPath(question: string): string {
 }
 
 function wantsFileChange(question: string): boolean {
-  return /\b(write|create|save|delete|remove|terminal|command|powershell|run)\b/i.test(question)
+  return /\b(write|create|save|delete|remove|terminal|command|powershell|run|project|react|app|folder|file|banao|bana|banana|banado|likho|likh|karo|kardo|scaffold|install)\b/i.test(
+    question
+  )
 }
 
 function fallbackCalls(text: string, question: string): Array<{ name: string; args: Record<string, unknown> }> {
@@ -124,10 +129,10 @@ async function applyCalls(
   for (const call of calls) {
     const outcome: ToolOutcome = await runTool(root, call.name, call.args)
     if (outcome.type === 'approval') {
-      next = stashFileAction(windowId, root, outcome.plan)
+      if (!next) next = stashFileAction(windowId, root, outcome.plan)
       notes.push(`${call.name}: Not applied. Waiting for user approval.`)
     } else if (outcome.type === 'command') {
-      next = stashCommandAction(windowId, root, outcome.plan)
+      if (!next) next = stashCommandAction(windowId, root, outcome.plan)
       notes.push(`${call.name}: Not run. Waiting for user approval of: ${outcome.plan.command}`)
     } else {
       notes.push(`${call.name}:\n${outcome.text}`)
@@ -249,7 +254,7 @@ async function runOpenAi(
         chat.push({
           role: 'user',
           content:
-            'Call write_file, create_folder, delete_path, or run_terminal for what the user asked. Do not use propose_edit. Do not claim the change or command already happened.'
+            'Call write_file, create_folder, delete_path, or run_terminal for what the user asked. A project request needs a folder and the scaffold or file writes, not only a spoken plan. Do not use propose_edit. Do not claim the change or command already happened.'
         })
         continue
       }
@@ -392,7 +397,7 @@ async function runGemini(
           role: 'user',
           parts: [
             {
-              text: 'Call write_file, create_folder, delete_path, or run_terminal for what the user asked. Do not use propose_edit. Do not claim the change or command already happened.'
+              text: 'Call write_file, create_folder, delete_path, or run_terminal for what the user asked. A project request needs a folder and the scaffold or file writes, not only a spoken plan. Do not use propose_edit. Do not claim the change or command already happened.'
             }
           ]
         })

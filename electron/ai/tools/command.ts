@@ -6,6 +6,7 @@ import { ToolError } from './workspaceFs'
 const COMMAND_LIMIT = 4000
 const OUTPUT_LIMIT = 80_000
 const TIMEOUT_MS = 60_000
+const SCAFFOLD_TIMEOUT_MS = 240_000
 
 export type PlannedCommand = {
   kind: 'command'
@@ -14,6 +15,18 @@ export type PlannedCommand = {
   original: string
   content: string
   isDirectory: false
+  timeoutMs: number
+}
+
+const SCAFFOLD_RE =
+  /\b(npm|npx|yarn|pnpm|bun|vite|create-vite|create-react-app|ng|dotnet|cargo|pip|pip3|composer)\b|\b(install|create)\b/i
+
+export function commandTimeoutMs(command: string): number {
+  return SCAFFOLD_RE.test(command) ? SCAFFOLD_TIMEOUT_MS : TIMEOUT_MS
+}
+
+export function isScaffoldCommand(command: string): boolean {
+  return SCAFFOLD_RE.test(command)
 }
 
 const ELEVATION_RE =
@@ -64,7 +77,8 @@ export function planCommand(root: string, command: string, cwd = ''): PlannedCom
     command: exact,
     original: exact,
     content: exact,
-    isDirectory: false
+    isDirectory: false,
+    timeoutMs: commandTimeoutMs(exact)
   }
 }
 
@@ -75,24 +89,26 @@ function clip(text: string): string {
 
 export async function runApprovedCommand(plan: PlannedCommand): Promise<string> {
   const checked = planCommand(plan.path, plan.command, plan.path)
+  const timeoutMs = checked.timeoutMs || TIMEOUT_MS
   const shell = process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/bash'
   const args =
     process.platform === 'win32'
       ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', checked.command]
       : ['-lc', checked.command]
+  const env = isScaffoldCommand(checked.command) ? { ...process.env, CI: 'true' } : process.env
 
   return await new Promise((resolvePromise, reject) => {
     const child = spawn(shell, args, {
       cwd: checked.path,
-      env: process.env,
+      env,
       windowsHide: true
     })
     let stdout = ''
     let stderr = ''
     const timer = setTimeout(() => {
       child.kill()
-      reject(new ToolError('The command timed out after 60 seconds.'))
-    }, TIMEOUT_MS)
+      reject(new ToolError(`The command timed out after ${Math.round(timeoutMs / 1000)} seconds.`))
+    }, timeoutMs)
     child.stdout.on('data', (chunk: Buffer) => {
       stdout += chunk.toString('utf8')
     })

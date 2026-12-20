@@ -1133,6 +1133,36 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     const result = await window.electronAPI.aiApplyFileAction({ id: action.id, approve })
     rejectProposal(action.id, result.ok ? result.text : result.error)
     if (result.ok && approve) void refreshExplorer()
+    if (!result.ok) return
+    if (result.followText) {
+      setMessages((current) => [...current, { role: 'assistant', text: result.followText as string }])
+    }
+    if (result.fileAction) {
+      const next = result.fileAction
+      setMessages((current) => [
+        ...current,
+        {
+          role: 'proposal',
+          text:
+            next.kind === 'command'
+              ? `Approve this terminal command in ${next.path}?`
+              : next.kind === 'delete'
+                ? `Approve delete of ${next.path}?`
+                : next.kind === 'mkdir'
+                  ? `Approve folder create: ${next.path}?`
+                  : `Approve write to ${next.path}?`,
+          proposal: {
+            id: next.id,
+            fileName: next.path,
+            filePath: next.path,
+            originalContent: next.originalContent,
+            proposedContent: next.proposedContent,
+            diffPreview: next.diffPreview
+          },
+          fileAction: next
+        }
+      ])
+    }
   }
 
   const applyProposal = async (proposal: AgentProposal): Promise<void> => {
@@ -1270,9 +1300,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     setAgentBusy(true)
     const startedAt = performance.now()
     try {
-      const namedFileTool = /\b(list_files|read_file|write_file|delete_path|create_folder|run_terminal|list|read|write|delete|folder|terminal|command|powershell|run)\b/i.test(
-        question
-      )
+      const namedFileTool =
+        /\b(list_files|read_file|write_file|delete_path|create_folder|run_terminal|list|read|write|delete|folder|terminal|command|powershell|run|project|react|app|banao|bana|likho|karo|install)\b/i.test(
+          question
+        )
       const attach =
         !namedFileTool && activeFile && !isSecretFileName(activeFile.name)
           ? {

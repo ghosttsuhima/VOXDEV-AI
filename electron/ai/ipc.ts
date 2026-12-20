@@ -50,6 +50,13 @@ import { transcribeSpeech, type SttResult } from './stt'
 import { runFileAgent } from './tools/agentLoop'
 import { applyPendingFileAction, type FileAction } from './tools/pending'
 import {
+  advanceFollowJob,
+  clearFollowJob,
+  followJobForAction,
+  followStepLimitReached,
+  rememberFollowJob
+} from './tools/followJob'
+import {
   assertKeyMatchesProvider,
   coerceProviderForKey,
   detectKeyKind,
@@ -221,10 +228,104 @@ async function resolveAskWorkspace(requested?: string): Promise<string> {
   throw new Error('Open a workspace folder first.')
 }
 
+async function runStoredAgent(input: {
+  windowId: number
+  workspaceRoot: string
+  messages: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>
+  autoMode: boolean
+  provider: AiProvider
+  model: string
+  codingTurn: boolean
+  question: string
+}): Promise<Reply> {
+  if (input.autoMode) {
+    const kind = classifyTask(input.question)
+    const chain = buildAutoChain(kind === 'chat' ? 'code' : kind, keyedSavedAgents())
+    if (!chain.length) throw new Error('Auto needs at least one saved agent with a matching API key.')
+    const handed = await runWithContextHandoff({
+      messages: input.messages,
+      chain,
+      run: (attempt, messages) =>
+        runFileAgent({
+          provider: attempt.provider,
+          model: attempt.model,
+          apiKey: attempt.apiKey,
+          messages,
+          workspaceRoot: input.workspaceRoot,
+          windowId: input.windowId,
+          codingTurn: input.codingTurn,
+          options: { fallbackModel: attempt.fallbackModel, allowFreeFallback: true }
+        })
+    })
+    return handed.result
+  }
+
+  const apiKey = getProviderApiKey(input.provider)
+  if (!apiKey) {
+    throw new Error(
+      `${providerDisplayName(input.provider)} API key not set. Use Add API key on the home chat block, pick the ${providerDisplayName(input.provider)} tab, paste in-app, then Save.`
+    )
+  }
+  assertKeyMatchesProvider(input.provider, apiKey)
+  return runFileAgent({
+    provider: input.provider,
+    model: input.model,
+    apiKey,
+    messages: input.messages,
+    workspaceRoot: input.workspaceRoot,
+    windowId: input.windowId,
+    codingTurn: input.codingTurn
+  })
+}
+
+async function continueApprovedJob(
+  windowId: number,
+  job: {
+    workspaceRoot: string
+    question: string
+    codingTurn: boolean
+    autoMode: boolean
+    provider: AiProvider
+    model: string
+  },
+  resultText: string
+): Promise<Reply> {
+  const followQuestion = [
+    'The user approved the last step. It has already run.',
+    `Result:\n${resultText}`,
+    `Original request: ${job.question}`,
+    'Continue the remaining work for that request.',
+    'If the project or file job is not finished, propose only the next write, folder create, delete, or command and wait for Approve.',
+    'If a project folder exists but the app files or packages are missing, scaffold or install next.',
+    'If the request is already complete, say so and do not call a tool.',
+    'Do not claim a new write or command already happened. Do not read or write secrets.'
+  ].join('\n')
+  const messages = [...getHistory(windowId), { role: 'user' as const, content: followQuestion }]
+  const reply = await runStoredAgent({
+    windowId,
+    workspaceRoot: job.workspaceRoot,
+    messages,
+    autoMode: job.autoMode,
+    provider: job.provider,
+    model: job.model,
+    codingTurn: true,
+    question: job.question
+  })
+  appendTurn(
+    windowId,
+    { role: 'user', content: followQuestion },
+    { role: 'assistant', content: reply.text || (reply.fileAction ? 'I proposed the next step.' : 'Done.') }
+  )
+  return reply
+}
+
 export function registerAiIpc(): void {
   ipcMain.handle('ai:clear-history', (event): { ok: boolean } => {
     const win = BrowserWindow.fromWebContents(event.sender)
-    if (win) clearHistory(win.id)
+    if (win) {
+      clearHistory(win.id)
+      clearFollowJob(win.id)
+    }
     return { ok: true }
   })
 
@@ -348,6 +449,7 @@ export function registerAiIpc(): void {
 
     const question = typeof payload?.question === 'string' ? payload.question.trim() : ''
     if (!question) return { ok: false, error: 'Empty question' }
+    clearFollowJob(win.id)
 
     const autoMode = payload.model === 'Auto' || !payload.model?.trim()
     let { provider, model } = resolveProviderAndModel(payload.model, payload.provider)
@@ -548,6 +650,16 @@ export function registerAiIpc(): void {
       const routed = autoRoute ? { autoRoute, autoAgent } : {}
 
       if (reply.fileAction) {
+        rememberFollowJob(win.id, {
+          actionId: reply.fileAction.id,
+          workspaceRoot,
+          question,
+          codingTurn: true,
+          autoMode,
+          provider: autoAgent?.provider || provider,
+          model: autoAgent?.model || model,
+          steps: 0
+        })
         return {
           ok: true,
           text:
@@ -597,12 +709,49 @@ export function registerAiIpc(): void {
     async (
       event,
       payload: { id?: string; approve?: boolean }
-    ): Promise<{ ok: true; text: string } | { ok: false; error: string }> => {
+    ): Promise<
+      | { ok: true; text: string; followText?: string; fileAction?: FileAction }
+      | { ok: false; error: string }
+    > => {
       const win = BrowserWindow.fromWebContents(event.sender)
       if (!win) return { ok: false, error: 'No window' }
       const id = typeof payload?.id === 'string' ? payload.id : ''
       if (!id) return { ok: false, error: 'Missing file action.' }
-      return applyPendingFileAction(win.id, id, payload?.approve === true)
+      const approve = payload?.approve === true
+      const job = followJobForAction(win.id, id)
+      const applied = await applyPendingFileAction(win.id, id, approve)
+      if (!applied.ok) return applied
+      if (!approve || !job) {
+        if (job) clearFollowJob(win.id)
+        return applied
+      }
+      if (followStepLimitReached(job)) {
+        clearFollowJob(win.id)
+        return {
+          ok: true,
+          text: applied.text,
+          followText: 'The remaining steps stopped after too many approvals. Ask again to continue.'
+        }
+      }
+      try {
+        const follow = await continueApprovedJob(win.id, job, applied.text)
+        advanceFollowJob(win.id, follow.fileAction?.id ?? null)
+        return {
+          ok: true,
+          text: applied.text,
+          followText: follow.text,
+          fileAction: follow.fileAction
+        }
+      } catch (error) {
+        clearFollowJob(win.id)
+        return {
+          ok: true,
+          text: applied.text,
+          followText: `The last step finished, but the next step could not be planned: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+        }
+      }
     }
   )
 }
