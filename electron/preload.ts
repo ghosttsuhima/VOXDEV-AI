@@ -264,8 +264,23 @@ const authAPI = {
   aiApplyFileAction: (payload: {
     id: string
     approve: boolean
-  }): Promise<{ ok: true; text: string } | { ok: false; error: string }> =>
-    ipcRenderer.invoke('ai:apply-file-action', payload),
+  }): Promise<
+    | {
+        ok: true
+        text: string
+        followText?: string
+        fileAction?: {
+          id: string
+          kind: 'write' | 'delete' | 'mkdir' | 'command'
+          path: string
+          originalContent: string
+          proposedContent: string
+          isDirectory: boolean
+          diffPreview: string
+        }
+      }
+    | { ok: false; error: string }
+  > => ipcRenderer.invoke('ai:apply-file-action', payload),
   aiStt: (payload: {
     audioBase64: string
     format?: string

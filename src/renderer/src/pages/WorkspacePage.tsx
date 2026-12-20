@@ -928,17 +928,51 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       setMessages((current) => [...current, { role: 'note', text: 'File approval needs the Electron app.' }])
       return
     }
-    const result = await window.electronAPI.aiApplyFileAction({ id, approve })
-    setMessages((current) =>
-      current.map((message) =>
-        message.role === 'proposal' && message.fileAction?.id === id
-          ? {
-              role: 'note' as const,
-              text: result.ok ? result.text : result.error
-            }
-          : message
+    chatBusyRef.current = true
+    setChatBusy(true)
+    try {
+      const result = await window.electronAPI.aiApplyFileAction({ id, approve })
+      setMessages((current) =>
+        current.map((message) =>
+          message.role === 'proposal' && message.fileAction?.id === id
+            ? {
+                role: 'note' as const,
+                text: result.ok ? result.text : result.error
+              }
+            : message
+        )
       )
-    )
+      if (!result.ok) return
+      if (result.followText) {
+        setMessages((current) => [...current, { role: 'assistant', text: result.followText as string }])
+      }
+      if (result.fileAction) {
+        const action = result.fileAction
+        setMessages((current) => [
+          ...current,
+          {
+            role: 'proposal',
+            text:
+              action.kind === 'command'
+                ? `Approve this terminal command in ${action.path}?`
+                : action.kind === 'delete'
+                  ? `Approve delete of ${action.path}?`
+                  : action.kind === 'mkdir'
+                    ? `Approve folder create: ${action.path}?`
+                    : `Approve write to ${action.path}?`,
+            fileAction: action
+          }
+        ])
+      }
+    } catch (error) {
+      setMessages((current) => [
+        ...current,
+        { role: 'note', text: error instanceof Error ? error.message : String(error) }
+      ])
+    } finally {
+      chatBusyRef.current = false
+      setChatBusy(false)
+    }
   }
 
   const finishVoiceTurn = (): void => {
