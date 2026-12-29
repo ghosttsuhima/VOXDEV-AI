@@ -1,0 +1,16 @@
+.project-preview {
+  margin: 10px 0 8px;
+  border: 1px solid #2c2c2c;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #fff;
+  max-width: 920px;
+}
+
+.project-preview__frame {
+  display: block;
+  width: 100%;
+  height: 640px;
+  border: 0;
+  background: #fff;
+}

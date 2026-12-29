@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<grammar version="1.0" xml:lang="en-US" root="stop" xmlns="http://www.w3.org/2001/06/grammar">
+  <rule id="stop" scope="public">
+    <one-of>
+      <item>stop</item>
+      <item>stop it</item>
+      <item>stop now</item>
+      <item>stop please</item>
+      <item>please stop</item>
+      <item>stop voxdev</item>
+      <item>stop vox dev</item>
+      <item>voxdev stop</item>
+      <item>vox dev stop</item>
+    </one-of>
+  </rule>
+</grammar>

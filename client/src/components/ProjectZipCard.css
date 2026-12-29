@@ -1,0 +1,45 @@
+.project-zip-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(420px, 100%);
+  margin: 12px 0 8px;
+  padding: 12px 14px;
+  border: 1px solid #2c2c2c;
+  border-radius: 14px;
+  background: #1c1c1c;
+  color: #f2f2f2;
+  cursor: pointer;
+  text-align: left;
+}
+
+.project-zip-card:hover {
+  background: #242424;
+}
+
+.project-zip-card__icon,
+.project-zip-card__download {
+  display: inline-flex;
+  color: #d0d0d0;
+}
+
+.project-zip-card__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.project-zip-card__name {
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-zip-card__kind {
+  font-size: 12px;
+  color: #9a9a9a;
+}

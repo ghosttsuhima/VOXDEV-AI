@@ -1,19 +1,19 @@
 {
   "extends": "./node_modules/@electron-toolkit/tsconfig/tsconfig.web.json",
   "include": [
-    "src/renderer/src/env.d.ts",
-    "src/renderer/src/**/*",
-    "src/renderer/src/**/*.tsx",
-    "src/shared/**/*",
-    "electron/ai/rules/**/*",
-    "electron/*.d.ts"
+    "client/src/env.d.ts",
+    "client/src/**/*",
+    "client/src/**/*.tsx",
+    "shared/**/*",
+    "server/ai/rules/**/*",
+    "server/*.d.ts"
   ],
   "compilerOptions": {
     "composite": true,
     "jsx": "react-jsx",
     "paths": {
       "@renderer/*": [
-        "./src/renderer/src/*"
+        "./client/src/*"
       ]
     }
   }

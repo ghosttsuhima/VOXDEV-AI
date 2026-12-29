@@ -24,7 +24,7 @@ export default defineConfig({
   main: {
     build: {
       lib: {
-        entry: resolve('electron/main.ts')
+        entry: resolve('server/main.ts')
       },
       rollupOptions: {
         external: ['node-pty']
@@ -34,21 +34,30 @@ export default defineConfig({
   preload: {
     build: {
       lib: {
-        entry: resolve('electron/preload.ts')
+        entry: resolve('server/preload.ts')
       }
     }
   },
   renderer: {
+    root: resolve('client'),
     publicDir: resolve('public'),
+    build: {
+      rollupOptions: {
+        input: resolve('client/index.html')
+      },
+      rolldownOptions: {
+        input: resolve('client/index.html')
+      }
+    },
     server: {
       allowedHosts: true,
       fs: {
-        allow: [resolve('.'), resolve('src/renderer'), resolve('electron')]
+        allow: [resolve('.'), resolve('client'), resolve('server')]
       }
     },
     resolve: {
       alias: {
-        '@renderer': resolve('src/renderer/src')
+        '@renderer': resolve('client/src')
       }
     },
     plugins: [react(), ortWasmShims]
