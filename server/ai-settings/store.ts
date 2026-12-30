@@ -1,5 +1,5 @@
 import { app, safeStorage } from 'electron'
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { join, resolve } from 'path'
 import {
   DEFAULT_GEMINI_MODEL,
@@ -12,6 +12,7 @@ import {
 import { ELEVENLABS_MODEL, elevenLabsVoiceId, resolveElevenLabsVoiceId } from '../ai/elevenlabsEnv'
 import { defaultAgentLabel, sanitizeAgentLabel } from './agentLabels'
 import { BUILTIN_AGENTS } from '../ai/builtinAgents'
+import { TEAM_KEY, teamApiConfigured, teamProviderReady } from '../ai/teamApi'
 import {
   deriveAgentLabels,
   findAgentById as findAgentByIdInList,
@@ -48,7 +49,7 @@ export type AiSettingsConfig = {
   voice: VoiceSettings
 }
 
-const ALL_PROVIDERS: AiProvider[] = ['groq', 'google', 'openrouter']
+const ALL_PROVIDERS: AiProvider[] = ['groq', 'google', 'openrouter', 'nvidia']
 
 function normalizeAgentLabels(raw: unknown): AgentLabels {
   const source =
@@ -113,6 +114,7 @@ export function resolveProviderFromAgentLabel(
   if (needle === 'groq') return 'groq'
   if (needle === 'google' || needle === 'google gemini' || needle === 'gemini') return 'google'
   if (needle === 'openrouter' || needle === 'meta') return 'openrouter'
+  if (needle === 'nvidia' || needle === 'nvidia build' || needle === 'nim') return 'nvidia'
   return null
 }
 
@@ -173,7 +175,7 @@ export function ensureBuiltinAgents(): SavedAgent[] {
     let agents = config.agents
     let changed = false
     for (const builtin of BUILTIN_AGENTS) {
-      if (!hasProviderApiKey(builtin.provider)) continue
+      if (!hasProviderApiKey(builtin.provider) && !teamProviderReady(builtin.provider)) continue
       const existing = agents.find(
         (agent) =>
           agent.name.toLowerCase() === builtin.name.toLowerCase() || agent.model === builtin.model
@@ -195,6 +197,7 @@ export function ensureBuiltinAgents(): SavedAgent[] {
         agentLabels: deriveAgentLabels(agents)
       })
     }
+    syncAgentKeyFiles()
     return agents
   } finally {
     ensuringBuiltinAgents = false
@@ -224,6 +227,7 @@ function settingsDir(): string {
 function keyFileName(provider: AiProvider): string {
   if (provider === 'groq') return 'groq.key'
   if (provider === 'openrouter') return 'openrouter.key'
+  if (provider === 'nvidia') return 'nvidia.key'
   return 'google.key'
 }
 
@@ -231,6 +235,42 @@ function keyFileName(provider: AiProvider): string {
 const VOICE_KEY_FILE = 'voice.key'
 const ELEVENLABS_KEY_FILE = 'elevenlabs.key'
 const SERPER_KEY_FILE = 'serper.key'
+const AGENT_KEYS_DIR = 'agent-keys'
+
+/** Windows-safe file name from the agent name. */
+export function agentKeyFileName(name: string): string {
+  const cleaned = name
+    .trim()
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-')
+    .replace(/\s+/g, ' ')
+    .slice(0, 80)
+  return `${cleaned || 'agent'}.key`
+}
+
+function agentKeysDir(): string {
+  return join(settingsDir(), AGENT_KEYS_DIR)
+}
+
+function agentKeyPath(name: string): string {
+  return join(agentKeysDir(), agentKeyFileName(name))
+}
+
+function projectAgentKeyPath(name: string, projectRoot?: string | null): string | null {
+  const dir = getProjectSecretsDir(projectRoot)
+  if (!dir) return null
+  return join(dir, AGENT_KEYS_DIR, agentKeyFileName(name))
+}
+
+function readAgentsFromDisk(): SavedAgent[] {
+  const path = configPath()
+  if (!existsSync(path)) return []
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as { agents?: unknown }
+    return normalizeSavedAgents(parsed.agents)
+  } catch {
+    return []
+  }
+}
 
 function keyPathFor(provider: AiProvider): string {
   return join(settingsDir(), keyFileName(provider))
@@ -338,6 +378,21 @@ export function registerProjectSecretsRoot(projectRoot: string): string | null {
         writeEncryptedBytes(join(secretsDir, SERPER_KEY_FILE), serperExisting)
       } catch {
         /* ignore */
+      }
+    }
+    const agentDir = agentKeysDir()
+    if (existsSync(agentDir)) {
+      const mirrorDir = join(secretsDir, AGENT_KEYS_DIR)
+      if (!existsSync(mirrorDir)) mkdirSync(mirrorDir, { recursive: true })
+      for (const file of readdirSync(agentDir)) {
+        if (!file.endsWith('.key')) continue
+        const existing = readEncryptedKey(join(agentDir, file))
+        if (!existing) continue
+        try {
+          writeEncryptedBytes(join(mirrorDir, file), existing)
+        } catch {
+          /* ignore */
+        }
       }
     }
   }
@@ -599,6 +654,95 @@ export function clearSerperApiKey(): void {
   clearMirroredSerperKey()
 }
 
+function mirrorAgentKeyToProjects(name: string, key: string): void {
+  if (!safeStorage.isEncryptionAvailable()) return
+  for (const root of readProjectRoots()) {
+    try {
+      registerProjectSecretsRoot(root)
+      const path = projectAgentKeyPath(name, root)
+      if (!path) continue
+      writeEncryptedBytes(path, key)
+    } catch {
+      /* ignore per-root failures */
+    }
+  }
+}
+
+function clearMirroredAgentKey(name: string): void {
+  for (const root of readProjectRoots()) {
+    const path = projectAgentKeyPath(name, root)
+    if (path && existsSync(path)) {
+      try {
+        unlinkSync(path)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
+/** Writes one encrypted key file named after the agent. */
+export function setAgentApiKey(agentName: string, raw: string): void {
+  const name = agentName.trim()
+  const key = raw.trim()
+  if (!name) return
+  if (!key) {
+    clearAgentApiKey(name)
+    return
+  }
+  ensureDir()
+  if (!existsSync(agentKeysDir())) mkdirSync(agentKeysDir(), { recursive: true })
+  writeEncryptedBytes(agentKeyPath(name), key)
+  mirrorAgentKeyToProjects(name, key)
+}
+
+export function getAgentApiKey(agentName: string): string | null {
+  const name = agentName.trim()
+  if (!name) return null
+  const primary = readEncryptedKey(agentKeyPath(name))
+  if (primary) return primary
+  for (const root of readProjectRoots()) {
+    const path = projectAgentKeyPath(name, root)
+    if (!path) continue
+    const mirrored = readEncryptedKey(path)
+    if (mirrored) {
+      ensureDir()
+      if (!existsSync(agentKeysDir())) mkdirSync(agentKeysDir(), { recursive: true })
+      writeEncryptedBytes(agentKeyPath(name), mirrored)
+      return mirrored
+    }
+  }
+  return null
+}
+
+export function clearAgentApiKey(agentName: string): void {
+  const name = agentName.trim()
+  if (!name) return
+  const path = agentKeyPath(name)
+  if (existsSync(path)) unlinkSync(path)
+  clearMirroredAgentKey(name)
+}
+
+/** Agent file first, then the provider fallback file. Team API uses a local placeholder, never a real key. */
+export function getApiKeyForAgent(agent: { name: string; provider: AiProvider }): string | null {
+  const local = getAgentApiKey(agent.name) || getProviderApiKey(agent.provider)
+  if (local) return local
+  if (teamProviderReady(agent.provider)) return TEAM_KEY
+  return null
+}
+
+/** Copy each provider key into agent-named files that do not already have a key. */
+export function syncAgentKeyFiles(): void {
+  ensureDir()
+  if (!existsSync(agentKeysDir())) mkdirSync(agentKeysDir(), { recursive: true })
+  for (const agent of readAgentsFromDisk()) {
+    if (getAgentApiKey(agent.name)) continue
+    const providerKey = getProviderApiKey(agent.provider)
+    if (!providerKey) continue
+    setAgentApiKey(agent.name, providerKey)
+  }
+}
+
 /** Writes only this provider's key file. Never deletes or overwrites the other provider. */
 export function setProviderApiKey(provider: AiProvider, raw: string): void {
   const key = raw.trim()
@@ -609,6 +753,11 @@ export function setProviderApiKey(provider: AiProvider, raw: string): void {
   ensureDir()
   writeEncryptedBytes(keyPathFor(provider), key)
   mirrorKeyToProjects(provider, key)
+  for (const agent of readAgentsFromDisk()) {
+    if (agent.provider !== provider) continue
+    if (getAgentApiKey(agent.name)) continue
+    setAgentApiKey(agent.name, key)
+  }
 }
 
 export function getProviderApiKey(provider: AiProvider): string | null {
@@ -625,11 +774,20 @@ export function getProviderApiKey(provider: AiProvider): string | null {
       return mirrored
     }
   }
+  for (const agent of readAgentsFromDisk()) {
+    if (agent.provider !== provider) continue
+    const agentKey = getAgentApiKey(agent.name)
+    if (agentKey) return agentKey
+  }
   return null
 }
 
 export function hasProviderApiKey(provider: AiProvider): boolean {
-  return Boolean(getProviderApiKey(provider))
+  return Boolean(getProviderApiKey(provider)) || teamProviderReady(provider)
+}
+
+export function usingTeamApi(): boolean {
+  return teamApiConfigured() && !ALL_PROVIDERS.some((provider) => Boolean(getProviderApiKey(provider)))
 }
 
 /** Clears only this provider's key file. Sibling provider keys are left intact. */
@@ -637,6 +795,9 @@ export function clearProviderApiKey(provider: AiProvider): void {
   const path = keyPathFor(provider)
   if (existsSync(path)) unlinkSync(path)
   clearMirroredKey(provider)
+  for (const agent of readAgentsFromDisk()) {
+    if (agent.provider === provider) clearAgentApiKey(agent.name)
+  }
 }
 
 export function getSecretsLocations(): {
@@ -669,6 +830,7 @@ export function clearGoogleApiKey(): void {
 function normalizeProvider(value: unknown): AiProvider {
   if (value === 'google') return 'google'
   if (value === 'openrouter') return 'openrouter'
+  if (value === 'nvidia') return 'nvidia'
   return 'groq'
 }
 
@@ -862,7 +1024,7 @@ export function setProviderAgentLabel(provider: AiProvider, label: string): Agen
 }
 
 /** Provider tabs available in Add API key (not the Agents list — that uses `agents[]`). */
-export const UI_AGENT_PROVIDERS: AiProvider[] = ['groq', 'google', 'openrouter']
+export const UI_AGENT_PROVIDERS: AiProvider[] = ['groq', 'google', 'openrouter', 'nvidia']
 
 export function getDefaultModel(): string {
   return getDefaultModelForProvider(readAiConfig().provider)
