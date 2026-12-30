@@ -2,6 +2,7 @@ import type { Msg, Reply } from './askAI'
 import { LINGDT_MODEL } from './builtinAgents'
 import { OPENROUTER_API_BASE } from './openrouter/ask'
 import { abortSignal } from './tools/taskAbort'
+import { providerFetch } from './teamApi'
 
 type LingdtAnswer = {
   type?: string
@@ -137,7 +138,9 @@ async function postDecisions(
   state: string,
   questions: Record<string, unknown>
 ): Promise<{ ok: boolean; status: number; data: LingdtResponse; raw: string }> {
-  const res = await fetch(`${OPENROUTER_API_BASE}/decisions`, {
+  const res = await providerFetch({
+    url: `${OPENROUTER_API_BASE}/decisions`,
+    apiKey,
     method: 'POST',
     headers: {
       'content-type': 'application/json',

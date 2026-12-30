@@ -23,7 +23,10 @@ export function normalizeSavedAgents(raw: unknown): SavedAgent[] {
     if (!item || typeof item !== 'object') continue
     const row = item as Record<string, unknown>
     const provider =
-      row.provider === 'google' || row.provider === 'openrouter' || row.provider === 'groq'
+      row.provider === 'google' ||
+      row.provider === 'openrouter' ||
+      row.provider === 'groq' ||
+      row.provider === 'nvidia'
         ? (row.provider as AiProvider)
         : null
     if (!provider) continue

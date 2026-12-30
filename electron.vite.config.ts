@@ -27,7 +27,7 @@ export default defineConfig({
         entry: resolve('server/main.ts')
       },
       rollupOptions: {
-        external: ['node-pty']
+        external: ['node-pty', 'duck-duck-scrape']
       }
     }
   },

@@ -17,4 +17,6 @@ release/
 # Local encrypted API key mirrors (never commit; canonical copy is userData/ai-settings)
 .voxdev/secrets/
 .voxdev/**/*.key
+.team-api.local.json
+api/.env
 

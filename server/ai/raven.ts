@@ -2,6 +2,7 @@ import type { Msg, Reply } from './askAI'
 import { RAVEN_1_MODEL } from './builtinAgents'
 import { OPENROUTER_API_BASE } from './openrouter/ask'
 import { abortSignal } from './tools/taskAbort'
+import { providerFetch } from './teamApi'
 
 type RavenQuestion =
   | {
@@ -137,7 +138,9 @@ export async function evaluateWithRaven(input: {
     return { text: 'RAVEN-1 needs a conversation to evaluate. Send a message first.' }
   }
 
-  const res = await fetch(`${OPENROUTER_API_BASE}/decisions`, {
+  const res = await providerFetch({
+    url: `${OPENROUTER_API_BASE}/decisions`,
+    apiKey: input.apiKey,
     method: 'POST',
     headers: {
       'content-type': 'application/json',

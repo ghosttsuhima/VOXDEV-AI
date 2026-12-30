@@ -11,7 +11,7 @@ export interface DirEntry {
 type SavedAgent = {
   id: string
   name: string
-  provider: 'groq' | 'google' | 'openrouter'
+  provider: 'groq' | 'google' | 'openrouter' | 'nvidia'
   model?: string
 }
 
@@ -22,25 +22,28 @@ type VoiceSettings = {
 }
 
 type AiSettingsSnapshot = {
-  provider: 'groq' | 'google' | 'openrouter'
+  provider: 'groq' | 'google' | 'openrouter' | 'nvidia'
   model: string
   settingsDir: string
   projectSecretsDir: string | null
   projectRoot: string | null
   defaultModel: string
-  defaultProvider: 'groq' | 'google' | 'openrouter'
+  defaultProvider: 'groq' | 'google' | 'openrouter' | 'nvidia'
   hasApiKey: boolean
   hasGroqKey: boolean
   hasGoogleKey: boolean
   hasOpenRouterKey: boolean
+  hasNvidiaKey: boolean
   hasVoiceKey: boolean
   hasSerperKey: boolean
   voiceProviderLabel: string
   voiceModel: string
   voice: VoiceSettings
-  agentLabels: { groq: string; google: string; openrouter: string }
+  agentLabels: { groq: string; google: string; openrouter: string; nvidia: string }
   agents: SavedAgent[]
   activeAgentId: string | null
+  teamApi?: boolean
+  teamAgents?: Array<{ name: string; provider: 'groq' | 'google' | 'openrouter' | 'nvidia'; model: string; role: string }>
 }
 
 // Window controls for the frameless titlebar
@@ -144,12 +147,12 @@ const authAPI = {
     folderPath: string
   }): Promise<AiSettingsSnapshot> => ipcRenderer.invoke('ai-settings:register-project', payload),
   aiSettingsSetProvider: (payload: {
-    provider: 'groq' | 'google' | 'openrouter'
+    provider: 'groq' | 'google' | 'openrouter' | 'nvidia'
     agentId?: string
   }): Promise<AiSettingsSnapshot> => ipcRenderer.invoke('ai-settings:set-provider', payload),
   aiSettingsSetKey: (payload: {
     key: string
-    provider?: 'groq' | 'google' | 'openrouter'
+    provider?: 'groq' | 'google' | 'openrouter' | 'nvidia'
     agentLabel?: string
     agentId?: string
   }): Promise<{
@@ -158,18 +161,19 @@ const authAPI = {
     hasGroqKey?: boolean
     hasGoogleKey?: boolean
     hasOpenRouterKey?: boolean
-    provider?: 'groq' | 'google' | 'openrouter'
-    agentLabels?: { groq: string; google: string; openrouter: string }
+    hasNvidiaKey?: boolean
+    provider?: 'groq' | 'google' | 'openrouter' | 'nvidia'
+    agentLabels?: { groq: string; google: string; openrouter: string; nvidia: string }
     agents?: SavedAgent[]
     activeAgentId?: string | null
     labelOnly?: boolean
-    reboundFrom?: 'groq' | 'google' | 'openrouter'
-    reboundTo?: 'groq' | 'google' | 'openrouter'
+    reboundFrom?: 'groq' | 'google' | 'openrouter' | 'nvidia'
+    reboundTo?: 'groq' | 'google' | 'openrouter' | 'nvidia'
     reboundMessage?: string
     error?: string
   }> => ipcRenderer.invoke('ai-settings:set-key', payload),
   aiSettingsSetAgentLabel: (payload: {
-    provider?: 'groq' | 'google' | 'openrouter'
+    provider?: 'groq' | 'google' | 'openrouter' | 'nvidia'
     agentLabel?: string
     agentId?: string
   }): Promise<AiSettingsSnapshot & { ok: boolean; error?: string }> =>
@@ -179,13 +183,14 @@ const authAPI = {
   }): Promise<AiSettingsSnapshot & { ok: boolean; error?: string }> =>
     ipcRenderer.invoke('ai-settings:remove-agent', payload),
   aiSettingsClearKey: (payload?: {
-    provider?: 'groq' | 'google' | 'openrouter'
+    provider?: 'groq' | 'google' | 'openrouter' | 'nvidia'
   }): Promise<{
     ok: boolean
     hasGroqKey?: boolean
     hasGoogleKey?: boolean
     hasOpenRouterKey?: boolean
-    agentLabels?: { groq: string; google: string; openrouter: string }
+    hasNvidiaKey?: boolean
+    agentLabels?: { groq: string; google: string; openrouter: string; nvidia: string }
     agents?: SavedAgent[]
     error?: string
   }> => ipcRenderer.invoke('ai-settings:clear-key', payload),
@@ -219,7 +224,7 @@ const authAPI = {
     question: string
     file?: { name: string; path?: string; content: string; version?: number } | null
     model?: string
-    provider?: 'groq' | 'google' | 'openrouter'
+    provider?: 'groq' | 'google' | 'openrouter' | 'nvidia'
     workspaceRoot?: string
   }): Promise<
     | {
@@ -234,8 +239,8 @@ const authAPI = {
           version?: number
           diffPreview: string
         }
-        switchedFrom?: { name: string; provider: 'groq' | 'google' | 'openrouter' }
-        switchedTo?: { id: string; name: string; provider: 'groq' | 'google' | 'openrouter' }
+        switchedFrom?: { name: string; provider: 'groq' | 'google' | 'openrouter' | 'nvidia' }
+        switchedTo?: { id: string; name: string; provider: 'groq' | 'google' | 'openrouter' | 'nvidia' }
         approval?: { id: string; path: string; summary: string }
         download?: { folderName: string; folderPath: string; zipPath: string }
         preview?: { url: string; folderName: string; folderPath: string }
@@ -275,13 +280,14 @@ const authAPI = {
     models: Array<{
       id: string
       label: string
-      provider: 'groq' | 'google' | 'openrouter'
+      provider: 'groq' | 'google' | 'openrouter' | 'nvidia'
       source: 'api' | 'fallback'
     }>
     hasGroqKey: boolean
     hasGoogleKey: boolean
     hasOpenRouterKey: boolean
-    errors: Partial<Record<'groq' | 'google' | 'openrouter', string>>
+    hasNvidiaKey: boolean
+    errors: Partial<Record<'groq' | 'google' | 'openrouter' | 'nvidia', string>>
   }> => ipcRenderer.invoke('ai:list-models'),
   aiClearHistory: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('ai:clear-history'),
   aiStt: (payload: {

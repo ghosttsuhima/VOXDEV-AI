@@ -1,5 +1,11 @@
 import type { AiProvider, Msg, Reply } from '../askAI'
-import { TOOLCALL_FAST_MODEL, isLfm3Model } from '../builtinAgents'
+import {
+  TOOLCALL_FAST_MODEL,
+  isFlintCodingModel,
+  isGlmFlashModel,
+  isIntellect4Model,
+  isLfm3Model
+} from '../builtinAgents'
 import { getVoxdevSystem } from '../loadRules'
 import { isCodingTask } from './plainTalk'
 import {
@@ -12,9 +18,11 @@ import {
 } from './runTool'
 import { abortSignal, throwIfAborted } from './taskAbort'
 import { needsWebSearch, webSearchText } from './webSearch'
+import { providerFetch } from '../teamApi'
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions'
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
+const NVIDIA_URL = 'https://integrate.api.nvidia.com/v1/chat/completions'
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta'
 
 const MAX_ROUNDS = 100
@@ -171,7 +179,14 @@ async function postJson(
     headers['HTTP-Referer'] = 'https://github.com/ghosttsuhima/VOXDEV-AI'
     headers['X-Title'] = 'VOXDEV-AI'
   }
-  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortSignal() })
+  const res = await providerFetch({
+    url,
+    apiKey,
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+    signal: abortSignal()
+  })
   const raw = await res.text()
   let data: Record<string, unknown> = {}
   try {
@@ -200,7 +215,7 @@ async function runOpenAi(
   root: string,
   fileTools: boolean
 ): Promise<Reply> {
-  const url = provider === 'groq' ? GROQ_URL : OPENROUTER_URL
+  const url = provider === 'groq' ? GROQ_URL : provider === 'nvidia' ? NVIDIA_URL : OPENROUTER_URL
   const chat: OpenAiMessage[] = [
     { role: 'system', content: toolSystem(fileTools) },
     ...messages
@@ -222,9 +237,14 @@ async function runOpenAi(
       model,
       messages: chat,
       temperature: 0.2,
-      max_tokens: 8192
+      max_tokens: isGlmFlashModel(model) ? 16384 : 8192
     }
-    if (isLfm3Model(model)) body.reasoning = { enabled: true }
+    if (isLfm3Model(model) || isFlintCodingModel(model)) body.reasoning = { enabled: true }
+    if (isIntellect4Model(model)) body.reasoning = { effort: 'high' }
+    if (isGlmFlashModel(model)) {
+      body.reasoning_effort = 'high'
+      body.chat_template_kwargs = { clear_thinking: true }
+    }
     if (useTools) {
       body.tools = toolsFor(fileTools)
       body.tool_choice = 'auto'
@@ -250,7 +270,14 @@ async function runOpenAi(
     }
     const choice = (posted.data.choices as Array<{ message?: OpenAiMessage }> | undefined)?.[0]?.message
     if (!choice) throw new Error(`${provider} returned an empty reply.`)
-    const text = typeof choice.content === 'string' ? choice.content : ''
+    const text =
+      typeof choice.content === 'string' && choice.content.trim()
+        ? choice.content
+        : typeof (choice as { reasoning?: string }).reasoning === 'string'
+          ? (choice as { reasoning?: string }).reasoning || ''
+          : typeof (choice as { reasoning_content?: string }).reasoning_content === 'string'
+            ? (choice as { reasoning_content?: string }).reasoning_content || ''
+            : ''
     const native: OpenAiCall[] = (choice.tool_calls ?? []).map((call) => ({
       id: call.id,
       name: call.function?.name ?? '',

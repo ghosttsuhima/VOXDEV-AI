@@ -1,10 +1,13 @@
 import type { Msg, Reply } from '../askAI'
+import { isFlintCodingModel } from '../builtinAgents'
 import { getVoxdevSystem } from '../loadRules'
+import { providerFetch } from '../teamApi'
 
 export const OPENROUTER_API_BASE = 'https://openrouter.ai/api/v1'
 /** Picks a model that is free right now. Muse Ember's free slug was withdrawn. */
 export const DEFAULT_OPENROUTER_MODEL = 'openrouter/free'
 export const INTELLECT_4_OPENROUTER_MODEL = 'prime-intellect/intellect-4:free'
+export const INTELLECT_4_PAID_OPENROUTER_MODEL = 'prime-intellect/intellect-4'
 export const RAVEN_1_OPENROUTER_MODEL = 'langchain/raven-1:free'
 export const TOOLCALL_FAST_OPENROUTER_MODEL = 'scaledown/toolcall-fast:free'
 export const TOOLCALL_OPENROUTER_MODEL = 'scaledown/toolcall:free'
@@ -26,8 +29,18 @@ export function normalizeOpenRouterModel(model: string): string {
 }
 
 type OpenRouterResponse = {
-  choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>
+  choices?: Array<{
+    message?: {
+      content?: string | Array<{ type?: string; text?: string }>
+      reasoning?: string
+    }
+  }>
   error?: { message?: string }
+}
+
+function isIntellect4Model(model: string): boolean {
+  const id = model.trim().toLowerCase()
+  return id === INTELLECT_4_OPENROUTER_MODEL || id === INTELLECT_4_PAID_OPENROUTER_MODEL
 }
 
 function splitProposeEdit(raw: string): Reply {
@@ -62,7 +75,9 @@ async function completeOpenRouter(
   model: string,
   messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
 ): Promise<{ status: number; ok: boolean; message: string; data: OpenRouterResponse }> {
-  const res = await fetch(`${OPENROUTER_API_BASE}/chat/completions`, {
+  const res = await providerFetch({
+    url: `${OPENROUTER_API_BASE}/chat/completions`,
+    apiKey,
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -75,7 +90,10 @@ async function completeOpenRouter(
       messages,
       temperature: 0.2,
       max_tokens: 8192,
-      ...(model === LFM3_OPENROUTER_MODEL ? { reasoning: { enabled: true } } : {})
+      ...(model === LFM3_OPENROUTER_MODEL || isFlintCodingModel(model)
+        ? { reasoning: { enabled: true } }
+        : {}),
+      ...(isIntellect4Model(model) ? { reasoning: { effort: 'high' } } : {})
     })
   })
   const bodyText = await res.text()
@@ -119,6 +137,16 @@ export async function askOpenRouter(
   let result = await completeOpenRouter(apiKey, used, chatMessages)
   if (
     !result.ok &&
+    used === INTELLECT_4_OPENROUTER_MODEL &&
+    result.status !== 401 &&
+    result.status !== 403 &&
+    modelIsUnavailable(result.status, result.message)
+  ) {
+    used = INTELLECT_4_PAID_OPENROUTER_MODEL
+    result = await completeOpenRouter(apiKey, used, chatMessages)
+  }
+  if (
+    !result.ok &&
     used !== DEFAULT_OPENROUTER_MODEL &&
     result.status !== 401 &&
     result.status !== 403 &&
@@ -137,7 +165,10 @@ export async function askOpenRouter(
     throw new Error(`OpenRouter error ${result.status}: ${result.message}`)
   }
 
-  const content = messageContentToText(result.data.choices?.[0]?.message?.content).trim()
-  if (!content) throw new Error('OpenRouter returned an empty reply.')
-  return splitProposeEdit(content)
+  const message = result.data.choices?.[0]?.message
+  const content = messageContentToText(message?.content).trim()
+  const reasoning = typeof message?.reasoning === 'string' ? message.reasoning.trim() : ''
+  const text = content || reasoning
+  if (!text) throw new Error('OpenRouter returned an empty reply.')
+  return splitProposeEdit(text)
 }

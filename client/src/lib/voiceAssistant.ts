@@ -287,7 +287,7 @@ export function startVoiceDictation(options: {
       const result = await Promise.race([
         transcribeAudioBlob(blob, sttLang),
         new Promise<{ ok: false; error: string }>((resolve) => {
-          window.setTimeout(() => resolve({ ok: false, error: 'STT timeout' }), 20000)
+          window.setTimeout(() => resolve({ ok: false, error: 'STT timeout' }), 12000)
         })
       ])
       if (cancelled) {
@@ -512,12 +512,9 @@ export function startVoiceDictation(options: {
         }
         return
       }
-      // Already past recording (e.g. transcribing) — ignore STT result via cancelled flag.
-      if (!stopped) {
-        stopped = true
-        cleanupStream()
-        options.onEnd?.()
-      }
+      cleanupStream()
+      stopped = true
+      options.onEnd?.()
     }
   }
 }

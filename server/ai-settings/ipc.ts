@@ -19,10 +19,12 @@ import {
   readAiConfig,
   registerProjectSecretsRoot,
   removeSavedAgent,
+  setAgentApiKey,
   setProviderApiKey,
   setSerperApiKey,
   setVoiceApiKey,
   upsertSavedAgent,
+  usingTeamApi,
   writeAiConfig,
   writeVoiceSettings,
   type AgentLabels,
@@ -32,6 +34,7 @@ import {
 import { detectKeyKind, providerDisplayName } from './keyFingerprint'
 import { builtinAgentForName } from '../ai/builtinAgents'
 import { ELEVENLABS_VOICE_MODEL, ELEVENLABS_VOICE_PROVIDER_LABEL } from '../ai/tts'
+import { refreshTeamApi, teamAgents, teamApiConfigured, teamApiReady } from '../ai/teamApi'
 
 export type AiSettingsSnapshot = {
   provider: AiProvider
@@ -45,6 +48,7 @@ export type AiSettingsSnapshot = {
   hasGroqKey: boolean
   hasGoogleKey: boolean
   hasOpenRouterKey: boolean
+  hasNvidiaKey: boolean
   /** Dedicated voice key slot. ElevenLabs prefers ELEVENLABS_API_KEY in .env. */
   hasVoiceKey: boolean
   hasSerperKey: boolean
@@ -55,9 +59,12 @@ export type AiSettingsSnapshot = {
     groq: string
     google: string
     openrouter: string
+    nvidia: string
   }
   agents: SavedAgent[]
   activeAgentId: string | null
+  teamApi: boolean
+  teamAgents: Array<{ name: string; provider: AiProvider; model: string; role: string }>
 }
 
 function resolvedLabels(map?: AgentLabels | null): AiSettingsSnapshot['agentLabels'] {
@@ -65,7 +72,8 @@ function resolvedLabels(map?: AgentLabels | null): AiSettingsSnapshot['agentLabe
   return {
     groq: getAgentLabel('groq', labels),
     google: getAgentLabel('google', labels),
-    openrouter: getAgentLabel('openrouter', labels)
+    openrouter: getAgentLabel('openrouter', labels),
+    nvidia: getAgentLabel('nvidia', labels)
   }
 }
 
@@ -86,6 +94,7 @@ function snapshot(): AiSettingsSnapshot {
     hasGroqKey: hasProviderApiKey('groq'),
     hasGoogleKey: hasProviderApiKey('google'),
     hasOpenRouterKey: hasProviderApiKey('openrouter'),
+    hasNvidiaKey: hasProviderApiKey('nvidia'),
     hasVoiceKey: hasVoiceApiKey(),
     hasSerperKey: hasSerperApiKey(),
     voiceProviderLabel: ELEVENLABS_VOICE_PROVIDER_LABEL,
@@ -93,13 +102,16 @@ function snapshot(): AiSettingsSnapshot {
     voice,
     agentLabels: resolvedLabels(config.agentLabels),
     agents: config.agents,
-    activeAgentId: config.activeAgentId
+    activeAgentId: config.activeAgentId,
+    teamApi: teamApiConfigured() || teamApiReady() || usingTeamApi(),
+    teamAgents: teamAgents()
   }
 }
 
 function asProvider(value: unknown): AiProvider {
   if (value === 'google') return 'google'
   if (value === 'openrouter') return 'openrouter'
+  if (value === 'nvidia') return 'nvidia'
   return 'groq'
 }
 
@@ -109,8 +121,27 @@ export function registerAiSettingsIpc(): void {
   } catch {
     /* ignore */
   }
+  try {
+    ensureBuiltinAgents()
+  } catch {
+    /* ignore */
+  }
+  void refreshTeamApi(true)
+    .then(() => {
+      try {
+        ensureBuiltinAgents()
+      } catch {
+        /* ignore */
+      }
+    })
+    .catch(() => {
+      /* ignore */
+    })
 
-  ipcMain.handle('ai-settings:get', (): AiSettingsSnapshot => snapshot())
+  ipcMain.handle('ai-settings:get', async (): Promise<AiSettingsSnapshot> => {
+    await refreshTeamApi()
+    return snapshot()
+  })
 
   ipcMain.handle(
     'ai-settings:register-project',
@@ -123,7 +154,8 @@ export function registerAiSettingsIpc(): void {
 
   ipcMain.handle(
     'ai-settings:set-provider',
-    (_event, payload: { provider: string; agentId?: string }): AiSettingsSnapshot => {
+    async (_event, payload: { provider: string; agentId?: string }): Promise<AiSettingsSnapshot> => {
+      await refreshTeamApi()
       const provider = asProvider(payload?.provider)
       const agentId = typeof payload?.agentId === 'string' ? payload.agentId : undefined
       writeAiConfig({
@@ -146,6 +178,7 @@ export function registerAiSettingsIpc(): void {
       hasGroqKey?: boolean
       hasGoogleKey?: boolean
       hasOpenRouterKey?: boolean
+      hasNvidiaKey?: boolean
       provider?: AiProvider
       agentLabels?: AiSettingsSnapshot['agentLabels']
       agents?: SavedAgent[]
@@ -167,7 +200,8 @@ export function registerAiSettingsIpc(): void {
         const flagsOf = () => ({
           hasGroqKey: hasProviderApiKey('groq'),
           hasGoogleKey: hasProviderApiKey('google'),
-          hasOpenRouterKey: hasProviderApiKey('openrouter')
+          hasOpenRouterKey: hasProviderApiKey('openrouter'),
+          hasNvidiaKey: hasProviderApiKey('nvidia')
         })
         const providerReady = hasProviderApiKey(tabProvider)
         const modelForLabel = (): string | undefined => {
@@ -222,6 +256,7 @@ export function registerAiSettingsIpc(): void {
           id: agentId,
           model: modelForLabel()
         })
+        setAgentApiKey(agent.name, key)
         writeAiConfig({ provider, model: 'Auto', activeAgentId: agent.id })
         const flags = flagsOf()
         const saved = hasProviderApiKey(provider)
@@ -261,7 +296,8 @@ export function registerAiSettingsIpc(): void {
           ...{
             hasGroqKey: hasProviderApiKey('groq'),
             hasGoogleKey: hasProviderApiKey('google'),
-            hasOpenRouterKey: hasProviderApiKey('openrouter')
+            hasOpenRouterKey: hasProviderApiKey('openrouter'),
+            hasNvidiaKey: hasProviderApiKey('nvidia')
           },
           agents: listSavedAgents(),
           error: error instanceof Error ? error.message : String(error)
@@ -324,6 +360,7 @@ export function registerAiSettingsIpc(): void {
       hasGroqKey?: boolean
       hasGoogleKey?: boolean
       hasOpenRouterKey?: boolean
+      hasNvidiaKey?: boolean
       agentLabels?: AiSettingsSnapshot['agentLabels']
       agents?: SavedAgent[]
       error?: string
@@ -338,6 +375,7 @@ export function registerAiSettingsIpc(): void {
           hasGroqKey: snap.hasGroqKey,
           hasGoogleKey: snap.hasGoogleKey,
           hasOpenRouterKey: snap.hasOpenRouterKey,
+          hasNvidiaKey: snap.hasNvidiaKey,
           agentLabels: snap.agentLabels,
           agents: snap.agents
         }

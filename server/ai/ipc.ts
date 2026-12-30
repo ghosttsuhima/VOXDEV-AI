@@ -15,11 +15,13 @@ import {
   FLINT_11_MODEL,
   FLINT_LATEST_MODEL,
   INTELLECT_4_MODEL,
+  INTELLECT_4_PAID_MODEL,
   RAVEN_1_MODEL,
   TOOLCALL_FAST_MODEL,
   TOOLCALL_MODEL,
   LINGDT_MODEL,
   LFM3_MODEL,
+  GLM_FLASH_MODEL,
   isChatCapableModel,
   isDecisionModel,
   isRavenModel,
@@ -65,6 +67,7 @@ import {
   ensureBuiltinAgents,
   getActiveAgent,
   getDefaultModel,
+  getApiKeyForAgent,
   getProviderApiKey,
   getElevenLabsFileKey,
   getVoiceApiKey,
@@ -93,6 +96,7 @@ import {
   detectKeyKind,
   providerDisplayName
 } from '../ai-settings/keyFingerprint'
+import { TEAM_KEY, refreshTeamApi, teamApiConfigured } from './teamApi'
 
 export type AiAskFile = {
   name: string
@@ -137,6 +141,7 @@ const UI_MODEL_MAP: Record<string, { provider: AiProvider; model: string }> = {
   Google: { provider: 'google', model: DEFAULT_GEMINI_MODEL },
   OpenRouter: { provider: 'openrouter', model: DEFAULT_OPENROUTER_MODEL },
   'GPT OSS 120B': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
+  'GPT-OSS 120B': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
   'Llama 3.3 70B': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
   'Groq Llama 3.3': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
   'llama-3.3-70b-versatile': { provider: 'groq', model: DEFAULT_GROQ_MODEL },
@@ -154,6 +159,10 @@ const UI_MODEL_MAP: Record<string, { provider: AiProvider; model: string }> = {
     provider: 'openrouter',
     model: INTELLECT_4_MODEL
   },
+  [INTELLECT_4_PAID_MODEL]: {
+    provider: 'openrouter',
+    model: INTELLECT_4_PAID_MODEL
+  },
   'RAVEN-1': { provider: 'openrouter', model: RAVEN_1_MODEL },
   [RAVEN_1_MODEL]: { provider: 'openrouter', model: RAVEN_1_MODEL },
   'Toolcall Fast': { provider: 'openrouter', model: TOOLCALL_FAST_MODEL },
@@ -169,6 +178,9 @@ const UI_MODEL_MAP: Record<string, { provider: AiProvider; model: string }> = {
   [LINGDT_MODEL]: { provider: 'openrouter', model: LINGDT_MODEL },
   'LFM3-1.7B': { provider: 'openrouter', model: LFM3_MODEL },
   [LFM3_MODEL]: { provider: 'openrouter', model: LFM3_MODEL },
+  'GLM-5.3-Flash': { provider: 'nvidia', model: GLM_FLASH_MODEL },
+  'glm-5-3-flash': { provider: 'nvidia', model: GLM_FLASH_MODEL },
+  [GLM_FLASH_MODEL]: { provider: 'nvidia', model: GLM_FLASH_MODEL },
   'meta/muse-ember-1.1:free': { provider: 'openrouter', model: DEFAULT_OPENROUTER_MODEL },
   'meta/muse-ember': { provider: 'openrouter', model: DEFAULT_OPENROUTER_MODEL }
 }
@@ -186,9 +198,14 @@ function inferProviderFromModelId(modelId: string): AiProvider | null {
     id.includes('recursive/') ||
     id.includes('antdigital/') ||
     id.includes('liquid/') ||
+    id.includes('z-ai/') ||
+    id.includes('glm-5.3-flash') ||
+    id.includes('glm-5-3-flash') ||
     id.startsWith('~')
   ) {
-    return 'openrouter'
+    return id.includes('z-ai/') || id.includes('glm-5.3-flash') || id.includes('glm-5-3-flash')
+      ? 'nvidia'
+      : 'openrouter'
   }
   if (
     id.includes('llama') ||
@@ -253,6 +270,9 @@ function resolveProviderAndModel(
   ) {
     return { provider: requestedProvider || 'openrouter', model: normalizeOpenRouterModel(fromUi) }
   }
+  if (fromUi?.includes('glm-5.3-flash') || fromUi?.includes('glm-5-3-flash') || fromUi === 'GLM-5.3-Flash') {
+    return { provider: requestedProvider || 'nvidia', model: GLM_FLASH_MODEL }
+  }
   const inferred = fromUi ? inferProviderFromModelId(fromUi) : null
   if (fromUi && inferred) {
     return { provider: requestedProvider || inferred, model: fromUi }
@@ -302,7 +322,7 @@ function configuredAgentAttempts(
   for (const agent of ordered) {
     if (chatOnly && !isChatCapableModel(modelForAgent(agent))) continue
     const model = modelForAgent(agent)
-    const apiKey = getProviderApiKey(agent.provider)
+    const apiKey = getApiKeyForAgent(agent)
     if (!apiKey) continue
     try {
       assertKeyMatchesProvider(agent.provider, apiKey)
@@ -418,12 +438,20 @@ export function registerAiIpc(): void {
       const audioBase64 = typeof payload?.audioBase64 === 'string' ? payload.audioBase64 : ''
       const format = typeof payload?.format === 'string' ? payload.format : 'webm'
       const language = typeof payload?.language === 'string' ? payload.language : undefined
-      return transcribeSpeech({
-        audioBase64,
-        format,
-        language,
-        elevenLabsKeys: elevenLabsSttKeys(getVoiceApiKey(), getElevenLabsFileKey())
-      })
+      const started = Date.now()
+      const result = await Promise.race([
+        transcribeSpeech({
+          audioBase64,
+          format,
+          language,
+          elevenLabsKeys: elevenLabsSttKeys(getVoiceApiKey(), getElevenLabsFileKey())
+        }),
+        new Promise<SttResult>((resolve) => {
+          setTimeout(() => resolve({ ok: false, error: 'STT timeout' }), 15000)
+        })
+      ])
+      console.log(`STT ${result.ok ? 'ready' : 'failed'}: ${Date.now() - started}ms`)
+      return result
     }
   )
 
@@ -587,6 +615,7 @@ async function runAsk(
     const question = typeof payload?.question === 'string' ? payload.question.trim() : ''
     if (!question) return { ok: false, error: 'Empty question' }
     beginTask()
+    await refreshTeamApi()
     ensureBuiltinAgents()
     const preview = resolveProviderAndModel(payload.model, payload.provider)
     const judgeOnly = isRavenModel(preview.model) || isDecisionModel(preview.model)
@@ -636,10 +665,16 @@ async function runAsk(
           : getDefaultModelForProvider(provider)
     }
 
-    let apiKey = getProviderApiKey(provider)
+    const namedAgent =
+      (payload.model && payload.model !== 'Auto' ? findAgentByName(payload.model) : null) ||
+      getActiveAgent()
+    let apiKey =
+      namedAgent && namedAgent.provider === provider
+        ? getApiKeyForAgent(namedAgent)
+        : getProviderApiKey(provider)
     // If OpenRouter/Groq was selected but the matching key was mis-filed under another slot, find it.
     if (!apiKey) {
-      for (const other of ['groq', 'google', 'openrouter'] as const) {
+      for (const other of ['groq', 'google', 'openrouter', 'nvidia'] as const) {
         if (other === provider) continue
         const candidate = getProviderApiKey(other)
         if (candidate && detectKeyKind(candidate) === provider) {
@@ -651,7 +686,7 @@ async function runAsk(
     }
     // Mis-filed keys (e.g. sk-or-… saved under Google because agent was named "meta"):
     // never send them to Gemini — migrate + coerce to the key's real provider.
-    if (apiKey) {
+    if (apiKey && apiKey !== TEAM_KEY) {
       const coerced = coerceProviderForKey(provider, apiKey)
       if (coerced.rebound) {
         const from = coerced.from
@@ -671,11 +706,13 @@ async function runAsk(
     if (!apiKey) {
       return {
         ok: false,
-        error: `${providerDisplayName(provider)} API key not set. Use Add API key on the home chat block, pick the ${providerDisplayName(provider)} tab, paste in-app, then Save.`
+        error: teamApiConfigured()
+          ? `${providerDisplayName(provider)} agent is not ready on the team server.`
+          : `${providerDisplayName(provider)} API key not set. Use Add API key on the home chat block, pick the ${providerDisplayName(provider)} tab, paste in-app, then Save.`
       }
     }
     try {
-      assertKeyMatchesProvider(provider, apiKey)
+      if (apiKey !== TEAM_KEY) assertKeyMatchesProvider(provider, apiKey)
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }

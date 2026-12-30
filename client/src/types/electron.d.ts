@@ -23,7 +23,7 @@ export interface DirEntry {
 export type SavedAgent = {
   id: string
   name: string
-  provider: 'groq' | 'google' | 'openrouter'
+  provider: 'groq' | 'google' | 'openrouter' | 'nvidia'
   model?: string
 }
 
@@ -34,25 +34,33 @@ export type VoiceSettings = {
 }
 
 export type AiSettingsSnapshot = {
-  provider: 'groq' | 'google' | 'openrouter'
+  provider: 'groq' | 'google' | 'openrouter' | 'nvidia'
   model: string
   settingsDir: string
   projectSecretsDir: string | null
   projectRoot: string | null
   defaultModel: string
-  defaultProvider: 'groq' | 'google' | 'openrouter'
+  defaultProvider: 'groq' | 'google' | 'openrouter' | 'nvidia'
   hasApiKey: boolean
   hasGroqKey: boolean
   hasGoogleKey: boolean
   hasOpenRouterKey: boolean
+  hasNvidiaKey: boolean
   hasVoiceKey: boolean
   hasSerperKey: boolean
   voiceProviderLabel: string
   voiceModel: string
   voice: VoiceSettings
-  agentLabels: { groq: string; google: string; openrouter: string }
+  agentLabels: { groq: string; google: string; openrouter: string; nvidia: string }
   agents: SavedAgent[]
   activeAgentId: string | null
+  teamApi?: boolean
+  teamAgents?: Array<{
+    name: string
+    provider: 'groq' | 'google' | 'openrouter' | 'nvidia'
+    model: string
+    role: string
+  }>
 }
 
 export interface ElectronAPI {
@@ -111,12 +119,12 @@ export interface ElectronAPI {
   aiSettingsGet?: () => Promise<AiSettingsSnapshot>
   aiSettingsRegisterProject?: (payload: { folderPath: string }) => Promise<AiSettingsSnapshot>
   aiSettingsSetProvider?: (payload: {
-    provider: 'groq' | 'google' | 'openrouter'
+    provider: 'groq' | 'google' | 'openrouter' | 'nvidia'
     agentId?: string
   }) => Promise<AiSettingsSnapshot>
   aiSettingsSetKey?: (payload: {
     key: string
-    provider?: 'groq' | 'google' | 'openrouter'
+    provider?: 'groq' | 'google' | 'openrouter' | 'nvidia'
     agentLabel?: string
     agentId?: string
   }) => Promise<{
@@ -125,18 +133,19 @@ export interface ElectronAPI {
     hasGroqKey?: boolean
     hasGoogleKey?: boolean
     hasOpenRouterKey?: boolean
-    provider?: 'groq' | 'google' | 'openrouter'
-    agentLabels?: { groq: string; google: string; openrouter: string }
+    hasNvidiaKey?: boolean
+    provider?: 'groq' | 'google' | 'openrouter' | 'nvidia'
+    agentLabels?: { groq: string; google: string; openrouter: string; nvidia: string }
     agents?: SavedAgent[]
     activeAgentId?: string | null
     labelOnly?: boolean
-    reboundFrom?: 'groq' | 'google' | 'openrouter'
-    reboundTo?: 'groq' | 'google' | 'openrouter'
+    reboundFrom?: 'groq' | 'google' | 'openrouter' | 'nvidia'
+    reboundTo?: 'groq' | 'google' | 'openrouter' | 'nvidia'
     reboundMessage?: string
     error?: string
   }>
   aiSettingsSetAgentLabel?: (payload: {
-    provider?: 'groq' | 'google' | 'openrouter'
+    provider?: 'groq' | 'google' | 'openrouter' | 'nvidia'
     agentLabel?: string
     agentId?: string
   }) => Promise<AiSettingsSnapshot & { ok: boolean; error?: string }>
@@ -144,13 +153,14 @@ export interface ElectronAPI {
     agentId: string
   }) => Promise<AiSettingsSnapshot & { ok: boolean; error?: string }>
   aiSettingsClearKey?: (payload?: {
-    provider?: 'groq' | 'google' | 'openrouter'
+    provider?: 'groq' | 'google' | 'openrouter' | 'nvidia'
   }) => Promise<{
     ok: boolean
     hasGroqKey?: boolean
     hasGoogleKey?: boolean
     hasOpenRouterKey?: boolean
-    agentLabels?: { groq: string; google: string; openrouter: string }
+    hasNvidiaKey?: boolean
+    agentLabels?: { groq: string; google: string; openrouter: string; nvidia: string }
     agents?: SavedAgent[]
     error?: string
   }>
@@ -173,13 +183,14 @@ export interface ElectronAPI {
     models: Array<{
       id: string
       label: string
-      provider: 'groq' | 'google' | 'openrouter'
+      provider: 'groq' | 'google' | 'openrouter' | 'nvidia'
       source: 'api' | 'fallback'
     }>
     hasGroqKey: boolean
     hasGoogleKey: boolean
     hasOpenRouterKey: boolean
-    errors: Partial<Record<'groq' | 'google' | 'openrouter', string>>
+    hasNvidiaKey: boolean
+    errors: Partial<Record<'groq' | 'google' | 'openrouter' | 'nvidia', string>>
   }>
   aiApplyWrite?: (payload: {
     workspaceRoot: string
@@ -190,7 +201,7 @@ export interface ElectronAPI {
     question: string
     file?: { name: string; path?: string; content: string; version?: number } | null
     model?: string
-    provider?: 'groq' | 'google' | 'openrouter'
+    provider?: 'groq' | 'google' | 'openrouter' | 'nvidia'
     workspaceRoot?: string
   }) => Promise<
     | {
@@ -205,8 +216,8 @@ export interface ElectronAPI {
           version?: number
           diffPreview: string
         }
-        switchedFrom?: { name: string; provider: 'groq' | 'google' | 'openrouter' }
-        switchedTo?: { id: string; name: string; provider: 'groq' | 'google' | 'openrouter' }
+        switchedFrom?: { name: string; provider: 'groq' | 'google' | 'openrouter' | 'nvidia' }
+        switchedTo?: { id: string; name: string; provider: 'groq' | 'google' | 'openrouter' | 'nvidia' }
         approval?: { id: string; path: string; summary: string }
         download?: { folderName: string; folderPath: string; zipPath: string }
         preview?: { url: string; folderName: string; folderPath: string }

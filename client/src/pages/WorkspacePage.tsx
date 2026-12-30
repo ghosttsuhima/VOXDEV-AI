@@ -11,6 +11,7 @@ import { ProjectPreview } from '../components/ProjectPreview'
 import { ProjectZipCard } from '../components/ProjectZipCard'
 import { speechTextFromReply } from '../../../shared/speechText'
 import { ComposerAutoPicker } from '../components/ComposerAutoPicker'
+import { filterPickerAgents, type TeamPickerAgent } from '../lib/pickerAgents'
 import {
   ComposerContextChips,
   ComposerFileCards,
@@ -50,7 +51,7 @@ import {
 } from '../lib/voiceAssistant'
 import { runWakeVoiceTurn } from '../lib/wakeTurn'
 
-type AgentProvider = 'groq' | 'google' | 'openrouter'
+type AgentProvider = 'groq' | 'google' | 'openrouter' | 'nvidia'
 type ProjectDownload = { folderName: string; folderPath: string; zipPath: string }
 type ProjectPreviewInfo = { url: string; folderName: string; folderPath: string }
 type CenterChatMessage = {
@@ -62,7 +63,7 @@ type CenterChatMessage = {
   preview?: ProjectPreviewInfo
   code?: string
 }
-type AgentLabelMap = { groq: string; google: string; openrouter: string }
+type AgentLabelMap = { groq: string; google: string; openrouter: string; nvidia: string }
 type SavedAgentRow = { id: string; name: string; provider: AgentProvider; model?: string }
 type SavedChat = {
   id: string
@@ -113,16 +114,17 @@ const deriveChatTitle = (list: CenterChatMessage[]): string => {
 const DEFAULT_AGENT_LABELS: AgentLabelMap = {
   groq: 'Groq',
   google: 'Google',
-  openrouter: 'OpenRouter'
+  openrouter: 'OpenRouter',
+  nvidia: 'NVIDIA'
 }
 
 const PROVIDER_FAMILY: AgentLabelMap = DEFAULT_AGENT_LABELS
 
 const toUiProvider = (p: string | undefined | null): AgentProvider =>
-  p === 'google' ? 'google' : p === 'openrouter' ? 'openrouter' : 'groq'
+  p === 'google' ? 'google' : p === 'openrouter' ? 'openrouter' : p === 'nvidia' ? 'nvidia' : 'groq'
 
 const keyPlaceholder = (p: AgentProvider): string =>
-  p === 'groq' ? 'gsk_…' : p === 'openrouter' ? 'sk-or-…' : 'AIza…'
+  p === 'groq' ? 'gsk_…' : p === 'openrouter' ? 'sk-or-…' : p === 'nvidia' ? 'nvapi-…' : 'AIza…'
 
 interface WorkspaceUser {
   id: string
@@ -172,8 +174,20 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [voicePhase, setVoicePhase] = useState<VoicePhase>('idle')
   const isVoiceActiveRef = useRef(false)
   const voicePhaseRef = useRef<VoicePhase>('idle')
+  const transcribeStartedRef = useRef(0)
+  const listenStartedRef = useRef(0)
   isVoiceActiveRef.current = isVoiceActive
   voicePhaseRef.current = voicePhase
+  if (voicePhase === 'transcribing') {
+    if (!transcribeStartedRef.current) transcribeStartedRef.current = Date.now()
+  } else {
+    transcribeStartedRef.current = 0
+  }
+  if (voicePhase === 'listening') {
+    if (!listenStartedRef.current) listenStartedRef.current = Date.now()
+  } else {
+    listenStartedRef.current = 0
+  }
   const {
     shown: voiceCaption,
     push: pushCaption,
@@ -217,6 +231,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [hasGroqKey, setHasGroqKey] = useState(false)
   const [hasGoogleKey, setHasGoogleKey] = useState(false)
   const [hasOpenRouterKey, setHasOpenRouterKey] = useState(false)
+  const [hasNvidiaKey, setHasNvidiaKey] = useState(false)
+  const [teamApi, setTeamApi] = useState(false)
+  const [teamAgents, setTeamAgents] = useState<TeamPickerAgent[]>([])
   const [agentLabels, setAgentLabels] = useState<AgentLabelMap>(DEFAULT_AGENT_LABELS)
   const [savedAgents, setSavedAgents] = useState<SavedAgentRow[]>([])
   const [activeAgentId, setActiveAgentId] = useState<string | null>(null)
@@ -440,7 +457,13 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const targets = ['Cloud', 'This Computer', 'Remote SSH', 'Cloud Sandbox']
 
   const hasKeyFor = (p: AgentProvider): boolean => {
-    return p === 'groq' ? hasGroqKey : p === 'google' ? hasGoogleKey : hasOpenRouterKey
+    return p === 'groq'
+      ? hasGroqKey
+      : p === 'google'
+        ? hasGoogleKey
+        : p === 'nvidia'
+          ? hasNvidiaKey
+          : hasOpenRouterKey
   }
   const hasActiveKey = hasKeyFor(provider)
   const agentName = (p: AgentProvider, labels: AgentLabelMap = agentLabels): string =>
@@ -455,7 +478,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     const next: AgentLabelMap = {
       groq: pick('groq'),
       google: pick('google'),
-      openrouter: pick('openrouter')
+      openrouter: pick('openrouter'),
+      nvidia: pick('nvidia')
     }
     setAgentLabels(next)
     return next
@@ -471,7 +495,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
             (agent) =>
               agent.provider === 'groq' ||
               agent.provider === 'google' ||
-              agent.provider === 'openrouter'
+              agent.provider === 'openrouter' ||
+              agent.provider === 'nvidia'
           )
           .slice(0, 50)
       : savedAgents
@@ -480,31 +505,36 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     return list
   }
 
-  // All named saved agents (many per provider). Never auto-removed on Save.
+  // Model picker: only Render-ready chat agents a developer or user can actually use.
+  const pickerAgents = filterPickerAgents(savedAgents, {
+    hasKeyFor: (provider) => hasKeyFor(provider as AgentProvider),
+    teamApi,
+    teamAgents
+  })
   const agentChoices: Array<{
     id: string
     name: string
     provider: AgentProvider
     family: string
     configured: boolean
-  }> = savedAgents.map((a) => ({
+  }> = pickerAgents.map((a) => ({
     id: a.id,
     name: a.name,
     provider: a.provider,
     family:
-      a.model === 'langchain/raven-1:free'
-        ? 'Evaluator'
-        : a.model === 'antdigital/lingdt-decision-fast-1.0:free'
-          ? 'Decision'
-        : a.model === 'scaledown/toolcall-fast:free' || a.model === 'scaledown/toolcall:free'
-          ? 'Tool router'
-          : a.model === 'recursive/flint-v1.1:free'
-            ? 'Coding agent'
-            : a.model === '~recursive/flint-latest:free'
-              ? 'Flint alias'
-                : a.model === 'liquid/lfm-3-1.7b:free'
-                ? 'Lightweight agent'
-                : PROVIDER_FAMILY[a.provider],
+      a.model === 'recursive/flint-v1.1:free'
+        ? 'Coding agent'
+        : a.model === '~recursive/flint-latest:free'
+          ? 'Flint alias'
+          : a.model === 'liquid/lfm-3-1.7b:free'
+            ? 'Lightweight agent'
+            : a.model === 'z-ai/glm-5.3-flash'
+              ? 'NVIDIA Build'
+              : a.model === 'openai/gpt-oss-120b'
+                ? 'Groq'
+                : a.model === 'gemini-3.5-flash-lite'
+                  ? 'Google'
+                  : PROVIDER_FAMILY[a.provider],
     configured: hasKeyFor(a.provider)
   }))
 
@@ -512,6 +542,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     hasGroqKey: boolean
     hasGoogleKey: boolean
     hasOpenRouterKey?: boolean
+    hasNvidiaKey?: boolean
+    teamApi?: boolean
+    teamAgents?: TeamPickerAgent[]
     hasVoiceKey?: boolean
     hasSerperKey?: boolean
     voiceProviderLabel?: string
@@ -523,6 +556,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     setHasGroqKey(snap.hasGroqKey)
     setHasGoogleKey(snap.hasGoogleKey)
     setHasOpenRouterKey(!!snap.hasOpenRouterKey)
+    setHasNvidiaKey(!!snap.hasNvidiaKey)
+    if (typeof snap.teamApi === 'boolean') setTeamApi(snap.teamApi)
+    if (Array.isArray(snap.teamAgents)) setTeamAgents(snap.teamAgents)
     if (typeof snap.hasVoiceKey === 'boolean') setHasVoiceKey(snap.hasVoiceKey)
     if (typeof snap.hasSerperKey === 'boolean') setHasSerperKey(snap.hasSerperKey)
     if (snap.voiceProviderLabel) setVoiceProviderLabel(snap.voiceProviderLabel)
@@ -537,7 +573,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     setSelectedModel(agent.name)
     setLabelDraft(agent.name)
     setOpenDropdown(null)
-    setShowKeyForm(!hasKeyFor(agent.provider))
+    setShowKeyForm(!teamApi && !hasKeyFor(agent.provider))
     if (window.electronAPI?.aiSettingsSetProvider) {
       const snap = await window.electronAPI.aiSettingsSetProvider({
         provider: agent.provider,
@@ -573,9 +609,12 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       hasGroqKey: boolean
       hasGoogleKey: boolean
       hasOpenRouterKey?: boolean
+      hasNvidiaKey?: boolean
       agentLabels?: Partial<AgentLabelMap>
       agents?: SavedAgentRow[]
       activeAgentId?: string | null
+      teamApi?: boolean
+      teamAgents?: TeamPickerAgent[]
     },
     opts?: { revealKeyForm?: boolean }
   ): void => {
@@ -584,14 +623,25 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     applyKeyFlags(snap)
     const labels = applyAgentLabels(snap.agentLabels)
     const list = applySavedAgents(snap.agents, snap.activeAgentId ?? null)
+    const visible = filterPickerAgents(list, {
+      hasKeyFor: (provider) => {
+        if (provider === 'groq') return snap.hasGroqKey
+        if (provider === 'google') return snap.hasGoogleKey
+        if (provider === 'nvidia') return !!snap.hasNvidiaKey
+        return !!snap.hasOpenRouterKey
+      },
+      teamApi: snap.teamApi,
+      teamAgents: snap.teamAgents
+    })
     const active =
-      (snap.activeAgentId && list.find((a) => a.id === snap.activeAgentId)) ||
-      list.find((a) => a.provider === uiProvider) ||
+      (snap.activeAgentId && visible.find((a) => a.id === snap.activeAgentId)) ||
+      visible.find((a) => a.provider === uiProvider) ||
       null
     // Keep the empty new-chat canvas clear. The key form opens from the agent menu or on send.
     if (opts?.revealKeyForm) setShowKeyForm(true)
     else setShowKeyForm(false)
-    const display = active?.name || agentName(uiProvider, labels)
+    const display = active?.name || (visible.length ? agentName(uiProvider, labels) : 'Auto')
+    if (!active) setActiveAgentId(null)
     setSelectedModel(display)
     setLabelDraft(display)
   }
@@ -625,7 +675,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     if (keyInputRef.current) keyInputRef.current.value = ''
     const nextHasKey = hasKeyFor(next)
     if (opts?.fromKeyForm) setShowKeyForm(true)
-    else setShowKeyForm(!nextHasKey)
+    else setShowKeyForm(!teamApi && !nextHasKey)
     if (window.electronAPI?.aiSettingsSetProvider) {
       const snap = await window.electronAPI.aiSettingsSetProvider({ provider: next })
       const uiProvider = toUiProvider(snap.provider)
@@ -639,8 +689,10 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
             ? snap.hasGroqKey
             : uiProvider === 'google'
               ? snap.hasGoogleKey
-              : !!snap.hasOpenRouterKey
-        setShowKeyForm(!activeHas)
+              : uiProvider === 'nvidia'
+                ? !!snap.hasNvidiaKey
+                : !!snap.hasOpenRouterKey
+        setShowKeyForm(!snap.teamApi && !activeHas)
       }
       setSelectedModel(agentName(uiProvider, labels))
       setLabelDraft(agentName(uiProvider, labels))
@@ -691,9 +743,11 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       const googleSaved = snap?.hasGoogleKey ?? result.hasGoogleKey ?? hasGoogleKey
       const openRouterSaved =
         snap?.hasOpenRouterKey ?? result.hasOpenRouterKey ?? hasOpenRouterKey
+      const nvidiaSaved = snap?.hasNvidiaKey ?? result.hasNvidiaKey ?? hasNvidiaKey
       setHasGroqKey(!!groqSaved)
       setHasGoogleKey(!!googleSaved)
       setHasOpenRouterKey(!!openRouterSaved)
+      setHasNvidiaKey(!!nvidiaSaved)
       const labels = applyAgentLabels(result.agentLabels ?? snap?.agentLabels)
       const list = applySavedAgents(
         result.agents ?? snap?.agents,
@@ -741,6 +795,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       setHasGroqKey(provider === 'groq' ? false : !!result?.hasGroqKey)
       setHasGoogleKey(provider === 'google' ? false : !!result?.hasGoogleKey)
       setHasOpenRouterKey(provider === 'openrouter' ? false : !!result?.hasOpenRouterKey)
+      setHasNvidiaKey(provider === 'nvidia' ? false : !!result?.hasNvidiaKey)
       if (result?.agentLabels) applyAgentLabels(result.agentLabels)
       if (result?.agents) applySavedAgents(result.agents)
       setShowKeyForm(true)
@@ -753,6 +808,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       if (provider !== 'google' && result?.hasGoogleKey) keptParts.push(agentName('google'))
       if (provider !== 'openrouter' && result?.hasOpenRouterKey)
         keptParts.push(agentName('openrouter'))
+      if (provider !== 'nvidia' && result?.hasNvidiaKey) keptParts.push(agentName('nvidia'))
       const agentsNote =
         result?.agents && result.agents.length
           ? ` Agents kept: ${result.agents.map((a) => a.name).join(', ')}.`
@@ -842,7 +898,6 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     }
     speakingRef.current = true
     setVoicePhase('speaking')
-    void window.electronAPI?.wakePause?.()
     const spoken = await speakAssistantReply(replyText, voiceId || settings.agentVoiceName)
     speakingRef.current = false
     voiceReplyRef.current = false
@@ -920,12 +975,14 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     }
 
     if (!hasActiveKey) {
-      setShowKeyForm(true)
+      if (!teamApi) setShowKeyForm(true)
       setMessages((current) => [
         ...current,
         {
           role: 'note',
-          text: `Paste your ${agentName(provider)} API key in Add API key above (in this app only), then Save.`
+          text: teamApi
+            ? `${agentName(provider)} team server par ready nahi hai.`
+            : `Paste your ${agentName(provider)} API key in Add API key above (in this app only), then Save.`
         }
       ])
       return Promise.resolve()
@@ -933,8 +990,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
     chatBusyRef.current = true
     setChatBusy(true)
-    if (voiceReplyRef.current) void window.electronAPI?.wakePause?.()
-    else void window.electronAPI?.wakeStopListen?.()
+    if (!voiceReplyRef.current) void window.electronAPI?.wakeStopListen?.()
     const startedAt = performance.now()
     return (async () => {
       let pendingSpeech = ''
@@ -1193,7 +1249,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     voiceListenRef.current = handle
   }
 
-  const { pause: pauseWakeWord, resume: resumeWakeWord } = useWakeWord({
+  const { status: wakeStatus, pause: pauseWakeWord, resume: resumeWakeWord } = useWakeWord({
     enabled: true,
     onDetected: (payload) => {
       if (!isWakeKeyword(payload.keyword)) return
@@ -1227,7 +1283,6 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       voiceListenRef.current ||
       voiceReplyRef.current
     ) {
-      await window.electronAPI?.wakePause?.()
       return
     }
     if (chatBusyRef.current) {
@@ -1298,6 +1353,48 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       voiceListenRef.current = null
     }
   }, [])
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (voicePhaseRef.current === 'transcribing') {
+        const started = transcribeStartedRef.current
+        if (started && Date.now() - started > 14000) {
+          voiceListenRef.current?.cancel()
+          voiceListenRef.current = null
+          voiceReplyRef.current = false
+          setVoicePhase('idle')
+          setIsVoiceActive(false)
+          endVoiceTurn()
+        }
+        return
+      }
+      if (voicePhaseRef.current === 'listening') {
+        const started = listenStartedRef.current
+        if (started && Date.now() - started > 20000) {
+          voiceListenRef.current?.cancel()
+          voiceListenRef.current = null
+          voiceReplyRef.current = false
+          setVoicePhase('idle')
+          setIsVoiceActive(false)
+          endVoiceTurn()
+        }
+        return
+      }
+      if (
+        voiceListenRef.current ||
+        chatBusyRef.current ||
+        speakingRef.current ||
+        isSpeaking() ||
+        voiceReplyRef.current ||
+        voiceTurnBusyRef.current ||
+        wakeBusyRef.current
+      ) {
+        return
+      }
+      if (wakeStatus === 'paused') void resumeWakeIfFreeRef.current()
+    }, 2000)
+    return () => window.clearInterval(timer)
+  }, [wakeStatus])
 
   const saveVoiceKey = async (): Promise<void> => {
     const key = voiceKeyDraft.trim()
@@ -2063,10 +2160,10 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       </div>
                       <p>
                         Paste your key <em>here on the home chat</em> (not in coordinator chat). Pick the
-                        matching provider tab (Groq / Google / OpenRouter) — the agent name alone does not
-                        choose the API. OpenRouter keys start with <code>sk-or-</code>. Saving one never
-                        removes the others. Encrypted in userData/ai-settings + gitignored{' '}
-                        <code>.voxdev/secrets</code>.
+                        matching provider tab (Groq / Google / OpenRouter / NVIDIA). The agent name alone does not
+                        choose the API. OpenRouter keys start with <code>sk-or-</code>. NVIDIA Build keys start with <code>nvapi-</code>. Saving one never
+                        removes the others. Encrypted in userData/ai-settings/agent-keys + gitignored{' '}
+                        <code>.voxdev/secrets/agent-keys</code>, named after each agent.
                       </p>
                       <div className="ide-center-keyform__providers">
                         <button
@@ -2089,6 +2186,13 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           onClick={() => void selectProvider('openrouter', { fromKeyForm: true })}
                         >
                           {agentName('openrouter')} {hasOpenRouterKey ? '✓' : ''}
+                        </button>
+                        <button
+                          type="button"
+                          className={provider === 'nvidia' ? 'is-active' : ''}
+                          onClick={() => void selectProvider('nvidia', { fromKeyForm: true })}
+                        >
+                          {agentName('nvidia')} {hasNvidiaKey ? '✓' : ''}
                         </button>
                       </div>
                       <label className="ide-center-keyform__label" htmlFor="ide-home-agent-name">
@@ -2196,11 +2300,11 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                         )}
                       </div>
                       <hr className="ide-center-keyform__sep" />
-                      <strong>Web search — Serper</strong>
+                      <strong>Web search</strong>
                       <p>
-                        Saare agents is key se Google search karte hain. Key serper.dev se lo, yahan
-                        paste karke Save karo. Chat mein mat paste karo.
-                        {hasSerperKey ? ' Key on file.' : ' Key missing.'}
+                        Search is Electron app se DuckDuckGo par chalti hai. Serper key optional
+                        fallback hai. Chat mein key mat paste karo.
+                        {hasSerperKey ? ' Fallback key on file.' : ' Fallback key missing.'}
                       </p>
                       <label className="ide-center-keyform__label" htmlFor="ide-home-serper-key">
                         Serper API key
@@ -2245,7 +2349,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       {keySaveFlash}
                     </div>
                   )}
-                  {!showKeyForm && !keySaveFlash && (
+                  {!teamApi && !showKeyForm && !keySaveFlash && (
                     <button
                       type="button"
                       className="ide-center-key-toggle"
@@ -2324,7 +2428,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   <div ref={messagesEndRef} data-chat-end="" />
                   </div>
                 </div>
-                {!isEmptyChat && !showKeyForm && !keySaveFlash && (
+                {!teamApi && !isEmptyChat && !showKeyForm && !keySaveFlash && (
                   <button
                     type="button"
                     className="ide-center-key-toggle ide-center-key-toggle--dock"
@@ -2573,10 +2677,14 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           })
                         }
                         onSelectAuto={selectAuto}
-                        onAddKey={() => {
-                          setLabelDraft(agentName(provider))
-                          setShowKeyForm(true)
-                        }}
+                        onAddKey={
+                          teamApi
+                            ? undefined
+                            : () => {
+                                setLabelDraft(agentName(provider))
+                                setShowKeyForm(true)
+                              }
+                        }
                       />
 
                       {/* Mic Icon */}

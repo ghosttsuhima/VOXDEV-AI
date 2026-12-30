@@ -1,6 +1,6 @@
 import type { AiProvider } from '../ai/askAI'
 
-export type KeyKind = 'groq' | 'google' | 'openrouter' | 'unknown'
+export type KeyKind = 'groq' | 'google' | 'openrouter' | 'nvidia' | 'unknown'
 
 /** Infer provider from common API key prefixes (never log the key). */
 export function detectKeyKind(raw: string): KeyKind {
@@ -8,6 +8,7 @@ export function detectKeyKind(raw: string): KeyKind {
   if (!key) return 'unknown'
   if (/^gsk_/i.test(key)) return 'groq'
   if (/^sk-or-/i.test(key)) return 'openrouter'
+  if (/^nvapi-/i.test(key)) return 'nvidia'
   if (/^AIza/i.test(key)) return 'google'
   return 'unknown'
 }
@@ -15,6 +16,7 @@ export function detectKeyKind(raw: string): KeyKind {
 export function providerDisplayName(provider: AiProvider): string {
   if (provider === 'groq') return 'Groq'
   if (provider === 'openrouter') return 'OpenRouter'
+  if (provider === 'nvidia') return 'NVIDIA'
   return 'Google'
 }
 

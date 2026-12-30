@@ -1,5 +1,6 @@
 import { getSerperApiKey } from '../../ai-settings/store'
 import { abortSignal } from './taskAbort'
+import { clientWebSearch } from './clientSearch'
 
 const SERPER_URL = 'https://google.serper.dev/search'
 const MAX_QUERY = 300
@@ -43,9 +44,7 @@ export function formatWebHits(query: string, hits: WebHit[]): string {
     .join('\n\n')
 }
 
-export async function googleSearch(query: string): Promise<WebHit[]> {
-  const q = query.trim().slice(0, MAX_QUERY)
-  if (!q) throw new Error('Search query is empty.')
+async function serperSearch(query: string): Promise<WebHit[]> {
   const apiKey = getSerperApiKey()
   if (!apiKey) {
     throw new Error('Serper API key not set. Save it in Add API key, or put SERPER_API_KEY in .env.')
@@ -59,7 +58,7 @@ export async function googleSearch(query: string): Promise<WebHit[]> {
       'content-type': 'application/json',
       'X-API-KEY': apiKey
     },
-    body: JSON.stringify({ q, gl: 'in' }),
+    body: JSON.stringify({ q: query, gl: 'in' }),
     signal
   })
   const raw = await res.text()
@@ -80,6 +79,20 @@ export async function googleSearch(query: string): Promise<WebHit[]> {
   }
   const organic = Array.isArray(data.organic) ? data.organic : []
   return organic.map(asHit).filter((hit): hit is WebHit => Boolean(hit)).slice(0, MAX_RESULTS)
+}
+
+export async function googleSearch(query: string): Promise<WebHit[]> {
+  const q = query.trim().slice(0, MAX_QUERY)
+  if (!q) throw new Error('Search query is empty.')
+  try {
+    const hits = await clientWebSearch(q)
+    if (hits.length) return hits
+    if (getSerperApiKey()) return serperSearch(q)
+    return hits
+  } catch (error) {
+    if (getSerperApiKey()) return serperSearch(q)
+    throw error
+  }
 }
 
 export async function webSearchText(query: string): Promise<string> {

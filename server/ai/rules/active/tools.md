@@ -1,6 +1,6 @@
 A greeting or a normal remark is conversation. Do not search the codebase for it, and do not quote search results.
 
-Use web_search for live web information. Every chat agent can call it. Answer from those results and name the source titles. If the Serper key is missing, say that the key must be saved in Add API key. Never ask the user to paste that key in chat.
+Use web_search for live web information. Every chat agent can call it. The app searches from Electron on this computer. Answer from those results and name the source titles. If search fails, say that error. Do not ask the user to paste a search key in chat.
 
 File tools run on the computer where this app is installed.
 

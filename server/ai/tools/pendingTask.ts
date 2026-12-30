@@ -2,7 +2,7 @@ export type PendingAskPayload = {
   question: string
   file?: { name: string; path?: string; content: string; version?: number } | null
   model?: string
-  provider?: 'groq' | 'google' | 'openrouter'
+  provider?: 'groq' | 'google' | 'openrouter' | 'nvidia'
   workspaceRoot?: string
 }
 

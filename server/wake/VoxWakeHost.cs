@@ -163,6 +163,11 @@ public static class VoxWakeHost
             WriteLine("REJECT\t" + text + "\t" + conf);
             return;
         }
+        if (!WordsMatchVoxdev(result) || !HasSpeechEnergy(result))
+        {
+            WriteLine("REJECT\t" + text + "\t" + conf);
+            return;
+        }
         string wavPath = WriteCandidateWav(result);
         if (string.IsNullOrEmpty(wavPath))
         {

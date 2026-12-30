@@ -5,6 +5,7 @@ import { join } from 'path'
 
 let child: ChildProcessWithoutNullStreams | null = null
 let pauseCount = 0
+const pauseOwners = new Set<number>()
 let ready = false
 let buffer = ''
 let lastHeardAt = 0
@@ -196,18 +197,24 @@ export function startWindowsWake(): void {
     child = null
     ready = false
     hostPaused = false
+    pauseCount = 0
+    pauseOwners.clear()
     buffer = ''
   })
 }
 
-export async function pauseWindowsWake(): Promise<void> {
-  pauseCount += 1
+export async function pauseWindowsWake(ownerId?: number): Promise<void> {
+  if (typeof ownerId === 'number') pauseOwners.add(ownerId)
+  pauseCount = pauseOwners.size || pauseCount + 1
+  if (hostPaused) return
   writeWakeCommand('PAUSE')
   await waitForHost(pauseWaiters, hostPaused, 900)
 }
 
-export async function resumeWindowsWake(): Promise<void> {
-  pauseCount = Math.max(0, pauseCount - 1)
+export async function resumeWindowsWake(ownerId?: number): Promise<void> {
+  if (typeof ownerId === 'number') pauseOwners.delete(ownerId)
+  else pauseOwners.clear()
+  pauseCount = pauseOwners.size
   if (pauseCount > 0) return
   writeWakeCommand('WAKEMODE')
   writeWakeCommand('RESUME')
@@ -215,6 +222,7 @@ export async function resumeWindowsWake(): Promise<void> {
 }
 
 export function listenWindowsStop(): void {
+  pauseOwners.clear()
   pauseCount = 0
   hostPaused = false
   writeWakeCommand('STOPMODE')
@@ -222,20 +230,20 @@ export function listenWindowsStop(): void {
 
 export function registerWindowsWakeIpc(): void {
   ipcMain.handle('wake:status', () => ({ ok: ready, engine: ready ? 'windows' : 'none' }))
-  ipcMain.handle('wake:pause', async () => {
-    await pauseWindowsWake()
+  ipcMain.handle('wake:pause', async (event) => {
+    await pauseWindowsWake(event.sender.id)
     return { ok: true }
   })
-  ipcMain.handle('wake:resume', async () => {
-    await resumeWindowsWake()
+  ipcMain.handle('wake:resume', async (event) => {
+    await resumeWindowsWake(event.sender.id)
     return { ok: true }
   })
   ipcMain.handle('wake:stop-listen', () => {
     listenWindowsStop()
     return { ok: true }
   })
-  ipcMain.handle('wake:wake-listen', async () => {
-    await resumeWindowsWake()
+  ipcMain.handle('wake:wake-listen', async (event) => {
+    await resumeWindowsWake(event.sender.id)
     return { ok: true }
   })
   ipcMain.on(

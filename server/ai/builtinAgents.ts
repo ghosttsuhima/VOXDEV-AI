@@ -58,10 +58,29 @@ export const BUILTIN_AGENTS: BuiltinAgent[] = [
     provider: 'openrouter',
     model: 'liquid/lfm-3-1.7b:free',
     role: 'chat'
+  },
+  {
+    name: 'GLM-5.3-Flash',
+    provider: 'nvidia',
+    model: 'z-ai/glm-5.3-flash',
+    role: 'chat'
+  },
+  {
+    name: 'GPT-OSS 120B',
+    provider: 'groq',
+    model: 'openai/gpt-oss-120b',
+    role: 'chat'
+  },
+  {
+    name: 'Gemini 3.5 Flash-Lite',
+    provider: 'google',
+    model: 'gemini-3.5-flash-lite',
+    role: 'chat'
   }
 ]
 
 export const INTELLECT_4_MODEL = 'prime-intellect/intellect-4:free'
+export const INTELLECT_4_PAID_MODEL = 'prime-intellect/intellect-4'
 export const RAVEN_1_MODEL = 'langchain/raven-1:free'
 export const TOOLCALL_FAST_MODEL = 'scaledown/toolcall-fast:free'
 export const TOOLCALL_MODEL = 'scaledown/toolcall:free'
@@ -69,14 +88,25 @@ export const FLINT_LATEST_MODEL = '~recursive/flint-latest:free'
 export const FLINT_11_MODEL = 'recursive/flint-v1.1:free'
 export const LINGDT_MODEL = 'antdigital/lingdt-decision-fast-1.0:free'
 export const LFM3_MODEL = 'liquid/lfm-3-1.7b:free'
+export const GLM_FLASH_MODEL = 'z-ai/glm-5.3-flash'
+export const GPT_OSS_120B_MODEL = 'openai/gpt-oss-120b'
 
 export function isLfm3Model(model?: string): boolean {
   return (model?.trim().toLowerCase() || '') === LFM3_MODEL
 }
 
+export function isIntellect4Model(model?: string): boolean {
+  const id = model?.trim().toLowerCase() || ''
+  return id === INTELLECT_4_MODEL || id === INTELLECT_4_PAID_MODEL
+}
+
 export function isFlintCodingModel(model?: string): boolean {
   const id = model?.trim().toLowerCase() || ''
   return id === FLINT_11_MODEL || id === FLINT_LATEST_MODEL
+}
+
+export function isGlmFlashModel(model?: string): boolean {
+  return (model?.trim().toLowerCase() || '') === GLM_FLASH_MODEL
 }
 
 export function builtinAgentForName(name: string): BuiltinAgent | null {

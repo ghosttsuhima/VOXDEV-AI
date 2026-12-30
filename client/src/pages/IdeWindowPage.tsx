@@ -35,6 +35,7 @@ import {
 import { runWakeVoiceTurn } from '../lib/wakeTurn'
 import { ChatPlainMessage } from '../components/ChatPlainMessage'
 import { ComposerAutoPicker } from '../components/ComposerAutoPicker'
+import { filterPickerAgents, type TeamPickerAgent } from '../lib/pickerAgents'
 import {
   ComposerContextChips,
   ComposerFileCards,
@@ -244,17 +245,18 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   const [search, setSearch] = useState('')
   const [panelTab, setPanelTab] = useState<PanelTab>('terminal')
   const [editorSplit, setEditorSplit] = useState<'single' | 'right' | 'down'>('single')
-  type AgentProvider = 'groq' | 'google' | 'openrouter'
-  type AgentLabelMap = { groq: string; google: string; openrouter: string }
+  type AgentProvider = 'groq' | 'google' | 'openrouter' | 'nvidia'
+  type AgentLabelMap = { groq: string; google: string; openrouter: string; nvidia: string }
   type SavedAgentRow = { id: string; name: string; provider: AgentProvider; model?: string }
   const DEFAULT_AGENT_LABELS: AgentLabelMap = {
     groq: 'Groq',
     google: 'Google',
-    openrouter: 'OpenRouter'
+    openrouter: 'OpenRouter',
+    nvidia: 'NVIDIA'
   }
   const PROVIDER_FAMILY = DEFAULT_AGENT_LABELS
   const toUiProvider = (p: string | undefined | null): AgentProvider =>
-    p === 'google' ? 'google' : p === 'openrouter' ? 'openrouter' : 'groq'
+    p === 'google' ? 'google' : p === 'openrouter' ? 'openrouter' : p === 'nvidia' ? 'nvidia' : 'groq'
   const [provider, setProvider] = useState<AgentProvider>('groq')
   const [agentLabels, setAgentLabels] = useState<AgentLabelMap>(DEFAULT_AGENT_LABELS)
   const [savedAgents, setSavedAgents] = useState<SavedAgentRow[]>([])
@@ -269,7 +271,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     const next: AgentLabelMap = {
       groq: pick('groq'),
       google: pick('google'),
-      openrouter: pick('openrouter')
+      openrouter: pick('openrouter'),
+      nvidia: pick('nvidia')
     }
     setAgentLabels(next)
     return next
@@ -284,7 +287,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
             (agent) =>
               agent.provider === 'groq' ||
               agent.provider === 'google' ||
-              agent.provider === 'openrouter'
+              agent.provider === 'openrouter' ||
+              agent.provider === 'nvidia'
           )
           .slice(0, 50)
       : savedAgents
@@ -303,6 +307,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   const [hasGroqKey, setHasGroqKey] = useState(false)
   const [hasGoogleKey, setHasGoogleKey] = useState(false)
   const [hasOpenRouterKey, setHasOpenRouterKey] = useState(false)
+  const [hasNvidiaKey, setHasNvidiaKey] = useState(false)
+  const [teamApi, setTeamApi] = useState(false)
+  const [teamAgents, setTeamAgents] = useState<TeamPickerAgent[]>([])
   const [hasVoiceKey, setHasVoiceKey] = useState(false)
   const [voiceKeyDraft, setVoiceKeyDraft] = useState('')
   const [hasSerperKey, setHasSerperKey] = useState(false)
@@ -315,8 +322,20 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   const [voicePhase, setVoicePhase] = useState<VoicePhase>('idle')
   const isVoiceActiveRef = useRef(false)
   const voicePhaseRef = useRef<VoicePhase>('idle')
+  const transcribeStartedRef = useRef(0)
+  const listenStartedRef = useRef(0)
   isVoiceActiveRef.current = isVoiceActive
   voicePhaseRef.current = voicePhase
+  if (voicePhase === 'transcribing') {
+    if (!transcribeStartedRef.current) transcribeStartedRef.current = Date.now()
+  } else {
+    transcribeStartedRef.current = 0
+  }
+  if (voicePhase === 'listening') {
+    if (!listenStartedRef.current) listenStartedRef.current = Date.now()
+  } else {
+    listenStartedRef.current = 0
+  }
   const {
     shown: voiceCaption,
     push: pushCaption,
@@ -373,7 +392,13 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   }, [agentDraft])
 
   const hasKeyFor = (p: AgentProvider): boolean => {
-    return p === 'groq' ? hasGroqKey : p === 'google' ? hasGoogleKey : hasOpenRouterKey
+    return p === 'groq'
+      ? hasGroqKey
+      : p === 'google'
+        ? hasGoogleKey
+        : p === 'nvidia'
+          ? hasNvidiaKey
+          : hasOpenRouterKey
   }
   const hasActiveKey = hasKeyFor(provider)
   const [termTabs, setTermTabs] = useState<TermTab[]>([{ key: 'term-1', title: 'powershell' }])
@@ -427,6 +452,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         setHasGroqKey(snap.hasGroqKey)
         setHasGoogleKey(snap.hasGoogleKey)
         setHasOpenRouterKey(!!snap.hasOpenRouterKey)
+        setHasNvidiaKey(!!snap.hasNvidiaKey)
+        setTeamApi(!!snap.teamApi)
+        if (Array.isArray(snap.teamAgents)) setTeamAgents(snap.teamAgents)
         setHasVoiceKey(!!snap.hasVoiceKey)
         setHasSerperKey(!!snap.hasSerperKey)
         if (snap.voiceProviderLabel) setVoiceProviderLabel(snap.voiceProviderLabel)
@@ -436,14 +464,27 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
             ? snap.hasGroqKey
             : uiProvider === 'google'
               ? snap.hasGoogleKey
-              : !!snap.hasOpenRouterKey
-        setShowKeyForm(!activeHasKey)
+              : uiProvider === 'nvidia'
+                ? !!snap.hasNvidiaKey
+                : !!snap.hasOpenRouterKey
+        setShowKeyForm(!snap.teamApi && !activeHasKey)
         setKeyFormProvider(uiProvider)
+        const visible = filterPickerAgents(list, {
+          hasKeyFor: (provider) => {
+            if (provider === 'groq') return snap.hasGroqKey
+            if (provider === 'google') return snap.hasGoogleKey
+            if (provider === 'nvidia') return !!snap.hasNvidiaKey
+            return !!snap.hasOpenRouterKey
+          },
+          teamApi: snap.teamApi,
+          teamAgents: snap.teamAgents
+        })
         const active =
-          (snap.activeAgentId && list.find((a) => a.id === snap.activeAgentId)) ||
-          list.find((a) => a.provider === uiProvider) ||
+          (snap.activeAgentId && visible.find((a) => a.id === snap.activeAgentId)) ||
+          visible.find((a) => a.provider === uiProvider) ||
           null
-        const display = active?.name || agentName(uiProvider, labels)
+        if (!active) setActiveAgentId(null)
+        const display = active?.name || (visible.length ? agentName(uiProvider, labels) : 'Auto')
         setModel(display)
         setLabelDraft(display)
       } catch {
@@ -1029,7 +1070,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     const display = opts?.agentName || agentName(next)
     setModel(display)
     setLabelDraft(display)
-    setShowKeyForm(!hasKeyFor(next))
+    setShowKeyForm(!teamApi && !hasKeyFor(next))
     if (window.electronAPI?.aiSettingsSetProvider) {
       const snap = await window.electronAPI.aiSettingsSetProvider({
         provider: next,
@@ -1038,6 +1079,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       setHasGroqKey(snap.hasGroqKey)
       setHasGoogleKey(snap.hasGoogleKey)
       setHasOpenRouterKey(!!snap.hasOpenRouterKey)
+      setHasNvidiaKey(!!snap.hasNvidiaKey)
+      setTeamApi(!!snap.teamApi)
+      if (Array.isArray(snap.teamAgents)) setTeamAgents(snap.teamAgents)
       const labels = applyAgentLabels(snap.agentLabels)
       const list = applySavedAgents(snap.agents, snap.activeAgentId ?? null)
       const active =
@@ -1093,6 +1137,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       setHasOpenRouterKey(
         !!(snap?.hasOpenRouterKey ?? result.hasOpenRouterKey ?? hasOpenRouterKey)
       )
+      setHasNvidiaKey(!!(snap?.hasNvidiaKey ?? result.hasNvidiaKey ?? hasNvidiaKey))
       const labels = applyAgentLabels(result.agentLabels ?? snap?.agentLabels)
       const list = applySavedAgents(
         result.agents ?? snap?.agents,
@@ -1130,6 +1175,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       setHasGroqKey(keyFormProvider === 'groq' ? false : !!result?.hasGroqKey)
       setHasGoogleKey(keyFormProvider === 'google' ? false : !!result?.hasGoogleKey)
       setHasOpenRouterKey(keyFormProvider === 'openrouter' ? false : !!result?.hasOpenRouterKey)
+      setHasNvidiaKey(keyFormProvider === 'nvidia' ? false : !!result?.hasNvidiaKey)
       if (result?.agentLabels) applyAgentLabels(result.agentLabels)
       if (result?.agents) applySavedAgents(result.agents)
       setShowKeyForm(true)
@@ -1368,13 +1414,17 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     }
 
     if (!hasActiveKey) {
-      setKeyFormProvider(provider)
-      setShowKeyForm(true)
+      if (!teamApi) {
+        setKeyFormProvider(provider)
+        setShowKeyForm(true)
+      }
       setMessages((current) => [
         ...current,
         {
           role: 'note',
-          text: `Paste your ${provider === 'groq' ? 'Groq' : 'Google'} API key via API Key (in-app only), then Save. Other provider keys are kept.`
+          text: teamApi
+            ? 'Yeh agent team server par ready nahi hai.'
+            : `Paste your ${provider === 'groq' ? 'Groq' : 'Google'} API key via API Key (in-app only), then Save. Other provider keys are kept.`
         }
       ])
       return
@@ -1382,8 +1432,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
 
     agentBusyRef.current = true
     setAgentBusy(true)
-    if (voiceReplyRef.current) void window.electronAPI?.wakePause?.()
-    else void window.electronAPI?.wakeStopListen?.()
+    if (!voiceReplyRef.current) void window.electronAPI?.wakeStopListen?.()
     const startedAt = performance.now()
     let pendingSpeech = ''
     try {
@@ -1473,7 +1522,6 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     if (pendingSpeech && speechTextFromReply(pendingSpeech)) {
       speakingRef.current = true
       setVoicePhase('speaking')
-      void window.electronAPI?.wakePause?.()
       const spoken = await speakAssistantReply(pendingSpeech, voiceId)
       speakingRef.current = false
       voiceReplyRef.current = false
@@ -1638,7 +1686,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     voiceListenRef.current = handle
   }
 
-  const { pause: pauseWakeWord, resume: resumeWakeWord } = useWakeWord({
+  const { status: wakeStatus, pause: pauseWakeWord, resume: resumeWakeWord } = useWakeWord({
     enabled: true,
     onDetected: (payload) => {
       if (!isWakeKeyword(payload.keyword)) return
@@ -1672,7 +1720,6 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       voiceListenRef.current ||
       voiceReplyRef.current
     ) {
-      await window.electronAPI?.wakePause?.()
       return
     }
     if (agentBusyRef.current) {
@@ -1743,6 +1790,48 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       voiceListenRef.current = null
     }
   }, [])
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (voicePhaseRef.current === 'transcribing') {
+        const started = transcribeStartedRef.current
+        if (started && Date.now() - started > 14000) {
+          voiceListenRef.current?.cancel()
+          voiceListenRef.current = null
+          voiceReplyRef.current = false
+          setVoicePhase('idle')
+          setIsVoiceActive(false)
+          endVoiceTurn()
+        }
+        return
+      }
+      if (voicePhaseRef.current === 'listening') {
+        const started = listenStartedRef.current
+        if (started && Date.now() - started > 20000) {
+          voiceListenRef.current?.cancel()
+          voiceListenRef.current = null
+          voiceReplyRef.current = false
+          setVoicePhase('idle')
+          setIsVoiceActive(false)
+          endVoiceTurn()
+        }
+        return
+      }
+      if (
+        voiceListenRef.current ||
+        agentBusyRef.current ||
+        speakingRef.current ||
+        isSpeaking() ||
+        voiceReplyRef.current ||
+        voiceTurnBusyRef.current ||
+        wakeBusyRef.current
+      ) {
+        return
+      }
+      if (wakeStatus === 'paused') void resumeWakeIfFreeRef.current()
+    }, 2000)
+    return () => window.clearInterval(timer)
+  }, [wakeStatus])
 
   const saveVoiceKey = async (): Promise<void> => {
     const key = voiceKeyDraft.trim()
@@ -2551,7 +2640,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                 </button>
               </div>
             </div>
-            {showKeyForm && (
+            {showKeyForm && !teamApi && (
               <div className="iwp-agent-keyform" role="region" aria-label="API key">
                 <strong className="iwp-agent-keyform__title">
                   {agentName(keyFormProvider)} API key
@@ -2587,6 +2676,16 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                   >
                     {agentName('openrouter')} {hasOpenRouterKey ? '✓' : ''}
                   </button>
+                  <button
+                    type="button"
+                    className={keyFormProvider === 'nvidia' ? 'is-active' : ''}
+                    onClick={() => {
+                      setKeyFormProvider('nvidia')
+                      setLabelDraft(agentName('nvidia'))
+                    }}
+                  >
+                    {agentName('nvidia')} {hasNvidiaKey ? '✓' : ''}
+                  </button>
                 </div>
                 <label htmlFor="iwp-agent-name">Agent name</label>
                 <input
@@ -2600,7 +2699,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                   onChange={(event) => setLabelDraft(event.target.value)}
                 />
                 <label htmlFor="iwp-api-key">
-                  Paste in the app only — pick the matching tab (sk-or-… = OpenRouter)
+                  Paste in the app only — pick the matching tab (sk-or-… = OpenRouter, nvapi-… = NVIDIA)
                 </label>
                 <input
                   id="iwp-api-key"
@@ -2613,7 +2712,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                       ? 'gsk_…'
                       : keyFormProvider === 'openrouter'
                         ? 'sk-or-…'
-                        : 'AIza…'
+                        : keyFormProvider === 'nvidia'
+                          ? 'nvapi-…'
+                          : 'AIza…'
                   }
                   value={keyDraft}
                   onChange={(event) => setKeyDraft(event.target.value)}
@@ -2653,7 +2754,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                   </button>
                 </div>
                 <p className="iwp-agent-keyform__hint">
-                  Encrypted in userData/ai-settings + gitignored .voxdev/secrets. Saving one never
+                  Encrypted in userData/ai-settings/agent-keys + gitignored .voxdev/secrets/agent-keys, named after each agent. Saving one never
                   removes the other. Form stays hidden once keys are saved.
                 </p>
                 <hr className="iwp-agent-keyform__sep" />
@@ -2698,11 +2799,11 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                   )}
                 </div>
                 <hr className="iwp-agent-keyform__sep" />
-                <strong>Web search — Serper</strong>
+                <strong>Web search</strong>
                 <p className="iwp-agent-keyform__hint">
-                  Saare agents is key se Google search karte hain. Key serper.dev se lo, yahan paste
-                  karke Save karo. Chat mein mat paste karo.
-                  {hasSerperKey ? ' Key on file.' : ' Key missing.'}
+                  Search is Electron app se DuckDuckGo par chalti hai. Serper key optional fallback
+                  hai. Chat mein key mat paste karo.
+                  {hasSerperKey ? ' Fallback key on file.' : ' Fallback key missing.'}
                 </p>
                 <label htmlFor="iwp-serper-key">Serper API key</label>
                 <input
@@ -2944,25 +3045,28 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                 <div className="iwp-agent-composer__agent" style={{ position: 'relative' }}>
                   <ComposerAutoPicker
                     buttonClassName="iwp-model-btn"
-                    agents={savedAgents.map((agent) => ({
+                    agents={filterPickerAgents(savedAgents, {
+                      hasKeyFor: (provider) => hasKeyFor(provider as AgentProvider),
+                      teamApi,
+                      teamAgents
+                    }).map((agent) => ({
                       id: agent.id,
                       name: agent.name,
                       provider: agent.provider,
                       family:
-                        agent.model === 'langchain/raven-1:free'
-                          ? 'Evaluator'
-                          : agent.model === 'antdigital/lingdt-decision-fast-1.0:free'
-                            ? 'Decision'
-                          : agent.model === 'scaledown/toolcall-fast:free' ||
-                              agent.model === 'scaledown/toolcall:free'
-                            ? 'Tool router'
-                            : agent.model === 'recursive/flint-v1.1:free'
-                              ? 'Coding agent'
-                              : agent.model === '~recursive/flint-latest:free'
-                                ? 'Flint alias'
-                                : agent.model === 'liquid/lfm-3-1.7b:free'
-                                  ? 'Lightweight agent'
-                                  : PROVIDER_FAMILY[agent.provider],
+                        agent.model === 'recursive/flint-v1.1:free'
+                          ? 'Coding agent'
+                          : agent.model === '~recursive/flint-latest:free'
+                            ? 'Flint alias'
+                            : agent.model === 'liquid/lfm-3-1.7b:free'
+                              ? 'Lightweight agent'
+                              : agent.model === 'z-ai/glm-5.3-flash'
+                                ? 'NVIDIA Build'
+                                : agent.model === 'openai/gpt-oss-120b'
+                                  ? 'Groq'
+                                  : agent.model === 'gemini-3.5-flash-lite'
+                                    ? 'Google'
+                                    : PROVIDER_FAMILY[agent.provider],
                       configured: hasKeyFor(agent.provider)
                     }))}
                     activeAgentId={activeAgentId}

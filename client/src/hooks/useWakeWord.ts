@@ -71,10 +71,9 @@ export function useWakeWord({ enabled = true, onDetected, onStop, onError }: Use
   }, [])
 
   const resume = useCallback(async () => {
-    const wasPaused = pausedRef.current
     pausedRef.current = false
     if (windowsRef.current) {
-      if (wasPaused) await window.electronAPI?.wakeResume?.()
+      await window.electronAPI?.wakeResume?.()
       setStatus('listening')
       return
     }
@@ -157,7 +156,6 @@ export function useWakeWord({ enabled = true, onDetected, onStop, onError }: Use
       wavBase64: string
     }): Promise<void> => {
       if (cancelled || pausedRef.current) return
-      if (!document.hasFocus()) return
       if (!isWakeKeyword(payload.phrase)) return
       if (confirmingRef.current) {
         pendingCandidate = payload

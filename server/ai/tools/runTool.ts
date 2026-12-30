@@ -156,7 +156,7 @@ export const OPENAI_TOOLS = [
     function: {
       name: 'web_search',
       description:
-        'Search the live web with Google through Serper. Use this for current facts, news, prices, weather, docs, and anything that may have changed. Do not use it for a greeting.',
+        'Search the live web from this Electron app with DuckDuckGo. Use this for current facts, news, prices, weather, docs, and anything that may have changed. Do not use it for a greeting.',
       parameters: {
         type: 'object',
         properties: {

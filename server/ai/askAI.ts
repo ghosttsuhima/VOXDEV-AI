@@ -1,8 +1,10 @@
 import { assertKeyMatchesProvider } from '../ai-settings/keyFingerprint'
 import { DEFAULT_OPENROUTER_MODEL, normalizeOpenRouterModel } from './openrouter/ask'
+import { DEFAULT_NVIDIA_MODEL } from './nvidia/ask'
 import { getReplyCheck } from './loadRules'
 import { isSpecialistModel } from './builtinAgents'
 import { runFileAgent } from './tools/agentLoop'
+import { TEAM_KEY } from './teamApi'
 
 export type Msg = { role: 'user' | 'assistant' | 'system'; content: string }
 export type Reply = {
@@ -10,7 +12,7 @@ export type Reply = {
   newContent?: string
   writeProposal?: { path: string; original: string; content: string }
 }
-export type AiProvider = 'groq' | 'google' | 'openrouter'
+export type AiProvider = 'groq' | 'google' | 'openrouter' | 'nvidia'
 
 export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b'
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite'
@@ -35,6 +37,7 @@ export function pinReplyRules(messages: Msg[]): Msg[] {
 function providerLabel(provider: AiProvider): string {
   if (provider === 'groq') return 'Groq'
   if (provider === 'google') return 'Google'
+  if (provider === 'nvidia') return 'NVIDIA'
   return 'OpenRouter'
 }
 
@@ -50,7 +53,7 @@ export async function askAI(
     )
   }
   // Defense in depth: never send Groq/OpenRouter keys to Gemini (or reverse).
-  assertKeyMatchesProvider(provider, apiKey)
+  if (apiKey !== TEAM_KEY) assertKeyMatchesProvider(provider, apiKey)
 
   const model = options?.model?.trim() || getDefaultModelForProvider(provider)
   if (isSpecialistModel(model)) {
@@ -79,5 +82,6 @@ export async function askAI(
 export function getDefaultModelForProvider(provider: AiProvider): string {
   if (provider === 'google') return DEFAULT_GEMINI_MODEL
   if (provider === 'openrouter') return DEFAULT_OPENROUTER_MODEL
+  if (provider === 'nvidia') return DEFAULT_NVIDIA_MODEL
   return DEFAULT_GROQ_MODEL
 }

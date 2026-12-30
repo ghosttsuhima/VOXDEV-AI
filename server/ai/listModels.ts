@@ -5,7 +5,9 @@ import {
   type AiProvider
 } from './askAI'
 import { OPENROUTER_API_BASE } from './openrouter/ask'
+import { GLM_FLASH_NVIDIA_MODEL, NVIDIA_API_BASE } from './nvidia/ask'
 import { getProviderApiKey, hasProviderApiKey } from '../ai-settings/store'
+import { TEAM_KEY, providerFetch, teamProviderReady } from './teamApi'
 
 export type AiModelOption = {
   id: string
@@ -40,6 +42,7 @@ const GOOGLE_FALLBACK: AiModelOption[] = [
 
 const OPENROUTER_LABELS: Record<string, string> = {
   'prime-intellect/intellect-4:free': 'INTELLECT-4 (prime-intellect/intellect-4:free)',
+  'prime-intellect/intellect-4': 'INTELLECT-4 (prime-intellect/intellect-4)',
   'langchain/raven-1:free': 'RAVEN-1 (langchain/raven-1:free)',
   'scaledown/toolcall-fast:free': 'Toolcall Fast (scaledown/toolcall-fast:free)',
   'scaledown/toolcall:free': 'Toolcall 2 (scaledown/toolcall:free)',
@@ -50,8 +53,18 @@ const OPENROUTER_LABELS: Record<string, string> = {
   'liquid/lfm-3-1.7b:free': 'LFM3-1.7B (liquid/lfm-3-1.7b:free)'
 }
 
+const NVIDIA_FALLBACK: AiModelOption[] = [
+  {
+    id: GLM_FLASH_NVIDIA_MODEL,
+    label: 'GLM-5.3-Flash (z-ai/glm-5.3-flash)',
+    provider: 'nvidia',
+    source: 'fallback'
+  }
+]
+
 const OPENROUTER_PREFERRED_IDS = [
   'prime-intellect/intellect-4:free',
+  'prime-intellect/intellect-4',
   'langchain/raven-1:free',
   'scaledown/toolcall-fast:free',
   'scaledown/toolcall:free',
@@ -109,7 +122,10 @@ function isGenerativeGemini(model: {
 }
 
 async function fetchGroqModels(apiKey: string): Promise<AiModelOption[]> {
-  const res = await fetch(`${GROQ_API_BASE}/models`, {
+  const res = await providerFetch({
+    url: `${GROQ_API_BASE}/models`,
+    apiKey,
+    method: 'GET',
     headers: { authorization: `Bearer ${apiKey}` }
   })
   const text = await res.text()
@@ -129,7 +145,10 @@ async function fetchGroqModels(apiKey: string): Promise<AiModelOption[]> {
 
 async function fetchGoogleModels(apiKey: string): Promise<AiModelOption[]> {
   const url = `${GEMINI_API_BASE}/models`
-  const res = await fetch(url, {
+  const res = await providerFetch({
+    url,
+    apiKey,
+    method: 'GET',
     headers: { 'x-goog-api-key': apiKey }
   })
   const text = await res.text()
@@ -162,11 +181,15 @@ export type ListModelsResult = {
   hasGroqKey: boolean
   hasGoogleKey: boolean
   hasOpenRouterKey: boolean
+  hasNvidiaKey: boolean
   errors: Partial<Record<AiProvider, string>>
 }
 
 async function fetchOpenRouterModels(apiKey: string): Promise<AiModelOption[]> {
-  const res = await fetch(`${OPENROUTER_API_BASE}/models`, {
+  const res = await providerFetch({
+    url: `${OPENROUTER_API_BASE}/models`,
+    apiKey,
+    method: 'GET',
     headers: { authorization: `Bearer ${apiKey}` }
   })
   const text = await res.text()
@@ -193,12 +216,41 @@ async function fetchOpenRouterModels(apiKey: string): Promise<AiModelOption[]> {
   }))
 }
 
+async function fetchNvidiaModels(apiKey: string): Promise<AiModelOption[]> {
+  const res = await providerFetch({
+    url: `${NVIDIA_API_BASE}/models`,
+    apiKey,
+    method: 'GET',
+    headers: { authorization: `Bearer ${apiKey}` }
+  })
+  const text = await res.text()
+  if (!res.ok) throw new Error(`NVIDIA models ${res.status}: ${text.slice(0, 200)}`)
+  let data: { data?: Array<{ id?: string }> }
+  try {
+    data = JSON.parse(text) as { data?: Array<{ id?: string }> }
+  } catch {
+    throw new Error('NVIDIA models: bad JSON')
+  }
+  const ids = (data.data ?? [])
+    .map((m) => (typeof m.id === 'string' ? m.id.trim() : ''))
+    .filter(Boolean)
+  const preferred = ids.includes(GLM_FLASH_NVIDIA_MODEL)
+    ? [GLM_FLASH_NVIDIA_MODEL, ...ids.filter((id) => id !== GLM_FLASH_NVIDIA_MODEL)]
+    : [GLM_FLASH_NVIDIA_MODEL, ...ids]
+  return [...new Set(preferred)].slice(0, 40).map((id) => ({
+    id,
+    label: id === GLM_FLASH_NVIDIA_MODEL ? 'GLM-5.3-Flash (z-ai/glm-5.3-flash)' : id,
+    provider: 'nvidia' as const,
+    source: 'api' as const
+  }))
+}
+
 async function loadProviderModels(
   provider: AiProvider,
   fetchModels: (apiKey: string) => Promise<AiModelOption[]>,
   fallback: AiModelOption[]
 ): Promise<{ models: AiModelOption[]; error?: string }> {
-  const key = getProviderApiKey(provider)
+  const key = getProviderApiKey(provider) || (teamProviderReady(provider) ? TEAM_KEY : null)
   if (!key) return { models: [] }
   try {
     return { models: await fetchModels(key) }
@@ -214,29 +266,33 @@ export async function listConfiguredProviderModels(): Promise<ListModelsResult> 
   const hasGroqKey = hasProviderApiKey('groq')
   const hasGoogleKey = hasProviderApiKey('google')
   const hasOpenRouterKey = hasProviderApiKey('openrouter')
+  const hasNvidiaKey = hasProviderApiKey('nvidia')
   const errors: Partial<Record<AiProvider, string>> = {}
 
   const emptyLoad: Promise<{ models: AiModelOption[]; error?: string }> = Promise.resolve({
     models: []
   })
-  const [groq, google, openrouter] = await Promise.all([
+  const [groq, google, openrouter, nvidia] = await Promise.all([
     hasGroqKey ? loadProviderModels('groq', fetchGroqModels, GROQ_FALLBACK) : emptyLoad,
     hasGoogleKey ? loadProviderModels('google', fetchGoogleModels, GOOGLE_FALLBACK) : emptyLoad,
     hasOpenRouterKey
       ? loadProviderModels('openrouter', fetchOpenRouterModels, OPENROUTER_FALLBACK)
-      : emptyLoad
+      : emptyLoad,
+    hasNvidiaKey ? loadProviderModels('nvidia', fetchNvidiaModels, NVIDIA_FALLBACK) : emptyLoad
   ])
 
   if (groq.error) errors.groq = groq.error
   if (google.error) errors.google = google.error
   if (openrouter.error) errors.openrouter = openrouter.error
+  if (nvidia.error) errors.nvidia = nvidia.error
 
   return {
     ok: true,
-    models: [...groq.models, ...google.models, ...openrouter.models],
+    models: [...groq.models, ...google.models, ...openrouter.models, ...nvidia.models],
     hasGroqKey,
     hasGoogleKey,
     hasOpenRouterKey,
+    hasNvidiaKey,
     errors
   }
 }
