@@ -65,6 +65,12 @@ export const TEAM_AGENTS = [
     provider: 'google',
     model: 'gemini-3.5-flash-lite',
     role: 'chat'
+  },
+  {
+    name: 'OpenAI Voice',
+    provider: 'openai',
+    model: 'gpt-4.1-mini',
+    role: 'chat'
   }
 ]
 
@@ -72,7 +78,8 @@ export const PROVIDER_ENV = {
   groq: 'GROQ_API_KEY',
   google: 'GOOGLE_API_KEY',
   openrouter: 'OPENROUTER_API_KEY',
-  nvidia: 'NVIDIA_API_KEY'
+  nvidia: 'NVIDIA_API_KEY',
+  openai: 'OPENAI_API_KEY'
 }
 
 export function findTeamAgent(name) {

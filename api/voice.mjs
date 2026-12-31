@@ -87,10 +87,138 @@ async function readError(res) {
   return raw.slice(0, 240) || `ElevenLabs HTTP ${res.status}`
 }
 
+function openaiKey() {
+  return envValue('OPENAI_API_KEY')
+}
+
+function hasUrdu(text) {
+  return /[\u0600-\u06FF]/.test(text)
+}
+
+async function rewriteUrdu(apiKey, transcript) {
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${apiKey}`,
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify({
+      model: 'gpt-4.1-mini',
+      temperature: 0,
+      max_tokens: 400,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Rewrite the user text as Roman Hindi in English letters. Keep the meaning. Do not use Urdu or Devanagari. Reply with only the rewritten sentence.'
+        },
+        { role: 'user', content: transcript }
+      ]
+    })
+  })
+  if (!res.ok) return transcript
+  const data = await res.json()
+  const text = typeof data?.choices?.[0]?.message?.content === 'string' ? data.choices[0].message.content.trim() : ''
+  return text || transcript
+}
+
+async function transcribeOpenAi(payload, apiKey, options = {}) {
+  const audioBase64 = typeof payload?.audioBase64 === 'string' ? payload.audioBase64.trim() : ''
+  if (!audioBase64) {
+    const error = new Error('Empty audio for STT')
+    error.status = 400
+    throw error
+  }
+  const bytes = Buffer.from(audioBase64, 'base64')
+  if (bytes.length < 64) {
+    const error = new Error('Audio clip too short. Hold the mic a bit longer, then stop.')
+    error.status = 400
+    throw error
+  }
+  const format = typeof payload?.format === 'string' ? payload.format : 'webm'
+  const models = ['gpt-4o-mini-transcribe', 'whisper-1']
+  let lastError = 'OpenAI STT failed'
+  for (const model of models) {
+    const form = new FormData()
+    form.append('model', model)
+    form.append('file', new Blob([bytes], { type: mimeForFormat(format) }), `speech.${format || 'webm'}`)
+    form.append('response_format', 'json')
+    if (options.language) form.append('language', options.language)
+    if (options.prompt) form.append('prompt', options.prompt)
+    const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${apiKey}` },
+      body: form
+    })
+    const raw = await res.text()
+    let data = {}
+    try {
+      data = JSON.parse(raw)
+    } catch {
+      lastError = `OpenAI STT failed: ${raw.slice(0, 180)}`
+      continue
+    }
+    if (!res.ok) {
+      lastError = data?.error?.message || `OpenAI STT failed (${res.status})`
+      if (res.status === 401 || res.status === 403) break
+      continue
+    }
+    let text = typeof data?.text === 'string' ? data.text.trim() : ''
+    if (!text) {
+      lastError = 'OpenAI STT returned empty transcript'
+      continue
+    }
+    if (!options.fastOnly && hasUrdu(text)) text = await rewriteUrdu(apiKey, text)
+    return { ok: true, text, backend: 'openai', model, providerLabel: 'OpenAI' }
+  }
+  const error = new Error(lastError)
+  error.status = 502
+  throw error
+}
+
+export async function confirmTeamWake(payload) {
+  const started = Date.now()
+  const apiKey = openaiKey()
+  if (!apiKey) {
+    const error = new Error('OpenAI is not configured on the team server')
+    error.status = 503
+    throw error
+  }
+  const wavBase64 = typeof payload?.wavBase64 === 'string' ? payload.wavBase64.trim() : ''
+  if (!wavBase64) {
+    const error = new Error('Wake clip missing')
+    error.status = 400
+    throw error
+  }
+  const heard = await transcribeOpenAi(
+    { audioBase64: wavBase64, format: 'wav' },
+    apiKey,
+    {
+      language: 'en',
+      prompt: 'The speaker is saying the English wake word voxdev.',
+      fastOnly: true
+    }
+  )
+  const normalized = String(heard.text || '')
+    .toLowerCase()
+    .replace(/[^a-z]+/g, ' ')
+    .trim()
+  const ok = Boolean(normalized) && !normalized.includes('hey') && (normalized === 'voxdev' || normalized === 'vox dev')
+  return { ok, score: ok ? 1 : 0, ms: Date.now() - started, text: heard.text }
+}
+
 export async function transcribeTeamSpeech(payload) {
+  const openAi = openaiKey()
+  if (openAi) {
+    try {
+      return await transcribeOpenAi(payload, openAi)
+    } catch (error) {
+      if (!elevenLabsKey()) throw error
+    }
+  }
   const key = elevenLabsKey()
   if (!key) {
-    const error = new Error('ElevenLabs is not configured on the team server')
+    const error = new Error('Voice is not configured on the team server')
     error.status = 503
     throw error
   }

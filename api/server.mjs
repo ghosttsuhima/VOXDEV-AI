@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { TEAM_AGENTS, PROVIDER_ENV, findTeamAgent } from './agents.mjs'
-import { elevenLabsReady, speakTeamText, transcribeTeamSpeech } from './voice.mjs'
+import { confirmTeamWake, elevenLabsReady, speakTeamText, transcribeTeamSpeech } from './voice.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const LOCAL_TEAM_FILE = join(ROOT, '.team-api.local.json')
@@ -18,7 +18,8 @@ const UPSTREAM = {
   groq: 'https://api.groq.com/openai/v1',
   google: 'https://generativelanguage.googleapis.com/v1beta',
   openrouter: 'https://openrouter.ai/api/v1',
-  nvidia: 'https://integrate.api.nvidia.com/v1'
+  nvidia: 'https://integrate.api.nvidia.com/v1',
+  openai: 'https://api.openai.com/v1'
 }
 
 const hits = new Map()
@@ -81,7 +82,8 @@ function readyProviders() {
     groq: Boolean(providerKey('groq')),
     google: Boolean(providerKey('google')),
     openrouter: Boolean(providerKey('openrouter')),
-    nvidia: Boolean(providerKey('nvidia'))
+    nvidia: Boolean(providerKey('nvidia')),
+    openai: Boolean(providerKey('openai'))
   }
 }
 
@@ -298,7 +300,7 @@ const server = createServer(async (req, res) => {
         service: 'voxdev-team-api',
         agents: publicAgents().map((agent) => agent.name),
         providers: ready,
-        voice: elevenLabsReady()
+        voice: elevenLabsReady() || Boolean(providerKey('openai'))
       })
       return
     }
@@ -317,13 +319,19 @@ const server = createServer(async (req, res) => {
         ok: true,
         agents: publicAgents(),
         providers: readyProviders(),
-        voice: elevenLabsReady()
+        voice: elevenLabsReady() || Boolean(providerKey('openai'))
       })
       return
     }
 
     if (req.method === 'POST' && url.pathname === '/v1/voice/stt') {
       const result = await transcribeTeamSpeech(parseJson(await readBody(req)))
+      json(res, 200, result)
+      return
+    }
+
+    if (req.method === 'POST' && url.pathname === '/v1/voice/wake') {
+      const result = await confirmTeamWake(parseJson(await readBody(req)))
       json(res, 200, result)
       return
     }
