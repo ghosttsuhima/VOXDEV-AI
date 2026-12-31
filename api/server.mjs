@@ -4,12 +4,13 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { TEAM_AGENTS, PROVIDER_ENV, findTeamAgent } from './agents.mjs'
+import { elevenLabsReady, speakTeamText, transcribeTeamSpeech } from './voice.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const LOCAL_TEAM_FILE = join(ROOT, '.team-api.local.json')
 const PORT = Number(process.env.PORT || 8787)
 const HOST = process.env.HOST || '0.0.0.0'
-const MAX_BODY = 1_500_000
+const MAX_BODY = 8_000_000
 const RATE_WINDOW_MS = 60_000
 const RATE_MAX = 60
 
@@ -296,7 +297,8 @@ const server = createServer(async (req, res) => {
         ok: true,
         service: 'voxdev-team-api',
         agents: publicAgents().map((agent) => agent.name),
-        providers: ready
+        providers: ready,
+        voice: elevenLabsReady()
       })
       return
     }
@@ -314,8 +316,21 @@ const server = createServer(async (req, res) => {
       json(res, 200, {
         ok: true,
         agents: publicAgents(),
-        providers: readyProviders()
+        providers: readyProviders(),
+        voice: elevenLabsReady()
       })
+      return
+    }
+
+    if (req.method === 'POST' && url.pathname === '/v1/voice/stt') {
+      const result = await transcribeTeamSpeech(parseJson(await readBody(req)))
+      json(res, 200, result)
+      return
+    }
+
+    if (req.method === 'POST' && url.pathname === '/v1/voice/tts') {
+      const result = await speakTeamText(parseJson(await readBody(req)))
+      json(res, 200, result)
       return
     }
 

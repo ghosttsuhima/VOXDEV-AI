@@ -10,6 +10,8 @@ import {
   getDefaultModel,
   getDefaultProvider,
   getSecretsLocations,
+  getElevenLabsFileKey,
+  getVoiceApiKey,
   getVoiceSettings,
   hasProviderApiKey,
   hasSerperApiKey,
@@ -33,8 +35,8 @@ import {
 } from './store'
 import { detectKeyKind, providerDisplayName } from './keyFingerprint'
 import { builtinAgentForName } from '../ai/builtinAgents'
-import { ELEVENLABS_VOICE_MODEL, ELEVENLABS_VOICE_PROVIDER_LABEL } from '../ai/tts'
-import { refreshTeamApi, teamAgents, teamApiConfigured, teamApiReady } from '../ai/teamApi'
+import { ELEVENLABS_VOICE_MODEL, ELEVENLABS_VOICE_PROVIDER_LABEL, elevenLabsKeyCandidates } from '../ai/tts'
+import { refreshTeamApi, teamAgents, teamApiConfigured, teamApiReady, teamVoiceReady } from '../ai/teamApi'
 
 export type AiSettingsSnapshot = {
   provider: AiProvider
@@ -95,7 +97,10 @@ function snapshot(): AiSettingsSnapshot {
     hasGoogleKey: hasProviderApiKey('google'),
     hasOpenRouterKey: hasProviderApiKey('openrouter'),
     hasNvidiaKey: hasProviderApiKey('nvidia'),
-    hasVoiceKey: hasVoiceApiKey(),
+    hasVoiceKey:
+      hasVoiceApiKey() ||
+      elevenLabsKeyCandidates(getVoiceApiKey(), getElevenLabsFileKey()).length > 0 ||
+      teamVoiceReady(),
     hasSerperKey: hasSerperApiKey(),
     voiceProviderLabel: ELEVENLABS_VOICE_PROVIDER_LABEL,
     voiceModel: voice.model || ELEVENLABS_VOICE_MODEL,

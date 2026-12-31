@@ -9,6 +9,7 @@ type TeamStatus = {
   url: string
   providers: Record<AiProvider, boolean>
   agents: Array<{ name: string; provider: AiProvider; model: string; role: string }>
+  voice: boolean
 }
 
 const EMPTY_PROVIDERS: Record<AiProvider, boolean> = {
@@ -22,7 +23,8 @@ let cached: TeamStatus = {
   ok: false,
   url: '',
   providers: { ...EMPTY_PROVIDERS },
-  agents: []
+  agents: [],
+  voice: false
 }
 let cachedAt = 0
 
@@ -103,6 +105,29 @@ export function teamAgents(): TeamStatus['agents'] {
   return cached.agents
 }
 
+export function teamVoiceReady(): boolean {
+  return Boolean(cached.ok && cached.voice)
+}
+
+export async function teamVoiceRequest<T>(path: '/v1/voice/stt' | '/v1/voice/tts', body: unknown): Promise<T> {
+  const url = teamApiUrl()
+  if (!url) throw new Error('Team API is not ready')
+  const token = teamApiToken()
+  const res = await fetch(`${url}${path}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      ...(token ? { authorization: `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify(body ?? {})
+  })
+  const data = (await res.json()) as T & { ok?: boolean; error?: string }
+  if (!res.ok || data?.ok === false) {
+    throw new Error(data?.error || `Team voice failed (${res.status})`)
+  }
+  return data
+}
+
 function asProvider(value: unknown): AiProvider | null {
   if (value === 'groq' || value === 'google' || value === 'openrouter' || value === 'nvidia') {
     return value
@@ -113,7 +138,7 @@ function asProvider(value: unknown): AiProvider | null {
 export async function refreshTeamApi(force = false): Promise<TeamStatus> {
   const url = teamApiUrl()
   if (!url) {
-    cached = { ok: false, url: '', providers: { ...EMPTY_PROVIDERS }, agents: [] }
+    cached = { ok: false, url: '', providers: { ...EMPTY_PROVIDERS }, agents: [], voice: false }
     cachedAt = Date.now()
     return cached
   }
@@ -127,9 +152,10 @@ export async function refreshTeamApi(force = false): Promise<TeamStatus> {
       ok?: boolean
       agents?: Array<{ name?: string; provider?: string; model?: string; role?: string }>
       providers?: Partial<Record<AiProvider, boolean>>
+      voice?: boolean
     }
     if (!res.ok || !data?.ok) {
-      cached = { ok: false, url, providers: { ...EMPTY_PROVIDERS }, agents: [] }
+      cached = { ok: false, url, providers: { ...EMPTY_PROVIDERS }, agents: [], voice: false }
       cachedAt = Date.now()
       return cached
     }
@@ -149,11 +175,11 @@ export async function refreshTeamApi(force = false): Promise<TeamStatus> {
         }
       })
       .filter((agent): agent is TeamStatus['agents'][number] => Boolean(agent))
-    cached = { ok: true, url, providers, agents }
+    cached = { ok: true, url, providers, agents, voice: Boolean(data.voice) }
     cachedAt = Date.now()
     return cached
   } catch {
-    cached = { ok: false, url, providers: { ...EMPTY_PROVIDERS }, agents: [] }
+    cached = { ok: false, url, providers: { ...EMPTY_PROVIDERS }, agents: [], voice: false }
     cachedAt = Date.now()
     return cached
   }

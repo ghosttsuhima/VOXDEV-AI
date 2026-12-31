@@ -96,7 +96,8 @@ import {
   detectKeyKind,
   providerDisplayName
 } from '../ai-settings/keyFingerprint'
-import { TEAM_KEY, refreshTeamApi, teamApiConfigured } from './teamApi'
+import { TEAM_KEY, refreshTeamApi, teamApiConfigured, teamVoiceReady, teamVoiceRequest } from './teamApi'
+import { romanizeSpeechText } from './romanizeSpeech'
 
 export type AiAskFile = {
   name: string
@@ -439,15 +440,26 @@ export function registerAiIpc(): void {
       const format = typeof payload?.format === 'string' ? payload.format : 'webm'
       const language = typeof payload?.language === 'string' ? payload.language : undefined
       const started = Date.now()
+      const localKeys = elevenLabsSttKeys(getVoiceApiKey(), getElevenLabsFileKey())
+      const useTeamVoice = localKeys.length === 0 && teamApiConfigured()
+      if (useTeamVoice) await refreshTeamApi()
       const result = await Promise.race([
-        transcribeSpeech({
-          audioBase64,
-          format,
-          language,
-          elevenLabsKeys: elevenLabsSttKeys(getVoiceApiKey(), getElevenLabsFileKey())
-        }),
+        useTeamVoice
+          ? teamVoiceRequest<SttResult>('/v1/voice/stt', { audioBase64, format, language }).then((team) => {
+              if (!team.ok) return team
+              return { ...team, text: romanizeSpeechText(team.text) }
+            }).catch((error: unknown) => ({
+              ok: false as const,
+              error: error instanceof Error ? error.message : 'Team STT failed'
+            }))
+          : transcribeSpeech({
+              audioBase64,
+              format,
+              language,
+              elevenLabsKeys: localKeys
+            }),
         new Promise<SttResult>((resolve) => {
-          setTimeout(() => resolve({ ok: false, error: 'STT timeout' }), 15000)
+          setTimeout(() => resolve({ ok: false, error: 'STT timeout' }), useTeamVoice ? 60000 : 15000)
         })
       ])
       console.log(`STT ${result.ok ? 'ready' : 'failed'}: ${Date.now() - started}ms`)
@@ -463,12 +475,13 @@ export function registerAiIpc(): void {
     preferredBackend: 'elevenlabs' | null
   } => {
     const keys = elevenLabsSttKeys(getVoiceApiKey(), getElevenLabsFileKey())
+    const teamVoice = keys.length === 0 && teamVoiceReady()
     return {
       ok: true,
       hasGroqKey: Boolean(getProviderApiKey('groq')),
       hasOpenRouterKey: Boolean(getProviderApiKey('openrouter')),
-      hasVoiceKey: keys.length > 0,
-      preferredBackend: keys.length ? 'elevenlabs' : null
+      hasVoiceKey: keys.length > 0 || teamVoice,
+      preferredBackend: keys.length || teamVoice ? 'elevenlabs' : null
     }
   })
 
@@ -490,6 +503,18 @@ export function registerAiIpc(): void {
           ? payload.voice
           : voiceCfg.voiceId
       const model = voiceCfg.model?.trim() || ELEVENLABS_VOICE_MODEL
+      if (!keys.length && teamApiConfigured()) {
+        await refreshTeamApi()
+        if (teamVoiceReady()) {
+          try {
+            const spoken = await teamVoiceRequest<TtsResult>('/v1/voice/tts', { text, voice, model })
+            if (spoken.ok) console.log(`TTS ready: ${text.length} chars, ${spoken.bytes} bytes`)
+            return spoken
+          } catch (error) {
+            return { ok: false, error: error instanceof Error ? error.message : 'Team TTS failed' }
+          }
+        }
+      }
       let lastError = keys.length ? 'ElevenLabs voice failed' : 'ElevenLabs API key not set'
       for (const apiKey of keys) {
         const spoken = await synthesizeElevenLabs({
@@ -550,7 +575,8 @@ export function registerAiIpc(): void {
     return {
       ok: true,
       enabled: voice.enabled !== false,
-      hasVoiceKey: elevenLabsKeyCandidates(getVoiceApiKey(), getElevenLabsFileKey()).length > 0,
+      hasVoiceKey:
+        elevenLabsKeyCandidates(getVoiceApiKey(), getElevenLabsFileKey()).length > 0 || teamVoiceReady(),
       hasFallbackOpenRouterKey: false,
       providerLabel: ELEVENLABS_VOICE_PROVIDER_LABEL,
       model: voice.model?.trim() || ELEVENLABS_VOICE_MODEL,
