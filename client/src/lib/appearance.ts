@@ -1,3 +1,16 @@
+import {
+  clampPref,
+  cleanList,
+  DEFAULT_BACKEND_PREFS,
+  normalizeBackendPrefs,
+  type BackendPrefs,
+  type DefaultMode,
+  type QueueMode,
+  type ReduceMotion,
+  type ToolDensity,
+  type UsageSummary
+} from '../../../shared/appPrefs'
+
 export const SETTINGS_STORAGE_KEY = 'voxdev.settings'
 
 export type AppTheme =
@@ -19,14 +32,18 @@ export const UI_FONT_OPTIONS = [
   { id: 'system', label: 'System', stack: 'var(--vox-font-ui-system)' },
   { id: 'segoe', label: 'Segoe UI', stack: '"Segoe UI", sans-serif' },
   { id: 'arial', label: 'Arial', stack: 'Arial, Helvetica, sans-serif' },
-  { id: 'georgia', label: 'Georgia', stack: 'Georgia, "Times New Roman", serif' }
+  { id: 'georgia', label: 'Georgia', stack: 'Georgia, "Times New Roman", serif' },
+  { id: 'verdana', label: 'Verdana', stack: 'Verdana, Geneva, sans-serif' },
+  { id: 'tahoma', label: 'Tahoma', stack: 'Tahoma, Geneva, sans-serif' },
+  { id: 'trebuchet', label: 'Trebuchet MS', stack: '"Trebuchet MS", sans-serif' }
 ] as const
 
 export const CODE_FONT_OPTIONS = [
   { id: 'system-mono', label: 'System Monospace', stack: 'ui-monospace, "Cascadia Mono", Consolas, monospace' },
   { id: 'consolas', label: 'Consolas', stack: 'Consolas, "Courier New", monospace' },
   { id: 'cascadia', label: 'Cascadia Mono', stack: '"Cascadia Mono", "Cascadia Code", Consolas, monospace' },
-  { id: 'courier', label: 'Courier New', stack: '"Courier New", Courier, monospace' }
+  { id: 'courier', label: 'Courier New', stack: '"Courier New", Courier, monospace' },
+  { id: 'lucida', label: 'Lucida Console', stack: '"Lucida Console", Monaco, monospace' }
 ] as const
 
 type Palette = Record<string, string>
@@ -154,7 +171,12 @@ const PALETTES: Record<string, Palette> = {
   'voxdev-light-hc-tint': LIGHT_HC_TINT
 }
 
-export interface AppSettings {
+export type FixedTheme = Exclude<AppTheme, 'system'>
+
+export const CHAT_WIDTH_FULL = 2000
+export const CHAT_WIDTH_DEFAULT = 820
+
+interface UiSettings {
   fontSize: number
   accent: string
   theme: AppTheme
@@ -166,16 +188,84 @@ export interface AppSettings {
   reduceTransparency: boolean
   uiFont: (typeof UI_FONT_OPTIONS)[number]['id']
   codeFont: (typeof CODE_FONT_OPTIONS)[number]['id']
-  codeFontSize: number
   fullWidthChat: boolean
   wrapCodeBlocks: boolean
-  voiceChat: boolean
   voiceFeedbackSounds: boolean
   agentVoiceName: string
-  voiceLanguage: string
+  lightTheme: FixedTheme
+  darkTheme: FixedTheme
+  followHighContrast: boolean
+  highContrastLightTheme: FixedTheme
+  highContrastDarkTheme: FixedTheme
+  customUiFont: string
+  customCodeFont: string
+  chatWidth: number
+  toolDensity: ToolDensity
+  themedDiffs: boolean
+  reduceMotion: ReduceMotion
+  hideEmail: boolean
+  statusBar: boolean
+  homeStatusBar: boolean
+  reviewControls: 'top' | 'bottom'
+  showTips: boolean
+  systemNotifications: boolean
+  warningNotifications: boolean
+  completionSound: boolean
+  completionSoundName: string
+  completionSoundData: string
+  dismissedDialogs: string[]
+  shortcuts: Record<string, string>
+  usageSummary: UsageSummary
+  chatTextScale: number
+  queueMode: QueueMode
+  defaultMode: DefaultMode
+  ctrlEnterToSend: boolean
+  voiceSubmitKeywords: string[]
+  inlinePreview: boolean
+  clickableLinks: boolean
+  showWorkedTime: boolean
+  showResponseActions: boolean
+  confetti: boolean
 }
 
+export type AppSettings = UiSettings & BackendPrefs
+
 export const DEFAULT_SETTINGS: AppSettings = {
+  ...DEFAULT_BACKEND_PREFS,
+  lightTheme: 'voxdev-light',
+  darkTheme: 'voxdev-dark',
+  followHighContrast: false,
+  highContrastLightTheme: 'voxdev-light-hc',
+  highContrastDarkTheme: 'voxdev-dark-hc',
+  customUiFont: '',
+  customCodeFont: '',
+  chatWidth: CHAT_WIDTH_DEFAULT,
+  toolDensity: 'compact',
+  themedDiffs: true,
+  reduceMotion: 'system',
+  hideEmail: false,
+  statusBar: true,
+  homeStatusBar: false,
+  reviewControls: 'bottom',
+  showTips: true,
+  systemNotifications: true,
+  warningNotifications: true,
+  completionSound: false,
+  completionSoundName: '',
+  completionSoundData: '',
+  dismissedDialogs: [],
+  shortcuts: {},
+  usageSummary: 'auto',
+  chatTextScale: 1,
+  queueMode: 'queue',
+  defaultMode: 'agent',
+  ctrlEnterToSend: false,
+  voiceSubmitKeywords: [],
+  inlinePreview: true,
+  clickableLinks: true,
+  showWorkedTime: true,
+  showResponseActions: true,
+  confetti: false,
   fontSize: 13,
   accent: '#2ec8f0',
   theme: 'voxdev-dark-hc',
@@ -185,13 +275,36 @@ export const DEFAULT_SETTINGS: AppSettings = {
   reduceTransparency: false,
   uiFont: 'system',
   codeFont: 'system-mono',
-  codeFontSize: 12,
   fullWidthChat: false,
   wrapCodeBlocks: false,
-  voiceChat: true,
   voiceFeedbackSounds: true,
-  agentVoiceName: 'Ms9OTvWb99V6DwRHZn6q',
-  voiceLanguage: 'Auto'
+  agentVoiceName: 'Ms9OTvWb99V6DwRHZn6q'
+}
+
+const FIXED_THEMES = THEME_OPTIONS.map((item) => item.id).filter((id) => id !== 'system')
+
+const UI_ENUMS: Partial<Record<keyof UiSettings, readonly string[]>> = {
+  theme: ['system', ...FIXED_THEMES],
+  lightTheme: FIXED_THEMES,
+  darkTheme: FIXED_THEMES,
+  highContrastLightTheme: FIXED_THEMES,
+  highContrastDarkTheme: FIXED_THEMES,
+  uiFont: UI_FONT_OPTIONS.map((item) => item.id),
+  codeFont: CODE_FONT_OPTIONS.map((item) => item.id),
+  toolDensity: ['compact', 'detailed', 'grouped'],
+  reduceMotion: ['system', 'on', 'off'],
+  reviewControls: ['top', 'bottom'],
+  usageSummary: ['auto', 'always', 'never'],
+  queueMode: ['queue', 'stop-and-send'],
+  defaultMode: ['agent', 'plan', 'debug', 'multitask', 'ask', 'last']
+}
+
+const UI_RANGES: Partial<Record<keyof UiSettings, [number, number]>> = {
+  fontSize: [11, 18],
+  tintHue: [0, 360],
+  tintAmount: [0, 100],
+  chatWidth: [560, CHAT_WIDTH_FULL],
+  chatTextScale: [0.85, 1.3]
 }
 
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
@@ -280,44 +393,205 @@ export function systemPrefersDark(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches
 }
 
-export function resolveTheme(theme: AppTheme): Exclude<AppTheme, 'system'> {
+export function resolveTheme(theme: AppTheme): FixedTheme {
   if (theme === 'system') return systemPrefersDark() ? 'voxdev-dark' : 'voxdev-light'
   return theme
+}
+
+export function systemPrefersHighContrast(): boolean {
+  return window.matchMedia('(prefers-contrast: more), (forced-colors: active)').matches
+}
+
+/** The theme on screen after system color scheme and high contrast are applied. */
+export function activeTheme(settings: AppSettings): FixedTheme {
+  const dark = systemPrefersDark()
+  const base =
+    settings.theme === 'system' ? (dark ? settings.darkTheme : settings.lightTheme) : settings.theme
+  if (!settings.followHighContrast || !systemPrefersHighContrast()) return base
+  const wantDark = settings.theme === 'system' ? dark : !base.includes('light')
+  return wantDark ? settings.highContrastDarkTheme : settings.highContrastLightTheme
+}
+
+export function motionReduced(settings: AppSettings): boolean {
+  if (settings.reduceMotion !== 'system') return settings.reduceMotion === 'on'
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+export function cleanFontName(value: string): string {
+  return value.replace(/[^\w\s,'"\-.]/g, '').trim().slice(0, 120)
+}
+
+function customStack(value: string, fallback: string): string {
+  const names = cleanFontName(value)
+    .split(',')
+    .map((part) => part.replace(/['"]/g, '').trim())
+    .filter(Boolean)
+    .map((part) => (/^(serif|sans-serif|monospace|system-ui)$/i.test(part) ? part : `"${part}"`))
+  return names.length ? `${names.join(', ')}, ${fallback}` : fallback
+}
+
+export function uiFontStack(settings: AppSettings): string {
+  const base =
+    UI_FONT_OPTIONS.find((item) => item.id === settings.uiFont)?.stack ?? UI_FONT_OPTIONS[0].stack
+  return settings.customUiFont ? customStack(settings.customUiFont, base) : base
+}
+
+export function codeFontStack(settings: AppSettings): string {
+  const base =
+    CODE_FONT_OPTIONS.find((item) => item.id === settings.codeFont)?.stack ??
+    CODE_FONT_OPTIONS[0].stack
+  return settings.customCodeFont ? customStack(settings.customCodeFont, base) : base
+}
+
+/** Keep the values the main process needs in step with the UI choices. */
+function derive(settings: AppSettings): AppSettings {
+  const customCode = settings.customCodeFont !== '' || settings.codeFont !== 'system-mono'
+  return {
+    ...settings,
+    backgroundTint: settings.tintAmount > 0,
+    fullWidthChat: settings.chatWidth >= CHAT_WIDTH_FULL,
+    codeFontStack: customCode ? codeFontStack(settings) : '',
+    editorTheme: activeTheme(settings)
+  }
+}
+
+/** Validate stored or imported settings. Unknown or invalid values fall back to defaults. */
+export function normalizeSettings(raw: unknown): AppSettings {
+  const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const out = { ...DEFAULT_SETTINGS, ...normalizeBackendPrefs(source) } as unknown as Record<
+    string,
+    unknown
+  >
+  for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof AppSettings)[]) {
+    if (key in DEFAULT_BACKEND_PREFS) continue
+    const uiKey = key as keyof UiSettings
+    const fallback = DEFAULT_SETTINGS[uiKey]
+    const value = source[key]
+    if (uiKey === 'shortcuts') {
+      const map: Record<string, string> = {}
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        for (const [id, combo] of Object.entries(value)) {
+          if (typeof combo === 'string' && combo.length <= 40) map[id] = combo
+        }
+      }
+      out[key] = map
+    } else if (Array.isArray(fallback)) out[key] = cleanList(value, fallback)
+    else if (typeof fallback === 'boolean') out[key] = typeof value === 'boolean' ? value : fallback
+    else if (typeof fallback === 'number') {
+      const [min, max] = UI_RANGES[uiKey] ?? [0, 1000]
+      out[key] = clampPref(value, min, max, fallback)
+    } else {
+      const allowed = UI_ENUMS[uiKey]
+      const limit = uiKey === 'completionSoundData' ? 1_500_000 : 300
+      const text = typeof value === 'string' ? value.slice(0, limit) : (fallback as string)
+      out[key] = allowed && !allowed.includes(text) ? fallback : text
+    }
+  }
+  const next = out as unknown as AppSettings
+  if (source.tintAmount === undefined && source.backgroundTint === false) next.tintAmount = 0
+  if (source.chatWidth === undefined && source.fullWidthChat === true) {
+    next.chatWidth = CHAT_WIDTH_FULL
+  }
+  if (!/^#[0-9a-f]{6}$/i.test(next.accent)) next.accent = DEFAULT_SETTINGS.accent
+  if (!/^data:audio\//.test(next.completionSoundData)) {
+    next.completionSoundData = ''
+    next.completionSoundName = ''
+  }
+  next.customUiFont = cleanFontName(next.customUiFont)
+  next.customCodeFont = cleanFontName(next.customCodeFont)
+  return derive(next)
 }
 
 export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
-    if (!raw) return { ...DEFAULT_SETTINGS }
-    const parsed = JSON.parse(raw) as Partial<AppSettings>
-    const tintAmount = clampNumber(
-      parsed.tintAmount,
-      0,
-      100,
-      parsed.backgroundTint === false ? 0 : DEFAULT_SETTINGS.tintAmount
-    )
-    const next: AppSettings = { ...DEFAULT_SETTINGS }
-    for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof AppSettings)[]) {
-      if (parsed[key] !== undefined) {
-        next[key] = parsed[key] as never
-      }
-    }
-    next.tintHue = clampNumber(parsed.tintHue, 0, 360, DEFAULT_SETTINGS.tintHue)
-    next.tintAmount = tintAmount
-    next.backgroundTint = tintAmount > 0
-    return next
+    return normalizeSettings(raw ? JSON.parse(raw) : {})
   } catch {
-    return { ...DEFAULT_SETTINGS }
+    return normalizeSettings({})
   }
 }
 
 export function saveSettings(settings: AppSettings): void {
-  localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings))
+  try {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings))
+  } catch {
+    /* storage is full or unavailable */
+  }
+}
+
+/* ---------- shared store ---------- */
+
+let current: AppSettings | null = null
+const listeners = new Set<() => void>()
+
+export function getSettings(): AppSettings {
+  if (!current) current = loadSettings()
+  return current
+}
+
+function publish(next: AppSettings): void {
+  current = next
+  applyAppearance(next)
+  for (const listener of listeners) listener()
+}
+
+export function setSettings(next: AppSettings): void {
+  const clean = normalizeSettings(next)
+  saveSettings(clean)
+  publish(clean)
+}
+
+export function updateSettings(patch: Partial<AppSettings>): void {
+  setSettings({ ...getSettings(), ...patch })
+}
+
+export function subscribeSettings(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+/** Apply saved settings and follow changes from other windows and the OS. */
+export function startSettingsSync(): () => void {
+  applyAppearance(getSettings())
+  const onStorage = (event: StorageEvent): void => {
+    if (event.key === SETTINGS_STORAGE_KEY) publish(loadSettings())
+  }
+  const onSystem = (): void => publish(derive(getSettings()))
+  const queries = [
+    '(prefers-color-scheme: dark)',
+    '(prefers-contrast: more)',
+    '(forced-colors: active)',
+    '(prefers-reduced-motion: reduce)'
+  ].map((query) => window.matchMedia(query))
+  window.addEventListener('storage', onStorage)
+  for (const query of queries) query.addEventListener('change', onSystem)
+  return () => {
+    window.removeEventListener('storage', onStorage)
+    for (const query of queries) query.removeEventListener('change', onSystem)
+  }
+}
+
+let syncedPrefs = ''
+let windowZoom = 1
+
+function applyZoom(settings: AppSettings): void {
+  const factor = Math.round((settings.fontSize / DEFAULT_SETTINGS.fontSize) * windowZoom * 1000) / 1000
+  const api = window.electronAPI?.settings
+  if (api) api.setZoom(factor)
+  else document.documentElement.style.setProperty('zoom', factor === 1 ? '' : String(factor))
+}
+
+/** Per-window zoom from View > Zoom In / Out, on top of UI Font Size. */
+export function setWindowZoom(percent: number): void {
+  windowZoom = percent / 100
+  applyZoom(getSettings())
 }
 
 export function applyAppearance(settings: AppSettings): void {
   const root = document.documentElement
-  const theme = resolveTheme(settings.theme)
+  const theme = activeTheme(settings)
   const hue = clampNumber(settings.tintHue, 0, 360, DEFAULT_SETTINGS.tintHue)
   const amount = clampNumber(
     settings.tintAmount,
@@ -330,21 +604,35 @@ export function applyAppearance(settings: AppSettings): void {
   for (const [name, value] of Object.entries(palette)) {
     root.style.setProperty(name, value)
   }
-  if (amount <= 0 && settings.accent) root.style.setProperty('--vox-accent', settings.accent)
-  const ui =
-    UI_FONT_OPTIONS.find((item) => item.id === settings.uiFont)?.stack ?? UI_FONT_OPTIONS[0].stack
-  const code =
-    CODE_FONT_OPTIONS.find((item) => item.id === settings.codeFont)?.stack ??
-    CODE_FONT_OPTIONS[0].stack
-  root.style.setProperty('--vox-font-ui', ui)
-  root.style.setProperty('--vox-font-code', code)
+  if (amount <= 0 && settings.accent && settings.accent !== DEFAULT_SETTINGS.accent) {
+    root.style.setProperty('--vox-accent', settings.accent)
+  }
+  root.style.setProperty('--vox-font-ui', uiFontStack(settings))
+  root.style.setProperty('--vox-font-code', codeFontStack(settings))
   root.style.setProperty('--vox-code-font-size', `${settings.codeFontSize}px`)
-  root.style.setProperty('--vox-font-size', `${settings.fontSize}px`)
+  root.style.setProperty('--vox-chat-scale', String(settings.chatTextScale))
+  root.dataset.chatScale = settings.chatTextScale === 1 ? 'default' : 'custom'
+  root.style.setProperty('--vox-chat-width', `${settings.chatWidth}px`)
   root.dataset.theme = theme
   root.dataset.tint = amount > 0 ? 'on' : 'off'
   root.dataset.reduceTransparency = settings.reduceTransparency ? 'on' : 'off'
   root.dataset.fullWidthChat = settings.fullWidthChat ? 'on' : 'off'
+  root.dataset.chatWidth = settings.chatWidth === CHAT_WIDTH_DEFAULT ? 'default' : 'custom'
   root.dataset.wrapCode = settings.wrapCodeBlocks ? 'on' : 'off'
+  root.dataset.reduceMotion = motionReduced(settings) ? 'on' : 'off'
+  root.dataset.themedDiffs = settings.themedDiffs ? 'on' : 'off'
+  root.dataset.reviewControls = settings.reviewControls
+  root.dataset.customFont = settings.customUiFont || settings.uiFont !== 'system' ? 'on' : 'off'
   root.style.colorScheme = theme.includes('light') ? 'light' : 'dark'
+  applyZoom(settings)
+
+  const prefs = normalizeBackendPrefs({ ...settings, editorTheme: theme })
+  const serialized = JSON.stringify(prefs)
+  if (serialized !== syncedPrefs && window.electronAPI?.settings) {
+    syncedPrefs = serialized
+    void window.electronAPI.settings.sync(prefs).catch(() => {
+      syncedPrefs = ''
+    })
+  }
   window.dispatchEvent(new CustomEvent('vox-appearance'))
 }

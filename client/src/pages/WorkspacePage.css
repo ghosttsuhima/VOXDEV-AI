@@ -968,6 +968,22 @@
   color: #a8a8a8;
 }
 
+/* Mode chips get their own line above the pill's controls. */
+.ide-composer-wrap--chatting .ide-prompt-box:not(.ide-prompt-box--files):has(> .cplus-chips) {
+  flex-wrap: wrap;
+  border-radius: 20px;
+}
+.ide-composer-wrap--chatting .ide-prompt-box:not(.ide-prompt-box--files) > .cplus-chips {
+  order: -1;
+  flex: 0 0 100%;
+  padding: 2px 4px 0;
+  box-sizing: border-box;
+}
+.ide-composer-wrap--chatting .ide-prompt-box:not(.ide-prompt-box--files):has(> .cplus-chips) .ide-prompt-input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 /* Attached file: leave the one-line pill and stack card, then the full text line, then +. */
 .ide-composer-wrap--chatting .ide-prompt-box.ide-prompt-box--files {
   flex-flow: column nowrap;

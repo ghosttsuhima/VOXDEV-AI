@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react'
 import { LoginPage } from './pages/LoginPage'
 import { WorkspacePage } from './pages/WorkspacePage'
 import { IdeWindowPage } from './pages/IdeWindowPage'
-import { type AppSettings } from './components/SettingsModal'
-import { applyAppearance, loadSettings, saveSettings } from './lib/appearance'
+import { ConfirmHost } from './components/ChatExtras'
+import { startSettingsSync } from './lib/appearance'
+import { rememberAccount, useSettings } from './lib/appBehavior'
 
 interface AuthUser {
   id: string
@@ -13,53 +14,44 @@ interface AuthUser {
 
 export const App: React.FC = () => {
   const [user, setUser] = useState<AuthUser | null>(null)
-  const [settings, setSettings] = useState<AppSettings>(() => loadSettings())
+  const settings = useSettings()
   const ideParams = new URLSearchParams(window.location.search)
 
-  useEffect(() => {
-    applyAppearance(settings)
-    saveSettings(settings)
-  }, [settings])
+  useEffect(() => startSettingsSync(), [])
 
-  useEffect(() => {
-    const onStorage = (event: StorageEvent): void => {
-      if (event.key === 'voxdev.settings') setSettings(loadSettings())
-    }
-    const onScheme = (): void => applyAppearance(settings)
-    window.addEventListener('storage', onStorage)
-    const media = window.matchMedia('(prefers-color-scheme: dark)')
-    media.addEventListener('change', onScheme)
-    return () => {
-      window.removeEventListener('storage', onStorage)
-      media.removeEventListener('change', onScheme)
-    }
-  }, [settings])
-
-  if (ideParams.get('view') === 'ide') {
-    return (
+  const page =
+    ideParams.get('view') === 'ide' ? (
       <IdeWindowPage
         folderName={ideParams.get('folder') ?? ''}
         folderPath={ideParams.get('path') ?? ''}
         settings={settings}
-        onUpdateSettings={setSettings}
+      />
+    ) : !user ? (
+      <LoginPage
+        onLoginSuccess={(loggedInUser) => {
+          rememberAccount(loggedInUser)
+          setUser(loggedInUser)
+        }}
+      />
+    ) : (
+      <WorkspacePage
+        user={user}
+        settings={settings}
+        onSignOut={() => {
+          rememberAccount(null)
+          setUser(null)
+        }}
+        onSendMessage={(payload) => {
+          console.log('Prompt submitted:', payload)
+        }}
       />
     )
-  }
-
-  if (!user) {
-    return <LoginPage onLoginSuccess={(loggedInUser) => setUser(loggedInUser)} />
-  }
 
   return (
-    <WorkspacePage
-      user={user}
-      settings={settings}
-      onUpdateSettings={setSettings}
-      onSignOut={() => setUser(null)}
-      onSendMessage={(payload) => {
-        console.log('Prompt submitted:', payload)
-      }}
-    />
+    <>
+      {page}
+      <ConfirmHost />
+    </>
   )
 }
 

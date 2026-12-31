@@ -70,7 +70,9 @@ export async function tryDeleteFromRequest(question: string, taskDir?: string): 
     }
     try {
       return await removePath(taskDir, '.')
-    } catch {
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : ''
+      if (reason.startsWith('User denied')) return reason
       if (last && inside(taskDir, last)) {
         try {
           return await removePath(dirname(last), basename(last))

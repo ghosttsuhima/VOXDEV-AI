@@ -49,6 +49,15 @@ export function installWorkbenchGuestHooks(): void {
     })
     contents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return
+      const host = (contents as WebContents & { hostWebContents?: WebContents }).hostWebContents
+      if (host && (input.control || input.meta) && !input.alt) {
+        const key = input.key.toLowerCase()
+        if ((key === ',' && !input.shift) || (key === 'j' && input.shift)) {
+          event.preventDefault()
+          if (!host.isDestroyed()) host.send('settings:open', {})
+          return
+        }
+      }
       if (input.key !== 'F5') return
       const url = contents.getURL()
       if (!isWorkbenchGuest(url)) return

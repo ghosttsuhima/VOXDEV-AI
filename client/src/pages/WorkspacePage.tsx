@@ -5,7 +5,33 @@ import { TopMenuBar } from '../components/TopMenuBar'
 import { ChatFilterMenu } from '../components/ChatFilterMenu'
 import { WorkspacePickerPopover } from '../components/WorkspacePickerPopover'
 import { RightFilesPanel } from '../components/RightFilesPanel'
-import { SettingsModal, type AppSettings } from '../components/SettingsModal'
+import { SettingsPage, useSettingsNav } from '../components/settings/SettingsPage'
+import {
+  QueueList,
+  RotatingTips,
+  SendButton,
+  StopButton,
+  ToolApprovals,
+  UsageSummaryBar
+} from '../components/ChatExtras'
+import { useChatQueue, type QueuedMessage } from '../hooks/useChatQueue'
+import { getSettings, setWindowZoom, updateSettings, type AppSettings } from '../lib/appearance'
+import {
+  AI_SETTINGS_EVENT,
+  confirmAction,
+  displayEmail,
+  displayName,
+  initialComposerMode,
+  isSendKey,
+  keyboardCaptured,
+  matchShortcut,
+  rememberMode,
+  reportAgentOutcome,
+  shortcutFor,
+  SHORTCUTS,
+  splitVoiceSubmit
+} from '../lib/appBehavior'
+import { voiceLanguageCode, type ToolCallTrace } from '../../../shared/appPrefs'
 import { ChatPlainMessage } from '../components/ChatPlainMessage'
 import { ProjectPreview } from '../components/ProjectPreview'
 import { ProjectZipCard } from '../components/ProjectZipCard'
@@ -58,6 +84,7 @@ type CenterChatMessage = {
   role: 'user' | 'assistant' | 'note' | 'approval'
   text: string
   workedMs?: number
+  tools?: ToolCallTrace[]
   approval?: { id: string; path: string; summary: string }
   download?: ProjectDownload
   preview?: ProjectPreviewInfo
@@ -104,6 +131,27 @@ const copyConversationText = async (text: string): Promise<boolean> => {
 }
 
 const SAVED_CHATS_KEY = 'voxdev.workspace.savedChats'
+const LAST_CHAT_KEY = 'voxdev.workspace.lastChat'
+
+function readSavedChats(): SavedChat[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SAVED_CHATS_KEY) ?? '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+/** The chat to reopen on launch, when Window Restoration asks for it. */
+function readLastChat(): SavedChat | null {
+  if (getSettings().windowRestoration === 'default') return null
+  try {
+    const id = localStorage.getItem(LAST_CHAT_KEY)
+    return readSavedChats().find((chat) => chat.id === id) ?? null
+  } catch {
+    return null
+  }
+}
 
 const deriveChatTitle = (list: CenterChatMessage[]): string => {
   const firstUser = list.find((m) => m.role === 'user') ?? list[0]
@@ -135,7 +183,6 @@ interface WorkspaceUser {
 interface WorkspacePageProps {
   user: WorkspaceUser
   settings: AppSettings
-  onUpdateSettings: (settings: AppSettings) => void
   onSignOut: () => void
   onSendMessage?: (payload: {
     prompt: string
@@ -149,20 +196,25 @@ interface WorkspacePageProps {
 export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   user,
   settings,
-  onUpdateSettings,
   onSignOut,
   onSendMessage
 }) => {
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const settingsNav = useSettingsNav()
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [profileHelpOpen, setProfileHelpOpen] = useState(false)
-  const [profilePanel, setProfilePanel] = useState<'shortcuts' | 'about' | null>(null)
+  const [profilePanel, setProfilePanel] = useState<'about' | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [rightPanelOpen, setRightPanelOpen] = useState(false)
 
   const [prompt, setPrompt] = useState('')
+  const promptRef = useRef('')
+  promptRef.current = prompt
   const [plusOpen, setPlusOpen] = useState(false)
-  const [composerMode, setComposerMode] = useState<ComposerMode | null>(null)
+  const [composerMode, setComposerMode] = useState<ComposerMode | null>(initialComposerMode)
+  const chooseMode = (mode: ComposerMode | null): void => {
+    rememberMode(mode)
+    setComposerMode(mode)
+  }
   const [composerFiles, setComposerFiles] = useState<ComposerFile[]>([])
   const [composerMcps, setComposerMcps] = useState<ComposerMcp[]>([])
   const [selectedProject, setSelectedProject] = useState('inventory-management')
@@ -195,7 +247,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   } = useWordByWordCaption()
 
   useEffect(() => {
-    if (!voiceCaption) return
+    // With submit keywords, the draft grows across several dictations.
+    if (!voiceCaption || getSettings().voiceSubmitKeywords.length) return
     setPrompt(voiceCaption)
   }, [voiceCaption])
   const [hasVoiceKey, setHasVoiceKey] = useState(false)
@@ -206,21 +259,15 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [voiceProviderLabel, setVoiceProviderLabel] = useState(
     'ElevenLabs'
   )
-  const [statusBarVisible, setStatusBarVisible] = useState(true)
+  const [zoom, setZoom] = useState(100)
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false)
   const [splitMode, setSplitMode] = useState<'none' | 'down' | 'right'>('none')
-  const [messages, setMessages] = useState<CenterChatMessage[]>([])
+  const [restoredChat] = useState(readLastChat)
+  const [messages, setMessages] = useState<CenterChatMessage[]>(restoredChat?.messages ?? [])
   const [chatBusy, setChatBusy] = useState(false)
-  const [activeChatId, setActiveChatId] = useState<string | null>(null)
+  const [activeChatId, setActiveChatId] = useState<string | null>(restoredChat?.id ?? null)
   const [recentsOpen, setRecentsOpen] = useState(true)
-  const [savedChats, setSavedChats] = useState<SavedChat[]>(() => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(SAVED_CHATS_KEY) ?? '[]')
-      return Array.isArray(parsed) ? parsed : []
-    } catch {
-      return []
-    }
-  })
+  const [savedChats, setSavedChats] = useState<SavedChat[]>(readSavedChats)
   const [chatMenu, setChatMenu] = useState<{ id: string; top: number; left: number } | null>(null)
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
@@ -305,8 +352,47 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     ])
   }
 
+  // Keep the open chat saved so Window Restoration can bring it back.
+  const keepLastChat = settings.windowRestoration !== 'default'
+  useEffect(() => {
+    if (!keepLastChat) return
+    try {
+      if (activeChatId) localStorage.setItem(LAST_CHAT_KEY, activeChatId)
+      else localStorage.removeItem(LAST_CHAT_KEY)
+    } catch {
+      /* storage unavailable */
+    }
+    if (!messages.some((message) => message.role === 'user')) return
+    const title = deriveChatTitle(messages)
+    if (activeChatId) {
+      setSavedChats((prev) =>
+        prev.map((c) =>
+          c.id === activeChatId ? { ...c, title: c.renamed ? c.title : title, messages } : c
+        )
+      )
+      return
+    }
+    const id = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    setActiveChatId(id)
+    setSavedChats((prev) => [{ id, title, messages }, ...prev])
+  }, [keepLastChat, messages, activeChatId])
+
+  useEffect(() => {
+    setWindowZoom(zoom)
+  }, [zoom])
+  useEffect(() => () => setWindowZoom(100), [])
+
+  const defaultModeRef = useRef(settings.defaultMode)
+  useEffect(() => {
+    if (defaultModeRef.current === settings.defaultMode) return
+    defaultModeRef.current = settings.defaultMode
+    if (!messages.length) setComposerMode(initialComposerMode())
+  }, [settings.defaultMode])
+
   const handleNewChat = (): void => {
     stashCurrentChat()
+    chatQueue.clear()
+    setComposerMode(initialComposerMode())
     setActiveChatId(null)
     setMessages([])
     setPrompt('')
@@ -317,6 +403,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
   const handleOpenChat = (chat: SavedChat): void => {
     stashCurrentChat()
+    if (chat.id !== activeChatId) chatQueue.clear()
     setActiveChatId(chat.id)
     setMessages(chat.messages)
     setPrompt('')
@@ -357,7 +444,16 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     setChatMenu(null)
   }
 
-  const deleteChat = (chat: SavedChat): void => {
+  const deleteChat = async (chat: SavedChat): Promise<void> => {
+    setChatMenu(null)
+    const ok = await confirmAction({
+      id: 'delete-chat',
+      title: 'Delete this chat?',
+      body: `“${chat.title}” will be permanently deleted.`,
+      confirmLabel: 'Delete',
+      danger: true
+    })
+    if (!ok) return
     setSavedChats((prev) => prev.filter((c) => c.id !== chat.id))
     if (activeChatId === chat.id) {
       setActiveChatId(null)
@@ -517,7 +613,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     provider: AgentProvider
     family: string
     configured: boolean
-  }> = pickerAgents.map((a) => ({
+  }> = pickerAgents.filter((a) => !settings.disabledAgents.includes(a.id)).map((a) => ({
     id: a.id,
     name: a.name,
     provider: a.provider,
@@ -659,10 +755,17 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       }
     }
     void load()
+    const reload = (): void => void load()
+    window.addEventListener(AI_SETTINGS_EVENT, reload)
     return () => {
       cancelled = true
+      window.removeEventListener(AI_SETTINGS_EVENT, reload)
     }
   }, [])
+
+  useEffect(() => {
+    if (activeAgentId && settings.disabledAgents.includes(activeAgentId)) selectAuto()
+  }, [activeAgentId, settings.disabledAgents])
 
   const selectProvider = async (
     next: AgentProvider,
@@ -863,7 +966,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   }
 
   /** Halt TTS, command listen, and any running task. STOP uses this path. */
-  const haltRunningWork = (): void => {
+  const haltRunningWork = (): Promise<void> => {
+    chatQueue.hold()
     silenceRetryRef.current = false
     stopSpeaking()
     voiceListenRef.current?.cancel()
@@ -876,13 +980,27 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     setChatBusy(false)
     setIsVoiceActive(false)
     setVoicePhase('idle')
-    void window.electronAPI?.aiAbort?.()
+    const aborted = Promise.resolve(window.electronAPI?.aiAbort?.()).then(
+      () => undefined,
+      () => undefined
+    )
     setMessages((current) => [...withoutLiveVoiceNotes(current), { role: 'note', text: 'Stopped.' }])
     finishVoiceTurn()
     releaseCommandAudio()
     releaseWakeAudio()
     void resumeWakeWordRef.current()
+    return aborted
   }
+
+  const chatQueue = useChatQueue({
+    busy: chatBusy,
+    isBusy: () => chatBusyRef.current,
+    send: (message) => {
+      voiceReplyRef.current = false
+      return handleSubmit(message.text, undefined, message)
+    },
+    stop: () => haltRunningWork()
+  })
   haltWorkRef.current = haltRunningWork
 
   /** Halt TTS playback and/or cancel listen/transcribe so the user can talk again. */
@@ -891,7 +1009,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   }
 
   const speakReply = async (replyText: string): Promise<void> => {
-    if (!settings.voiceChat || !voiceReplyRef.current) return
+    if (!getSettings().voiceChat || !voiceReplyRef.current) return
     if (!speechTextFromReply(replyText)) {
       voiceReplyRef.current = false
       return
@@ -916,7 +1034,11 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     // Stop note is emitted by stopVoiceActivity when the user hits Stop.
   }
 
-  const handleSubmit = (overrideText?: string, attached?: ComposerFile[]): Promise<void> => {
+  const handleSubmit = (
+    overrideText?: string,
+    attached?: ComposerFile[],
+    queued?: QueuedMessage
+  ): Promise<void> => {
     const sendingFiles = attached !== undefined
     const fromComposer = overrideText === undefined || sendingFiles
     const typed = (sendingFiles ? prompt : (overrideText ?? prompt)).trim()
@@ -927,13 +1049,14 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         : '')
     if (!raw) return Promise.resolve()
     if (isStopCommand(raw)) {
+      if (fromComposer) setPrompt('')
       haltWorkRef.current()
       return Promise.resolve()
     }
     if (/^(?:vox\s*dev|voxdev)$/i.test(raw.trim())) {
       return Promise.resolve()
     }
-    if (fromComposer) voiceReplyRef.current = false
+    if (fromComposer && !chatBusyRef.current) voiceReplyRef.current = false
     const files = sendingFiles
       ? [
           ...composerFiles.filter((file) => !attached.some((item) => item.name === file.name)),
@@ -944,7 +1067,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         : []
     const extras = { mode: fromComposer ? composerMode : null, files, mcps: fromComposer ? composerMcps : [] }
     const text = fromComposer ? formatComposerShown(raw, extras) : raw
-    const question = fromComposer ? buildComposerQuestion(raw, extras) : raw
+    const question = queued ? queued.question : fromComposer ? buildComposerQuestion(raw, extras) : raw
     onSendMessage?.({
       prompt: text,
       project: selectedProject,
@@ -952,7 +1075,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       target: selectedTarget,
       model: selectedModel
     })
-    setPrompt('')
+    // A queued message must not wipe what the user is typing now.
+    if (!queued) setPrompt('')
     if (fromComposer) {
       setComposerFiles([])
       setComposerMcps([])
@@ -960,7 +1084,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     }
 
     if (chatBusyRef.current) {
-      setMessages((current) => [...current, { role: 'note', text: 'Pehla kaam abhi chal raha hai.' }])
+      chatQueue.enqueue(text, question)
       return Promise.resolve()
     }
 
@@ -992,6 +1116,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     setChatBusy(true)
     if (!voiceReplyRef.current) void window.electronAPI?.wakeStopListen?.()
     const startedAt = performance.now()
+    const isCurrent = chatQueue.beginTurn()
     return (async () => {
       let pendingSpeech = ''
       try {
@@ -1001,17 +1126,23 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           model: resolveChatModel(selectedModel),
           provider
         })
+        if (!isCurrent()) return
+        reportAgentOutcome(result)
         const workedMs = Math.round(performance.now() - startedAt)
         if (!result.ok) {
           if (/api key|auth failed/i.test(result.error)) setShowKeyForm(true)
-          setMessages((current) => [...current, { role: 'note', text: result.error }])
+          setMessages((current) =>
+            result.error === 'Stopped.' && current[current.length - 1]?.text === 'Stopped.'
+              ? current
+              : [...current, { role: 'note', text: result.error }]
+          )
           return
         }
         if (result.switchedTo) {
           setProvider(result.switchedTo.provider)
           setActiveAgentId(result.switchedTo.id)
           setSelectedModel(result.switchedTo.name)
-          setMessages((current) => [
+          if (getSettings().warningNotifications) setMessages((current) => [
             ...current,
             {
               role: 'note',
@@ -1026,7 +1157,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
               role: 'approval',
               text: result.text || 'Yeh task approval ka wait kar raha hai.',
               approval: result.approval,
-              workedMs
+              workedMs,
+              tools: result.tools
             }
           ])
           pendingSpeech = result.text || ''
@@ -1034,19 +1166,21 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           const reply = result.text || '(empty reply)'
           setMessages((current) => [
             ...current,
-            { role: 'assistant', text: reply, workedMs, download: result.download, preview: result.preview, code: result.code }
+            { role: 'assistant', text: reply, workedMs, tools: result.tools, download: result.download, preview: result.preview, code: result.code }
           ])
           pendingSpeech = reply
         }
       } catch (error) {
-        setMessages((current) => [
-          ...current,
-          { role: 'note', text: error instanceof Error ? error.message : String(error) }
-        ])
+        if (!isCurrent()) return
+        const message = error instanceof Error ? error.message : String(error)
+        reportAgentOutcome({ ok: false, error: message })
+        setMessages((current) => [...current, { role: 'note', text: message }])
       } finally {
         chatBusyRef.current = false
         setChatBusy(false)
+        chatQueue.endTurn()
       }
+      if (!isCurrent()) return
       if (pendingSpeech) await speakReply(pendingSpeech)
       else voiceReplyRef.current = false
       releaseCommandAudio()
@@ -1061,13 +1195,14 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     if (!window.electronAPI?.aiApproveTask) return
     setMessages((current) => current.filter((message) => message.role !== 'approval' || message.approval?.id !== id))
     const result = await window.electronAPI.aiApproveTask({ id })
+    reportAgentOutcome(result)
     if (!result.ok) {
       setMessages((current) => [...current, { role: 'note', text: result.error }])
       return
     }
     setMessages((current) => [
       ...current,
-      { role: 'assistant', text: result.text || 'Task complete.', download: result.download, preview: result.preview, code: result.code }
+      { role: 'assistant', text: result.text || 'Task complete.', tools: result.tools, download: result.download, preview: result.preview, code: result.code }
     ])
   }
 
@@ -1094,6 +1229,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   }
 
   const toggleVoiceMode = async (opts?: { fromWake?: boolean; secondListen?: boolean }): Promise<void> => {
+    if (!getSettings().voiceChat) return
     if (!opts?.fromWake && isVoiceActiveRef.current && voicePhaseRef.current === 'listening') {
       voiceListenRef.current?.stop()
       return
@@ -1107,8 +1243,13 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       return
     }
     if (!opts?.fromWake) {
-      setMessages((current) => appendVoiceNote(current, WAKE_PROMPT))
-      return
+      if (getSettings().wakeWord) {
+        setMessages((current) => appendVoiceNote(current, WAKE_PROMPT))
+        return
+      }
+      wakeListenRetryRef.current = 0
+      silenceRetryRef.current = false
+      return toggleVoiceMode({ fromWake: true })
     }
 
     stopSpeaking()
@@ -1123,15 +1264,10 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     if (settings.voiceFeedbackSounds) void playListenCue()
 
     const listenPromise = Promise.resolve(startVoiceDictation({
-      lang:
-        settings.voiceLanguage === 'Hindi'
-          ? 'hi'
-          : settings.voiceLanguage === 'English'
-            ? 'en'
-            : 'Auto',
+      lang: voiceLanguageCode(getSettings().voiceLanguage) ?? 'Auto',
       silenceMs: COMMAND_SILENCE_MS,
       noSpeechMs: opts?.secondListen ? SECOND_SILENCE_MS : FIRST_SILENCE_MS,
-      ignoreSpeechMs: opts?.secondListen ? 80 : WAKE_TAIL_IGNORE_MS,
+      ignoreSpeechMs: opts?.secondListen || !getSettings().wakeWord ? 80 : WAKE_TAIL_IGNORE_MS,
       onPhase: (phase) => {
         setVoicePhase(phase)
         if (phase === 'transcribing') {
@@ -1171,14 +1307,26 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           return
         }
         wakeListenRetryRef.current = 0
-        pushCaption(finalText)
+        const dictated = splitVoiceSubmit(
+          getSettings().voiceSubmitKeywords.length ? `${promptRef.current} ${finalText}`.trim() : finalText
+        )
+        if (!dictated.send || !dictated.text) {
+          stopVoiceListen()
+          resetCaption()
+          setVoicePhase('idle')
+          setPrompt(dictated.text)
+          endVoiceTurn()
+          requestAnimationFrame(() => promptInputRef.current?.focus())
+          return
+        }
+        pushCaption(dictated.text)
         stopVoiceListen()
         setIsVoiceActive(false)
-        setPrompt(finalText)
+        setPrompt(dictated.text)
         voiceReplyRef.current = true
         void (async () => {
           try {
-            await handleSubmit(finalText)
+            await handleSubmit(dictated.text)
           } finally {
             if (!chatBusyRef.current) voiceReplyRef.current = false
             resetCaption()
@@ -1250,7 +1398,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   }
 
   const { status: wakeStatus, pause: pauseWakeWord, resume: resumeWakeWord } = useWakeWord({
-    enabled: true,
+    enabled: settings.voiceChat && settings.wakeWord,
     onDetected: (payload) => {
       if (!isWakeKeyword(payload.keyword)) return
       if (
@@ -1271,6 +1419,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       haltWorkRef.current()
     },
     onError: (message) => {
+      if (!getSettings().warningNotifications) return
       setMessages((current) => appendVoiceNote(current, `Wake word: ${message}`))
     }
   })
@@ -1432,8 +1581,10 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
   // Chronological chat: oldest at top, newest at bottom — pin viewport to latest.
   useEffect(() => {
+    if (settingsNav.open) return
     scrollChatToBottom()
-  }, [messages, chatBusy])
+    syncComposerTextareaHeight(promptInputRef.current, 140)
+  }, [messages, chatBusy, settingsNav.open])
 
   // Empty new chat matches the home composer: Tab focuses it, same as "Plan New Idea".
   useEffect(() => {
@@ -1441,7 +1592,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       if (event.key !== 'Tab' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
         return
       }
-      if (messages.length > 0 || chatBusy) return
+      if (messages.length > 0 || chatBusy || settingsNav.open || keyboardCaptured()) return
       const el = event.target as HTMLElement | null
       if (el?.closest('input, textarea, select, button, a, [contenteditable="true"]')) return
       event.preventDefault()
@@ -1449,7 +1600,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     }
     window.addEventListener('keydown', onTab)
     return () => window.removeEventListener('keydown', onTab)
-  }, [messages.length, chatBusy])
+  }, [messages.length, chatBusy, settingsNav.open])
 
   useEffect(() => {
     const id = requestAnimationFrame(() => promptInputRef.current?.focus())
@@ -1458,10 +1609,10 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
   useEffect(() => {
     syncComposerTextareaHeight(promptInputRef.current, 140)
-  }, [prompt])
+  }, [prompt, composerMode, composerMcps.length])
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (isSendKey(e)) {
       e.preventDefault()
       handleSubmit()
     }
@@ -1495,34 +1646,83 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     })()
   }
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      const key = event.key.toLowerCase()
-      if ((event.ctrlKey || event.metaKey) && event.shiftKey && key === 'n') {
-        event.preventDefault()
+  const openSettings = (tab?: string): void => {
+    setProfileMenuOpen(false)
+    setProfileHelpOpen(false)
+    setProfilePanel(null)
+    setChatMenu(null)
+    settingsNav.show(tab)
+  }
+
+  const runCommand = (id: string): void => {
+    const leaveSettings = (): void => settingsNav.hide()
+    switch (id) {
+      case 'settings':
+      case 'settings-alt':
+        openSettings()
+        break
+      case 'shortcuts':
+        openSettings('shortcuts')
+        break
+      case 'zoom-in':
+        setZoom((value) => Math.min(150, value + 10))
+        break
+      case 'zoom-out':
+        setZoom((value) => Math.max(70, value - 10))
+        break
+      case 'zoom-reset':
+        setZoom(100)
+        break
+      case 'new-chat':
+        leaveSettings()
+        handleNewChat()
+        break
+      case 'open-ide':
         onEditInIDE()
-      } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && key === 'd') {
-        event.preventDefault()
+        break
+      case 'files':
+        leaveSettings()
+        setRightPanelOpen((open) => !open)
+        break
+      case 'sidebar':
+        leaveSettings()
+        setSidebarOpen((open) => !open)
+        break
+      case 'split-down':
+        leaveSettings()
         setSplitMode('down')
-      } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && key === 'd') {
-        const target = event.target as HTMLElement | null
-        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
-        event.preventDefault()
+        break
+      case 'split-right':
+        leaveSettings()
         setSplitMode('right')
-      } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && key === ',') {
-        event.preventDefault()
-        setProfileMenuOpen(false)
-        setProfileHelpOpen(false)
-        setSettingsOpen(true)
-      } else if (event.key === 'Escape') {
-        setProfileMenuOpen(false)
-        setProfileHelpOpen(false)
-        setProfilePanel(null)
-      }
+        break
     }
+  }
+
+  const onWindowKeyRef = useRef<(event: KeyboardEvent) => void>(() => {})
+  onWindowKeyRef.current = (event) => {
+    if (keyboardCaptured()) return
+    if (event.key === 'Escape') {
+      setProfileMenuOpen(false)
+      setProfileHelpOpen(false)
+      setProfilePanel(null)
+      return
+    }
+    const id = matchShortcut(event, 'home')
+    if (!id) return
+    const target = event.target as HTMLElement | null
+    if (id === 'split-right' && (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA')) return
+    event.preventDefault()
+    runCommand(id)
+  }
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => onWindowKeyRef.current(event)
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedProject])
+  }, [])
+
+  const userLabel = displayName(user, settings.hideEmail)
 
   const isEmptyChat = messages.length === 0 && !chatBusy
   const voiceButtonState: VoiceState =
@@ -1553,11 +1753,13 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
             <img src={voxdevLogo} alt="VOXDEV AI" />
           </div>
           <TopMenuBar
-            statusBarVisible={statusBarVisible}
-            onToggleStatusBar={() => setStatusBarVisible((v) => !v)}
+            statusBarVisible={settings.homeStatusBar}
+            onToggleStatusBar={() => updateSettings({ homeStatusBar: !settings.homeStatusBar })}
             onMenuAction={(actionId) => {
-              if (actionId === 'file:open-ide') onEditInIDE()
-              else if (actionId === 'file:settings') setSettingsOpen(true)
+              const command = SHORTCUTS.find((item) => item.menu?.includes(actionId))
+              if (command) runCommand(command.id)
+              else if (actionId === 'help:about') setProfilePanel('about')
+              else if (actionId === 'help:check-updates') openSettings('beta')
               else console.log('Menu action:', actionId)
             }}
           />
@@ -1600,8 +1802,18 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         </div>
       </header>
 
+      {settingsNav.open && (
+        <SettingsPage
+          scope="home"
+          target={settingsNav.target}
+          account={user}
+          onClose={settingsNav.hide}
+          onSignOut={onSignOut}
+        />
+      )}
+
       {/* Main Split Body */}
-      <div className="ide-body">
+      <div className="ide-body" style={settingsNav.open ? { display: 'none' } : undefined}>
         {/* Left Sidebar */}
         {sidebarOpen && (
           <aside className="ide-sidebar">
@@ -1835,7 +2047,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   </div>
                 </div>
 
-                <button type="button" className="ide-source-btn">
+                <button type="button" className="ide-source-btn" onClick={() => openSettings('git-prs')}>
                   <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
                     <path d="M8 0.5C3.85 0.5 0.5 3.85 0.5 8c0 3.31 2.15 6.12 5.13 7.11.38.07.52-.16.52-.36 0-.18-.01-.77-.01-1.4-2.09.45-2.53-.89-2.53-.89-.34-.87-.83-1.1-.83-1.1-.68-.46.05-.45.05-.45.75.05 1.15.77 1.15.77.67 1.14 1.75.81 2.18.62.07-.48.26-.81.47-1-1.67-.19-3.42-.83-3.42-3.71 0-.82.29-1.49.77-2.02-.08-.19-.33-.96.07-2 0 0 .63-.2 2.06.77.6-.17 1.24-.25 1.88-.25s1.28.08 1.88.25c1.43-.97 2.06-.77 2.06-.77.4 1.04.15 1.81.07 2 .48.53.77 1.2.77 2.02 0 2.89-1.76 3.52-3.43 3.71.27.23.51.69.51 1.39 0 1-.01 1.81-.01 2.06 0 .2.14.43.52.36C13.35 14.12 15.5 11.31 15.5 8c0-4.15-3.35-7.5-7.5-7.5z" />
                   </svg>
@@ -1848,7 +2060,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   <button
                     type="button"
                     className={`ide-profile-btn ${profileMenuOpen ? 'is-open' : ''}`}
-                    title={`Signed in as ${user.name || user.email}`}
+                    title={`Signed in as ${userLabel}`}
                     aria-haspopup="menu"
                     aria-expanded={profileMenuOpen}
                     onClick={() => {
@@ -1860,7 +2072,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       {(user.name || user.email).charAt(0).toUpperCase()}
                       <span className="ide-avatar-dot" aria-hidden="true" />
                     </div>
-                    <span className="ide-profile-email">{user.name || user.email}</span>
+                    <span className="ide-profile-email">{userLabel}</span>
                   </button>
                   {profileMenuOpen && (
                     <div className="ide-profile-menu" role="menu" aria-label="Account">
@@ -1868,8 +2080,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                         type="button"
                         role="menuitem"
                         onClick={() => {
-                          setProfileMenuOpen(false)
-                          setSettingsOpen(true)
+                          openSettings()
                         }}
                       >
                         <span className="ide-profile-menu__label">
@@ -1884,7 +2095,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           </svg>
                           Settings
                         </span>
-                        <span className="ide-profile-menu__hint">Ctrl+,</span>
+                        <span className="ide-profile-menu__hint">{shortcutFor('settings', settings.shortcuts)}</span>
                       </button>
                       <div className="ide-profile-menu__help">
                         <button
@@ -1924,9 +2135,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                               type="button"
                               role="menuitem"
                               onClick={() => {
-                                setProfileMenuOpen(false)
-                                setProfileHelpOpen(false)
-                                setProfilePanel('shortcuts')
+                                openSettings('shortcuts')
                               }}
                             >
                               Keyboard Shortcuts
@@ -2369,6 +2578,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           role="assistant"
                           text={message.text}
                           workedMs={message.workedMs}
+                          tools={message.tools}
                           className="ide-center-msg ide-center-msg--assistant"
                           data-chat-index={index}
                           actions={false}
@@ -2388,6 +2598,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           role={message.role === 'approval' ? 'assistant' : message.role}
                           text={message.text}
                           workedMs={message.workedMs}
+                          tools={message.tools}
                           className={`ide-center-msg ide-center-msg--${message.role}`}
                           data-chat-index={index}
                           onBranch={
@@ -2586,6 +2797,14 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   text={voiceCaption}
                   live={voicePhase === 'listening' || voicePhase === 'transcribing'}
                 />
+                <ToolApprovals onShow={settingsNav.hide} />
+                <QueueList
+                  queue={chatQueue.queue}
+                  paused={chatQueue.paused}
+                  onSend={chatQueue.sendNow}
+                  onRemove={chatQueue.remove}
+                  onResume={chatQueue.resume}
+                />
                 {/* Centered home card: prompt on top, controls on the bottom row */}
                 <div className={`ide-prompt-box${composerFiles.length > 0 ? ' ide-prompt-box--files' : ''}`}>
                   <ComposerFileCards
@@ -2598,12 +2817,13 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     ref={promptInputRef}
                     className="ide-prompt-input"
                     placeholder={
-                      isEmptyChat
-                        ? 'Plan, Build, / for skills, @ for context'
-                        : 'Plan, @ for context, / for commands'
+                      chatBusy
+                        ? 'Add a follow-up'
+                        : isEmptyChat
+                          ? 'Plan, Build, / for skills, @ for context'
+                          : 'Plan, @ for context, / for commands'
                     }
                     value={prompt}
-                    disabled={chatBusy}
                     onChange={(e) => {
                       setPrompt(e.target.value)
                       syncComposerTextareaHeight(e.target, 140)
@@ -2615,7 +2835,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   <ComposerContextChips
                     mode={composerMode}
                     mcps={composerMcps}
-                    onClearMode={() => setComposerMode(null)}
+                    onClearMode={() => chooseMode(null)}
                     onRemoveMcp={(id) =>
                       setComposerMcps((current) => current.filter((mcp) => mcp.id !== id))
                     }
@@ -2625,7 +2845,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     open={plusOpen}
                     mode={composerMode}
                     onClose={() => setPlusOpen(false)}
-                    onSelectMode={setComposerMode}
+                    onSelectMode={chooseMode}
                     onAttachFile={(file) =>
                       setComposerFiles((current) => [
                         ...current.filter((item) => item.name !== file.name),
@@ -2688,6 +2908,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       />
 
                       {/* Mic Icon */}
+                      {settings.voiceChat && (
                       <button
                         type="button"
                         className={`ide-mic-btn ${
@@ -2729,6 +2950,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           />
                         </svg>
                       </button>
+                      )}
 
                       {voicePhase !== 'idle' && (
                         <button
@@ -2748,19 +2970,30 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                         </button>
                       )}
 
-                      <VoxdevWave
-                        state={voiceButtonState}
-                        size={30}
-                        onClick={() => {
-                          if (chatBusy && voicePhase === 'idle') return
-                          if (prompt.trim() && voicePhase === 'idle') handleSubmit()
-                          else void toggleVoiceMode()
-                        }}
-                      />
+                      {chatBusy && voicePhase === 'idle' && !prompt.trim() ? (
+                        <StopButton onStop={() => void haltRunningWork()} />
+                      ) : chatBusy && voicePhase === 'idle' ? (
+                        <SendButton onSend={() => void handleSubmit()} />
+                      ) : !settings.voiceChat ? (
+                        <SendButton
+                          disabled={!prompt.trim() && !composerFiles.length}
+                          onSend={() => void handleSubmit()}
+                        />
+                      ) : (
+                        <VoxdevWave
+                          state={voiceButtonState}
+                          size={30}
+                          onClick={() => {
+                            if (prompt.trim() && voicePhase === 'idle') handleSubmit()
+                            else void toggleVoiceMode()
+                          }}
+                        />
+                      )}
                   </div>
                   </div>
                 </div>
 
+                <UsageSummaryBar />
                 <div className="ide-below-composer">
                   <button
                     type="button"
@@ -2770,13 +3003,14 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     <span>Plan New Idea</span>
                     <kbd>Tab</kbd>
                   </button>
-                  <button type="button" className="ide-connect-repos-btn">
+                  <button type="button" className="ide-connect-repos-btn" onClick={() => openSettings('git-prs')}>
                     <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                       <path d="M8 0.5C3.85 0.5 0.5 3.85 0.5 8c0 3.31 2.15 6.12 5.13 7.11.38.07.52-.16.52-.36 0-.18-.01-.77-.01-1.4-2.09.45-2.53-.89-2.53-.89-.34-.87-.83-1.1-.83-1.1-.68-.46.05-.45.05-.45.75.05 1.15.77 1.15.77.67 1.14 1.75.81 2.18.62.07-.48.26-.81.47-1-1.67-.19-3.42-.83-3.42-3.71 0-.82.29-1.49.77-2.02-.08-.19-.33-.96.07-2 0 0 .63-.2 2.06.77.6-.17 1.24-.25 1.88-.25s1.28.08 1.88.25c1.43-.97 2.06-.77 2.06-.77.4 1.04.15 1.81.07 2 .48.53.77 1.2.77 2.02 0 2.89-1.76 3.52-3.43 3.71.27.23.51.69.51 1.39 0 1-.01 1.81-.01 2.06 0 .2.14.43.52.36C13.35 14.12 15.5 11.31 15.5 8c0-4.15-3.35-7.5-7.5-7.5z" />
                     </svg>
                     <span>Connect Your Repos</span>
                   </button>
                 </div>
+                {isEmptyChat && <RotatingTips scope="home" />}
               </div>
               {splitMode !== 'none' && (
                 <div className="ide-split-pane">
@@ -2793,6 +3027,27 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           />
         )}
       </div>
+      {settings.homeStatusBar && (
+        <footer className="vox-statusbar" aria-label="Status bar">
+          <div>
+            <span>{chatBusy ? 'Agent working…' : 'Ready'}</span>
+            <span>{selectedProject}</span>
+          </div>
+          <div>
+            <button type="button" onClick={() => openSettings('models')}>
+              {activeAgentId ? selectedModel : 'Auto'}
+            </button>
+            <button type="button" onClick={() => openSettings('voice')}>
+              Voice {settings.voiceChat ? 'on' : 'off'}
+            </button>
+            {zoom !== 100 && (
+              <button type="button" title="Reset zoom" onClick={() => setZoom(100)}>
+                {zoom}%
+              </button>
+            )}
+          </div>
+        </footer>
+      )}
       {menuChat && chatMenu && (
         <div
           className="ide-chat-menu"
@@ -2846,7 +3101,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
             type="button"
             role="menuitem"
             className="is-danger"
-            onClick={() => deleteChat(menuChat)}
+            onClick={() => void deleteChat(menuChat)}
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path
@@ -2878,49 +3133,19 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
             aria-labelledby="ide-profile-panel-title"
             onClick={(event) => event.stopPropagation()}
           >
-            <h2 id="ide-profile-panel-title">
-              {profilePanel === 'shortcuts' ? 'Keyboard Shortcuts' : 'About VOXDEV AI'}
-            </h2>
-            {profilePanel === 'shortcuts' ? (
-              <ul>
-                <li>
-                  <span>Settings</span>
-                  <span>Ctrl+,</span>
-                </li>
-                <li>
-                  <span>Edit in IDE</span>
-                  <span>Ctrl+Shift+N</span>
-                </li>
-                <li>
-                  <span>Split Down</span>
-                  <span>Ctrl+Shift+D</span>
-                </li>
-                <li>
-                  <span>Split Right</span>
-                  <span>Ctrl+D</span>
-                </li>
-              </ul>
-            ) : (
-              <p>
-                VOXDEV AI 1.0.0
-                <br />
-                Signed in as {user.name || user.email}
-                {user.name && user.email ? ` (${user.email})` : ''}
-              </p>
-            )}
+            <h2 id="ide-profile-panel-title">About VOXDEV AI</h2>
+            <p>
+              VOXDEV AI 1.0.0
+              <br />
+              Signed in as {userLabel}
+              {user.name && user.email ? ` (${displayEmail(user.email, settings.hideEmail)})` : ''}
+            </p>
             <button type="button" onClick={() => setProfilePanel(null)}>
               Close
             </button>
           </div>
         </div>
       )}
-      <SettingsModal
-        isOpen={settingsOpen}
-        settings={settings}
-        onUpdateSettings={onUpdateSettings}
-        onSignOut={onSignOut}
-        onClose={() => setSettingsOpen(false)}
-      />
     </div>
   )
 }

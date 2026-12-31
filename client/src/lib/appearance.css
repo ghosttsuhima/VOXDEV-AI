@@ -16,26 +16,180 @@
   --vox-code-font-size: 12px;
 }
 
-html[data-full-width-chat='on'] .ide-composer-wrap--home,
-html[data-full-width-chat='on'] .rfp-panel {
+html[data-chat-width='custom'] .ide-composer-wrap {
+  max-width: var(--vox-chat-width);
+}
+
+html[data-full-width-chat='on'] .ide-composer-wrap {
   max-width: none;
   width: 100%;
 }
 
-html[data-wrap-code='on'] .iwp-textarea,
-html[data-wrap-code='on'] pre,
-html[data-wrap-code='on'] code,
-html[data-wrap-code='on'] .chat-plain pre {
+html[data-wrap-code='on'] .vox-chat-code,
+html[data-wrap-code='on'] .vox-chat-code code,
+html[data-wrap-code='on'] .vox-chat-code__hl,
+html[data-wrap-code='on'] pre.vx-diff,
+html[data-wrap-code='on'] .vx-tool__out,
+html[data-wrap-code='on'] .vs-code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-html[data-reduce-transparency='on'] .settings-backdrop,
-html[data-reduce-transparency='on'] .vox-caption,
-html[data-reduce-transparency='on'] .iwp-menu,
-html[data-reduce-transparency='on'] .ide-menu {
+html[data-reduce-transparency='on'] .vox-caption {
   background: var(--vox-elevated) !important;
   backdrop-filter: none !important;
+}
+
+html[data-reduce-transparency='on'] .iwp-palette-backdrop,
+html[data-reduce-transparency='on'] .ide-profile-panel-backdrop {
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: none;
+}
+
+html[data-reduce-motion='on'] *,
+html[data-reduce-motion='on'] *::before,
+html[data-reduce-motion='on'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  animation-delay: 0s !important;
+  transition-duration: 0.001ms !important;
+  transition-delay: 0s !important;
+  scroll-behavior: auto !important;
+}
+
+html[data-custom-font='on'] body,
+html[data-custom-font='on'] button,
+html[data-custom-font='on'] input,
+html[data-custom-font='on'] textarea,
+html[data-custom-font='on'] select {
+  font-family: var(--vox-font-ui);
+}
+
+html[data-chat-scale='custom'] .vox-chat-msg,
+html[data-chat-scale='custom'] .vox-chat-msg .vox-chat-p {
+  font-size: calc(16px * var(--vox-chat-scale));
+}
+html[data-chat-scale='custom'] .vox-chat-msg .vox-chat-h,
+html[data-chat-scale='custom'] .vox-chat-msg .vox-chat-list {
+  font-size: calc(15px * var(--vox-chat-scale));
+}
+html[data-chat-scale='custom'] .vox-chat-msg .vox-chat-table {
+  font-size: calc(13.5px * var(--vox-chat-scale));
+}
+html[data-chat-scale='custom'] .vox-chat-msg--note,
+html[data-chat-scale='custom'] .vox-chat-msg--note .vox-chat-text,
+html[data-chat-scale='custom'] .vox-chat-worked {
+  font-size: calc(13px * var(--vox-chat-scale));
+}
+
+html .vox-chat-msg .vox-chat-code {
+  font-family: var(--vox-font-code);
+  font-size: calc(var(--vox-code-font-size, 12px) + 1px);
+}
+
+html[data-review-controls='top'] .ide-center-approval__actions,
+html[data-review-controls='top'] .iwp-proposal__actions,
+html[data-review-controls='top'] .vx-approval__actions {
+  order: -1;
+}
+
+.vox-chat-link {
+  color: var(--vox-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.project-preview-link {
+  margin: 8px 0;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--vox-border);
+  background: var(--vox-elevated);
+  color: var(--vox-text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.vox-statusbar {
+  height: 24px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 10px;
+  border-top: 1px solid var(--vox-border);
+  background: var(--vox-sidebar);
+  color: var(--vox-text-muted);
+  font-size: 11.5px;
+}
+.vox-statusbar > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+html .ide-shell .vox-statusbar button {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--vox-text-muted);
+  cursor: pointer;
+}
+html[data-theme^='voxdev-light'] .ide-shell .vox-statusbar button {
+  color: var(--vox-text-muted);
+}
+html .ide-shell .vox-statusbar button:hover,
+html[data-theme^='voxdev-light'] .ide-shell .vox-statusbar button:hover {
+  color: var(--vox-text);
+}
+
+/* Settings tab inside the IDE editor column. */
+.iwp-editor-column {
+  position: relative;
+}
+.iwp-settings-tabs {
+  display: flex;
+  align-self: stretch;
+  margin-left: -10px;
+}
+html .iwp-shell .iwp-engine-bar .iwp-settings-tabs button {
+  height: 100%;
+  padding: 0 12px;
+  border: 0;
+  border-right: 1px solid var(--vox-border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--vox-text-muted);
+  font-size: 12px;
+}
+html .iwp-shell .iwp-engine-bar .iwp-settings-tabs button.is-active {
+  background: var(--vox-bg);
+  color: var(--vox-text);
+  box-shadow: inset 0 1px 0 var(--vox-accent);
+}
+html .iwp-shell .iwp-engine-bar .iwp-settings-tabs button.iwp-settings-tabs__main {
+  border-right: 0;
+  padding-right: 4px;
+}
+html .iwp-shell .iwp-engine-bar .iwp-settings-tabs button.iwp-settings-tabs__close {
+  padding: 0 10px 0 6px;
+  font-size: 14px;
+}
+.iwp-settings-host {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  background: var(--vox-bg);
+}
+.iwp-settings-host[hidden] {
+  display: none;
+}
+html .ide-shell .ide-center-approval__actions button:last-child {
+  color: #cfcfcf;
 }
 
 html[data-theme^='voxdev-light'] .iwp-shell,
@@ -108,21 +262,8 @@ html[data-theme^='voxdev-light'] .vox-chat-code.hljs span.hljs-number {
   color: #b5cea8;
 }
 
-html[data-theme^='voxdev-light'] .iwp-shell button,
-html[data-theme^='voxdev-light'] .iwp-shell span,
-html[data-theme^='voxdev-light'] .iwp-shell p,
-html[data-theme^='voxdev-light'] .iwp-shell label,
-html[data-theme^='voxdev-light'] .iwp-shell li,
-html[data-theme^='voxdev-light'] .iwp-shell h1,
-html[data-theme^='voxdev-light'] .iwp-shell h2,
-html[data-theme^='voxdev-light'] .iwp-shell h3,
-html[data-theme^='voxdev-light'] .ide-shell button,
-html[data-theme^='voxdev-light'] .ide-shell span,
-html[data-theme^='voxdev-light'] .ide-shell p,
-html[data-theme^='voxdev-light'] .ide-shell label,
-html[data-theme^='voxdev-light'] .ide-shell li,
-html[data-theme^='voxdev-light'] .ide-shell h1,
-html[data-theme^='voxdev-light'] .ide-shell h2 {
+html[data-theme^='voxdev-light'] .iwp-shell :is(button, span, p, label, li, h1, h2, h3):where(:not(.vs-root *, .vx-scope *)),
+html[data-theme^='voxdev-light'] .ide-shell :is(button, span, p, label, li, h1, h2):where(:not(.vs-root *, .vx-scope *)) {
   color: var(--vox-text);
 }
 
@@ -422,7 +563,7 @@ html[data-tint='on'] .sm-window {
 html[data-theme^='voxdev-light'] .ide-shell .vox-chat-msg--user,
 html[data-theme^='voxdev-light'] .ide-shell .vox-chat-msg--user .vox-chat-text,
 html[data-theme^='voxdev-light'] .ide-shell .vox-chat-msg--user .vox-chat-p {
-  color: #f4f4f4;
+  color: var(--vox-text);
 }
 
 html[data-theme^='voxdev-light'] .iwp-shell .vox-chat-msg--user,

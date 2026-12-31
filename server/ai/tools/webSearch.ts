@@ -1,4 +1,5 @@
 import { getSerperApiKey } from '../../ai-settings/store'
+import { getPrefs } from '../../appSettings/store'
 import { abortSignal } from './taskAbort'
 import { clientWebSearch } from './clientSearch'
 
@@ -17,7 +18,7 @@ const SEARCH_ASK =
 
 export function needsWebSearch(question: string): boolean {
   const text = question.trim()
-  if (!text) return false
+  if (!text || !getPrefs().webSearch) return false
   if (/^(hi|hello|hey|namaste|thanks|thank you|ok|okay)\b/i.test(text) && text.length < 40) return false
   return SEARCH_ASK.test(text)
 }
@@ -83,6 +84,7 @@ async function serperSearch(query: string): Promise<WebHit[]> {
 
 export async function googleSearch(query: string): Promise<WebHit[]> {
   const q = query.trim().slice(0, MAX_QUERY)
+  if (!getPrefs().webSearch) throw new Error('Web Search Tool is turned off in Settings.')
   if (!q) throw new Error('Search query is empty.')
   try {
     const hits = await clientWebSearch(q)

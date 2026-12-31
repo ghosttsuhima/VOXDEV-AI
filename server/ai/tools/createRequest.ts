@@ -157,11 +157,15 @@ function freshFile(dir: string): string {
   return join(dir, `note-${Date.now()}.txt`)
 }
 
-export function tryCreateFromRequest(question: string, preferredDir?: string): string {
+export function tryCreateFromRequest(
+  question: string,
+  preferredDir?: string,
+  allowed: (dir: string) => boolean = () => true
+): string {
   if (!wantsCreate(question)) return ''
   if (wantsProjectScaffold(question)) return ''
   const dir = preferredDir || namedDirectory(question) || placeFolder(question)
-  if (!dir) return ''
+  if (!dir || !allowed(dir)) return ''
   const named = pickName(question)
   const asFolder =
     Boolean(named) && /\bfolders?\b/i.test(question) && !/\.[A-Za-z0-9]{1,8}$/.test(named ?? '')

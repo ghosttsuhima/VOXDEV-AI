@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>PDF page render</title>
+  <style>
+    html, body { margin: 0; background: #1a1a1a; }
+    canvas { display: block; margin: 0 auto; background: #fff; }
+    #status { color: #ddd; font: 14px sans-serif; padding: 12px; }
+  </style>
+</head>
+<body>
+  <div id="status">loading pdf…</div>
+  <canvas id="c"></canvas>
+  <script type="module">
+    import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.min.mjs'
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.worker.min.mjs'
+    const pageNum = Number(new URLSearchParams(location.search).get('page') || '1')
+    const pdf = await pdfjsLib.getDocument('/VOXDEV-Admin-Console-Guide.pdf?v=' + Date.now()).promise
+    document.title = `pages:${pdf.numPages}`
+    const page = await pdf.getPage(Math.min(Math.max(pageNum, 1), pdf.numPages))
+    const viewport = page.getViewport({ scale: 1.35 })
+    const canvas = document.getElementById('c')
+    canvas.width = viewport.width
+    canvas.height = viewport.height
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise
+    document.getElementById('status').remove()
+    document.body.dataset.ready = '1'
+    document.body.dataset.pages = String(pdf.numPages)
+  </script>
+</body>
+</html>

@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>VOXDEV AI — Super Admin Console Guide</title>
+  <style>
+    :root {
+      --bg: #07090e;
+      --text: #e8eef7;
+      --muted: #93a0b5;
+      --accent: #2dd4bf;
+      --ink: #122033;
+      --line: #d7e3ee;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #fff;
+      color: var(--ink);
+      font-family: "Segoe UI", Calibri, Arial, sans-serif;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    @page { size: A4 landscape; margin: 10mm 11mm 11mm; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+    .cover, .toc, section.page {
+      break-after: page;
+      page-break-after: always;
+    }
+    section.page:last-child {
+      break-after: auto;
+      page-break-after: auto;
+    }
+
+    .cover {
+      height: 186mm;
+      overflow: hidden;
+      background:
+        radial-gradient(900px 380px at 10% -10%, rgba(45, 212, 191, 0.18), transparent 55%),
+        radial-gradient(700px 320px at 100% 0%, rgba(56, 189, 248, 0.14), transparent 50%),
+        var(--bg);
+      color: var(--text);
+      border-radius: 14px;
+      padding: 28px 32px;
+    }
+    .cover img.logo { width: 132px; height: auto; display: block; margin-bottom: 16px; }
+    .kicker {
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 700;
+    }
+    h1 { margin: 8px 0; font-size: 32px; letter-spacing: -0.03em; }
+    h2 { margin: 0 0 6px; font-size: 20px; letter-spacing: -0.02em; }
+    h3 { margin: 8px 0 4px; font-size: 13px; }
+    p { margin: 0 0 6px; }
+    .lead { max-width: 820px; color: #c5d0e0; font-size: 15px; }
+    .meta { margin-top: 18px; color: var(--muted); }
+    .cover-list { margin: 16px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; max-width: 720px; }
+    .cover-list li { color: #d5deea; }
+
+    .toc ol { margin: 6px 0 10px 18px; padding: 0; columns: 2; }
+    .toc li { margin: 3px 0; break-inside: avoid; }
+
+    .sec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+    .sec-head span { color: #5b6b80; font-size: 11px; }
+    .body {
+      display: grid;
+      grid-template-columns: 1.42fr 0.88fr;
+      gap: 12px;
+      align-items: start;
+    }
+    .body.stack { display: block; }
+    .shot {
+      width: 100%;
+      max-height: 128mm;
+      object-fit: contain;
+      object-position: top left;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      display: block;
+      background: #0b1018;
+    }
+    .shot.short { max-height: 108mm; }
+    .shot.narrow {
+      width: auto;
+      max-width: 78mm;
+      max-height: 158mm;
+      margin: 0 auto;
+    }
+    .caption { color: #5b6b80; font-size: 10.5px; margin: 4px 0 0; }
+    ul { margin: 3px 0 6px 16px; padding: 0; }
+    li { margin: 2px 0; }
+    .note {
+      background: #f4f8fb;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 7px 9px;
+      color: #334155;
+      margin-top: 6px;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 6px 0 0; font-size: 11px; }
+    th, td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+    th { background: #eef4f8; }
+    .footer-line { margin-top: 8px; color: #6b7c90; font-size: 10.5px; }
+  </style>
+</head>
+<body>
+  <div class="cover">
+    <img class="logo" src="screenshots/logo.png" alt="VOXDEV AI logo" />
+    <div class="kicker">Super Admin Control Plane</div>
+    <h1>VOXDEV AI Admin Console Guide</h1>
+    <p class="lead">Screen-by-screen guide to every Super Admin page: what the screen shows, a live screenshot, and the actions you can take.</p>
+    <ul class="cover-list">
+      <li>Sign-in and console layout</li>
+      <li>Overview dashboard</li>
+      <li>Users, drawers, and new accounts</li>
+      <li>Models and add-model form</li>
+      <li>Plans &amp; quotas</li>
+      <li>Voice, System, Live logs, Audit</li>
+    </ul>
+    <p class="meta">Product: VOXDEV AI &nbsp;·&nbsp; Audience: Super Admin &nbsp;·&nbsp; Screens captured from the live console</p>
+  </div>
+
+  <div class="toc">
+    <h2>Contents</h2>
+    <p>Each section has a short explanation, a screenshot of that admin screen, and the functions available on it.</p>
+    <ol>
+      <li>How to open the console</li>
+      <li>Sign-in screen</li>
+      <li>Console layout, logo, and themes</li>
+      <li>Overview</li>
+      <li>Users</li>
+      <li>User details drawer</li>
+      <li>Create a new user</li>
+      <li>Models</li>
+      <li>Add a model</li>
+      <li>Plans &amp; quotas</li>
+      <li>Voice</li>
+      <li>System</li>
+      <li>Live logs</li>
+      <li>Log detail</li>
+      <li>Audit trail</li>
+    </ol>
+    <div class="note">Only accounts with role <strong>SUPER_ADMIN</strong> and status <strong>ACTIVE</strong> can use this console. Every write is recorded in the Audit trail.</div>
+    <h3>Sidebar map</h3>
+    <table>
+      <thead><tr><th>Screen</th><th>What it is for</th></tr></thead>
+      <tbody>
+        <tr><td>Overview</td><td>Live health, spend, tokens, and top models</td></tr>
+        <tr><td>Users</td><td>Find accounts, change plan/status/role, grant bonus quota</td></tr>
+        <tr><td>Models</td><td>Enable models, set Auto order, plan gates, fallback, and cost</td></tr>
+        <tr><td>Plans &amp; quotas</td><td>Daily FREE / PRO / TEAM limits and web search</td></tr>
+        <tr><td>Voice</td><td>STT/TTS providers, recording limits, language voices</td></tr>
+        <tr><td>System</td><td>Spend kill switch, IDE version policy, flags, announcement</td></tr>
+        <tr><td>Live logs</td><td>Every AI and voice call from IDE clients</td></tr>
+        <tr><td>Audit trail</td><td>Who changed what, with before → after values</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <section class="page">
+    <div class="sec-head"><h2>1. How to open the console</h2><span>Access</span></div>
+    <div class="body">
+      <div>
+        <img class="shot" src="screenshots/01-overview.png" alt="Super Admin console after it opens" />
+        <p class="caption">After Admin Console opens, this is the Super Admin window. Overview is the first dashboard page.</p>
+      </div>
+      <div>
+        <p>The Super Admin console is a separate VOXDEV AI window. It manages users, models, plans, voice, system policy, telemetry, and audit history for the IDE.</p>
+        <h3>Functionality</h3>
+        <ul>
+          <li>Sign in to the VOXDEV AI desktop app with a Super Admin account.</li>
+          <li>In the workspace sidebar, click <strong>Admin Console</strong>.</li>
+          <li>A window titled <strong>VOXDEV AI — Super Admin</strong> opens. If a console window is already open, that window is reused.</li>
+          <li>If no Super Admin session is stored, the console shows the sign-in screen instead of the dashboard.</li>
+          <li>A signed-in USER account sees “Super Admin access required” and cannot open the dashboard.</li>
+        </ul>
+        <div class="note">Regular USER accounts never see the Admin Console button. Use this console from the desktop app.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="sec-head"><h2>2. Sign-in screen</h2><span>Gate</span></div>
+    <div class="body">
+      <div>
+        <img class="shot narrow" src="screenshots/00-signin.png" alt="Super Admin sign-in screen" />
+        <p class="caption">Sign-in screen with the VOXDEV logo, email/password, and theme picker.</p>
+      </div>
+      <div>
+        <p>This screen appears when no Super Admin session is stored. It is the gate to the whole control plane.</p>
+        <h3>Functionality</h3>
+        <ul>
+          <li>Shows the VOXDEV AI logo and “Super Admin Control Plane” label.</li>
+          <li>Email and password fields for the control-plane Super Admin account.</li>
+          <li><strong>Sign in</strong> authenticates through the desktop app and remembers the session.</li>
+          <li>Rejects accounts that are not Super Admin and logs that session out.</li>
+          <li><strong>Close window</strong> dismisses the console.</li>
+          <li>Theme can be changed before login: Dark, Light, Midnight, or System.</li>
+        </ul>
+        <div class="note">A browser preview cannot complete Electron login. Open the console from the VOXDEV AI desktop app.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="sec-head"><h2>3. Console layout, logo, and themes</h2><span>Shared chrome</span></div>
+    <div class="body">
+      <div>
+        <img class="shot" src="screenshots/01-overview.png" alt="Admin console layout on Overview" />
+        <p class="caption">Shared chrome: logo tile, sidebar, theme picker, and signed-in Super Admin.</p>
+      </div>
+      <div>
+        <p>Every dashboard page uses the same frame. The screenshot is Overview, which is the default landing page after sign-in.</p>
+        <h3>Functionality</h3>
+        <ul>
+          <li><strong>Logo:</strong> VOXDEV mark in the sidebar brand tile. On smaller windows it also appears in the top bar.</li>
+          <li><strong>Sidebar:</strong> Overview, Users, Models, Plans &amp; quotas, Voice, System, Live logs, Audit trail.</li>
+          <li><strong>Theme:</strong> Dark, Light, Midnight, System. The choice is remembered for the next visit.</li>
+          <li><strong>Identity:</strong> footer shows the signed-in Super Admin name and email.</li>
+          <li><strong>Responsive:</strong> below 900px the sidebar becomes a hamburger drawer and the theme picker moves to the top bar.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="sec-head"><h2>4. Overview</h2><span>Dashboard</span></div>
+    <div class="body">
+      <div>
+        <img class="shot" src="screenshots/01-overview.png" alt="Overview dashboard" />
+        <p class="caption">24-hour KPIs, 7-day spend and token charts, top models, and traffic by feature.</p>
+      </div>
+      <div>
+        <p>Overview is the landing dashboard. It auto-refreshes every 30 seconds and can be refreshed manually.</p>
+        <h3>Functionality</h3>
+        <ul>
+          <li>KPI cards: total users, active Pro/Team users, 24h API spend vs daily cap, 24h requests, error rate, 24h tokens.</li>
+          <li>Spend card turns warning/error as the daily cap is approached or the circuit breaker trips.</li>
+          <li>7-day bar charts for spend and stacked input/output tokens.</li>
+          <li>Top models by spend over 7 days, and traffic by feature over 24 hours (CHAT, AGENT_EDIT, voice, search).</li>
+          <li>If the circuit breaker is on, a red alert tells you to raise the cap or reset it under System.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="sec-head"><h2>5. Users</h2><span>Accounts</span></div>
+    <div class="body">
+      <div>
+        <img class="shot" src="screenshots/02-users.png" alt="Users list" />
+        <p class="caption">Searchable account list with plan, status, chats today, bonus quota, and activity dates.</p>
+      </div>
+      <div>
+        <p>Users is where Super Admin manages IDE accounts: search, filter, inspect, suspend, and create users.</p>
+        <h3>Functionality</h3>
+        <ul>
+          <li>Search by email or name. Filter by status (Active / Suspended) and plan (FREE / PRO / TEAM).</li>
+          <li>Table columns: user, plan, status, chats today, bonus, last active, joined.</li>
+          <li>ADMIN badge marks Super Admin accounts.</li>
+          <li>Click a row to open the user details drawer.</li>
+          <li><strong>+ New user</strong> opens the create-user form.</li>
+          <li>Results are paginated, 25 users per page.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="sec-head"><h2>6. User details drawer</h2><span>Users</span></div>
+    <div class="body">
+      <div>
+        <img class="shot" src="screenshots/03-user-drawer.png" alt="User details drawer" />
+        <p class="caption">Right-side drawer for one account: plan, status, role, quota, bonus, and lifetime usage.</p>
+      </div>
+      <div>
+        <p>The drawer opens over the Users list so you can change one account without leaving the page.</p>
+        <h3>Functionality</h3>
+        <ul>
+          <li>Change plan: FREE, PRO, or TEAM.</li>
+          <li>Set status ACTIVE or SUSPENDED. You cannot change status on your own Super Admin account.</li>
+          <li>Set role USER or SUPER_ADMIN. You cannot change your own role here.</li>
+          <li>Today’s quota meters: chat requests, PRO-model requests, and voice seconds. Reset clears today’s usage.</li>
+          <li>Grant extra daily chat and voice bonus, then Save bonus.</li>
+          <li>Lifetime requests, spend, tokens, joined date, and last active time.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="sec-head"><h2>7. Create a new user</h2><span>Users</span></div>
+    <div class="body">
+      <div>
+        <img class="shot" src="screenshots/04-new-user.png" alt="New user form" />
+        <p class="caption">Inline form above the user table for creating an IDE account.</p>
+      </div>
+      <div>
+        <p>Click <strong>+ New user</strong> to open this form. It sits above search and the account table.</p>
+        <h3>Functionality</h3>
+        <ul>
+          <li>Required fields: email, name, temporary password (minimum 8 characters), and starting plan.</li>
+          <li><strong>Create user</strong> adds the account and refreshes the list.</li>
+          <li><strong>Cancel</strong> hides the form without creating anyone.</li>
+          <li>The new user can sign in to the IDE with the temporary password you set.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="sec-head"><h2>8. Models</h2><span>Catalog</span></div>
+    <div class="body">
+      <div>
+        <img class="shot" src="screenshots/05-models.png" alt="Models catalog" />
+        <p class="caption">Catalog with order, provider, enablement, Auto, plan gate, fallback, and cost.</p>
+      </div>
+      <div>
+        <p>This page controls which models IDE users can pick, Auto-mode priority, and fallback when a model is disabled or plan-gated.</p>
+        <h3>Functionality</h3>
+        <ul>
+          <li>Reorder with up/down arrows. Order is Auto-mode priority.</li>
+          <li>Enable or disable a model. Disabled rows appear dimmed.</li>
+          <li>Mark Auto-mode candidates.</li>
+          <li>Set minimum plan FREE or PRO.</li>
+          <li>Choose a fallback model when this one cannot be used.</li>
+          <li>Edit input/output cost per 1 million tokens. Cost saves when the field loses focus.</li>
+          <li>Delete a model after confirmation. Models that fell back to it lose that fallback.</li>
+          <li>Ollama Cloud models are listed, but current IDE builds skip them and use the fallback.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="sec-head"><h2>9. Add a model</h2><span>Models</span></div>
+    <div class="body">
+      <div>
+        <img class="shot" src="screenshots/06-add-model.png" alt="Add model form" />
+        <p class="caption">Create form for a new catalog model, shown above the catalog.</p>
+      </div>
+      <div>
+        <p>Click <strong>+ Add model</strong> to open this form. Click it again to hide the form.</p>
+        <h3>Functionality</h3>
+        <ul>
+          <li>Fields: slug, display name, provider (Groq, Gemini, OpenRouter, Ollama Cloud), min plan, fallback, input/output cost.</li>
+          <li>Optional <strong>Auto candidate</strong> checkbox.</li>
+          <li><strong>Create</strong> adds the model to the catalog and writes an Audit trail entry.</li>
+          <li>New models start enabled and join the end of the Auto-mode order.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="sec-head"><h2>10. Plans &amp; quotas</h2><span>Limits</span></div>
+    <div class="body stack">
+      <img class="shot short" src="screenshots/07-plans.png" alt="Plans and quotas" />
+      <p class="caption">FREE, PRO, and TEAM cards with daily limits, web-search access, Save, and Reset.</p>
+      <p>Each plan card shows how many users currently sit on that tier. Saved changes apply on the next IDE request. Quota day resets on India Standard Time.</p>
+      <div class="body">
+        <div>
+          <h3>Functionality</h3>
+          <ul>
+            <li>Daily chat requests: CHAT + AGENT_EDIT per day.</li>
+            <li>Daily PRO-model requests: usage of models whose min plan is PRO.</li>
+            <li>Daily voice seconds: speech-to-text plus text-to-speech audio.</li>
+            <li>Max context characters: larger attached files are truncated and cannot be edited.</li>
+            <li>Web search toggle per plan. <strong>Save</strong> writes the card. <strong>Reset</strong> restores the last saved values.</li>
+          </ul>
+        </div>
+        <table>
+          <thead><tr><th>Plan</th><th>Live limits in this capture</th></tr></thead>
+          <tbody>
+            <tr><td>FREE</td><td>50 chat / 0 PRO-model / 300s voice / 24,000 context / search off</td></tr>
+            <tr><td>PRO</td><td>1,000 chat / 150 PRO-model / 3,600s voice / 200,000 context / search on</td></tr>
+            <tr><td>TEAM</td><td>3,000 chat / 500 PRO-model / 14,400s voice / 400,000 context / search on</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="sec-head"><h2>11. Voice</h2><span>Speech</span></div>
+    <div class="body">
+      <div>
+        <img class="shot" src="screenshots/08-voice.png" alt="Voice settings" />
+        <p class="caption">Speech providers, recording guardrails, cost rates, and per-language default voices.</p>
+      </div>
+      <div>
+        <p>Voice controls how IDE dictation and spoken replies work. Changes stay in a draft until you save.</p>
+        <h3>Functionality</h3>
+        <ul>
+          <li>Choose STT provider. Current IDE builds support Groq Whisper. Deepgram and local Whisper are listed but not wired yet.</li>
+          <li>Choose TTS provider. Current IDE builds support HeyGen Voice Turbo via OpenRouter. ElevenLabs and Sarvam are not wired yet.</li>
+          <li>Max recording seconds: the IDE auto-stops dictation at this length.</li>
+          <li>VAD silence (ms) controls when speech is treated as finished.</li>
+          <li>STT and TTS cost per minute, used for spend accounting.</li>
+          <li>Languages table: enable/disable, rename, set default HeyGen voice, remove, or add a language.</li>
+          <li><strong>Save changes</strong> publishes the draft. <strong>Discard</strong> reloads the last saved config.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="sec-head"><h2>12. System</h2><span>Policy</span></div>
+    <div class="body">
+      <div>
+        <img class="shot" src="screenshots/09-system.png" alt="System settings" />
+        <p class="caption">Spend kill switch, IDE version policy, announcement banner, and feature flags.</p>
+      </div>
+      <div>
+        <p>System is the global control for spend, client version, announcements, and product flags.</p>
+        <h3>Functionality</h3>
+        <ul>
+          <li><strong>Daily spend cap:</strong> USD limit for rolling 24h spend. 0 means no cap.</li>
+          <li><strong>Circuit breaker:</strong> when spend reaches the cap, AI and voice pause until reset.</li>
+          <li><strong>Engage kill switch:</strong> immediately pauses all AI and voice traffic after confirmation.</li>
+          <li><strong>Reset breaker:</strong> resumes traffic after a trip.</li>
+          <li>Minimum supported IDE version. Older clients see an update notice. Force update blocks old clients.</li>
+          <li>Announcement banner (max 500 characters) shows at the top of signed-in IDE windows. Empty hides it.</li>
+          <li>Feature flags can be toggled, edited, added, or removed. Built-in flags include voiceAssistant, agentEdits, webSearch, and allowUnregisteredModels.</li>
+          <li>Save changes or Discard the draft.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="sec-head"><h2>13. Live logs</h2><span>Telemetry</span></div>
+    <div class="body">
+      <div>
+        <img class="shot" src="screenshots/10-logs.png" alt="Live telemetry logs" />
+        <p class="caption">Newest-first telemetry of every AI and voice call reported by IDE clients.</p>
+      </div>
+      <div>
+        <p>Live logs show what IDE clients actually called: chat, agent edits, voice, and search.</p>
+        <h3>Functionality</h3>
+        <ul>
+          <li>Live tail refreshes every 5 seconds while you stay on page 1. Turn it off to pause.</li>
+          <li>Filter by user email, status (SUCCESS, RATE_LIMITED, ERROR), and feature (CHAT, AGENT_EDIT, VOICE_STT, VOICE_TTS, WEB_SEARCH).</li>
+          <li>Columns: time, user, feature, model, status, tokens in/out, audio seconds, latency, estimated cost.</li>
+          <li>PRO badge marks requests that used a PRO-gated model.</li>
+          <li>Click a row to expand details. 50 rows per page.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="sec-head"><h2>14. Log detail</h2><span>Telemetry</span></div>
+    <div class="body">
+      <div>
+        <img class="shot" src="screenshots/11-log-detail.png" alt="Expanded live log row" />
+        <p class="caption">Expanded ERROR row showing log id, timestamp, plan, and provider message.</p>
+      </div>
+      <div>
+        <p>Clicking a Live logs row opens a detail strip under that request. This capture is an AGENT_EDIT ERROR.</p>
+        <h3>Functionality</h3>
+        <ul>
+          <li>Shows the internal log id for support and debug.</li>
+          <li>Full timestamp and the user’s plan at request time.</li>
+          <li>Error or provider message, for example “Upstream provider returned 503”.</li>
+          <li>Click the same row again to collapse the detail.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="sec-head"><h2>15. Audit trail</h2><span>History</span></div>
+    <div class="body">
+      <div>
+        <img class="shot" src="screenshots/12-audit.png" alt="Audit trail" />
+        <p class="caption">Immutable history of Super Admin changes, with before → after values.</p>
+      </div>
+      <div>
+        <p>Audit trail is the record of console writes. Use it when an IDE setting changed and you need to know who did it.</p>
+        <h3>Functionality</h3>
+        <ul>
+          <li>Every console write is recorded: user updates, model create/update/delete/reorder, plan saves, voice/system saves, and similar actions.</li>
+          <li>Columns: when, admin email, action name, target type/id, and JSON change payload.</li>
+          <li>Use this page to see who changed what, and to confirm a setting moved from the old value to the new one.</li>
+          <li>30 entries per page.</li>
+        </ul>
+        <div class="note">If something in the IDE changes unexpectedly, start with Audit trail, then confirm live impact in Overview and Live logs.</div>
+        <p class="footer-line">VOXDEV AI Super Admin Console Guide · captured from the live desktop console</p>
+      </div>
+    </div>
+  </section>
+</body>
+</html>

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { menuShortcut } from '../lib/appBehavior'
 import './TopMenuBar.css'
 
 export type MenuKey = 'file' | 'edit' | 'view' | 'help'
@@ -189,7 +190,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
           mnemonicIndex: 10
         },
         { type: 'divider' },
-        { type: 'item', id: 'help:about', label: 'About Grok Build', mnemonicIndex: 0 }
+        { type: 'item', id: 'help:about', label: 'About VOXDEV AI', mnemonicIndex: 0 }
       ]
     }
   }
@@ -272,8 +273,10 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                         <span>{renderLabel(entry.label, entry.mnemonicIndex)}</span>
                       </span>
 
-                      {entry.shortcut && (
-                        <span className="ide-menubar__shortcut">{entry.shortcut}</span>
+                      {menuShortcut(entry.id, entry.shortcut, 'home') && (
+                        <span className="ide-menubar__shortcut">
+                          {menuShortcut(entry.id, entry.shortcut, 'home')}
+                        </span>
                       )}
                     </button>
                   )

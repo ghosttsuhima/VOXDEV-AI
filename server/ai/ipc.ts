@@ -91,6 +91,19 @@ import { convertElevenLabsSpeech } from './sts'
 import { elevenLabsSttKeys, transcribeSpeech, type SttResult } from './stt'
 import { abortTask, beginTask, isTaskAborted } from './tools/taskAbort'
 import {
+  answerApproval,
+  approveWrite,
+  beginPolicyTask,
+  cancelApprovals,
+  formatAgentEdit,
+  isInside,
+  readBlockReason,
+  setPolicyRoot,
+  takeTrace
+} from './tools/policy'
+import { getPrefs, recordUsage, usageLimitReached } from '../appSettings/store'
+import type { ToolApprovalDecision, ToolCallTrace } from '../../shared/appPrefs'
+import {
   assertKeyMatchesProvider,
   coerceProviderForKey,
   detectKeyKind,
@@ -133,6 +146,7 @@ export type AiAskResult =
       download?: ProjectDownload
       preview?: ProjectPreview
       code?: string
+      tools?: ToolCallTrace[]
     }
   | { ok: false; error: string }
 
@@ -296,6 +310,10 @@ function modelForAgent(agent: { provider: AiProvider; model?: string }): string 
   return agent.model?.trim() || getDefaultModelForProvider(agent.provider)
 }
 
+function agentDisabled(id: string): boolean {
+  return getPrefs().disabledAgents.includes(id)
+}
+
 function configuredAgentAttempts(
   preferredProvider?: AiProvider,
   chatOnly = true
@@ -313,7 +331,7 @@ function configuredAgentAttempts(
     model: string
     apiKey: string
   }> = []
-  const agents = listSavedAgents()
+  const agents = listSavedAgents().filter((agent) => !agentDisabled(agent.id))
   const ordered = preferredProvider
     ? [
         ...agents.filter((agent) => agent.provider === preferredProvider),
@@ -393,14 +411,36 @@ async function handleAsk(
 ): Promise<AiAskResult> {
   const win = BrowserWindow.fromWebContents(event.sender)
   if (!win) return { ok: false, error: 'No window' }
-  return runAsk(win, payload, approvedPath)
+  if (usageLimitReached()) {
+    return {
+      ok: false,
+      error: `Monthly limit of ${getPrefs().monthlyLimit} requests reached. Change it in Settings > Plan & Usage.`
+    }
+  }
+  const startedAt = Date.now()
+  lastUsedModel = ''
+  const result = await runAsk(win, payload, approvedPath)
+  const tools = takeTrace()
+  const waiting = result.ok && result.approval
+  if (lastUsedModel && !waiting && !(!result.ok && result.error === 'Stopped.')) {
+    recordUsage(lastUsedModel, result.ok, Date.now() - startedAt)
+  }
+  return result.ok && tools.length ? { ...result, tools } : result
 }
+
+let lastUsedModel = ''
 
 export function registerAiIpc(): void {
   ipcMain.handle('ai:abort', (): { ok: boolean } => {
     abortTask()
+    cancelApprovals()
     return { ok: true }
   })
+  ipcMain.handle(
+    'settings:answer-tool-approval',
+    (_event, payload: { id?: string; decision?: ToolApprovalDecision }): boolean =>
+      answerApproval(payload?.id ?? '', payload?.decision ?? 'deny')
+  )
   console.log('Task approval gate ready')
   ipcMain.handle(
     'ai:apply-write',
@@ -445,7 +485,11 @@ export function registerAiIpc(): void {
       if (useTeamVoice) await refreshTeamApi()
       const result = await Promise.race([
         useTeamVoice
-          ? teamVoiceRequest<SttResult>('/v1/voice/stt', { audioBase64, format, language }).then((team) => {
+          ? teamVoiceRequest<SttResult>('/v1/voice/stt', {
+              audioBase64,
+              format,
+              language: language && language !== 'Auto' ? language : getPrefs().voiceLanguage
+            }).then((team) => {
               if (!team.ok) return team
               return { ...team, text: romanizeSpeechText(team.text) }
             }).catch((error: unknown) => ({
@@ -455,7 +499,7 @@ export function registerAiIpc(): void {
           : transcribeSpeech({
               audioBase64,
               format,
-              language,
+              language: language && language !== 'Auto' ? language : getPrefs().voiceLanguage,
               elevenLabsKeys: localKeys
             }),
         new Promise<SttResult>((resolve) => {
@@ -494,7 +538,7 @@ export function registerAiIpc(): void {
       const text = speechTextFromReply(typeof payload?.text === 'string' ? payload.text : '')
       if (!text) return { ok: false, error: 'Empty text for TTS' }
       const voiceCfg = getVoiceSettings()
-      if (voiceCfg.enabled === false) {
+      if (voiceCfg.enabled === false || !getPrefs().voiceChat) {
         return { ok: false, error: 'Voice replies are disabled in settings' }
       }
       const keys = elevenLabsKeyCandidates(getVoiceApiKey(), getElevenLabsFileKey())
@@ -642,6 +686,17 @@ async function runAsk(
     if (!question) return { ok: false, error: 'Empty question' }
     beginTask()
     await refreshTeamApi()
+    const prefs = getPrefs()
+    beginPolicyTask(
+      payload.workspaceRoot?.trim() || ownCodebaseRoot(),
+      (request) => {
+        if (win.isDestroyed()) answerApproval(request.id, 'deny')
+        else win.webContents.send('settings:tool-approval', request)
+      },
+      (id) => {
+        if (!win.isDestroyed()) win.webContents.send('settings:tool-approval-done', { id })
+      }
+    )
     ensureBuiltinAgents()
     const preview = resolveProviderAndModel(payload.model, payload.provider)
     const judgeOnly = isRavenModel(preview.model) || isDecisionModel(preview.model)
@@ -669,7 +724,9 @@ async function runAsk(
         if (!path && folderCreate) {
           return { ok: true, text: 'Pehle path batao, jaise Desktop ya koi full folder path. Uske baad approval lunga.' }
         }
-        if (path) {
+        if (path && prefs.runMode !== 'ask') {
+          approvedPath = path
+        } else if (path) {
           const id = `task-${Date.now()}`
           savePendingTask(win.id, { id, path, payload: { ...payload, question } })
           const text = approvalText(question, path)
@@ -743,11 +800,30 @@ async function runAsk(
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
 
+    const wantsAuto = payload.model === 'Auto' || !payload.model?.trim()
+    const activeAgent = getActiveAgent()
+    const chosen = wantsAuto
+      ? activeAgent?.provider === provider
+        ? activeAgent
+        : listSavedAgents().find((agent) => agent.provider === provider && modelForAgent(agent) === model)
+      : findAgentByName(payload.model ?? '')
+    if (chosen && chosen.provider === provider && agentDisabled(chosen.id)) {
+      const replacement = configuredAgentAttempts(provider)[0]
+      if (!replacement) {
+        return { ok: false, error: 'All available models are turned off. Enable one in Settings > Models.' }
+      }
+      provider = replacement.provider
+      model = replacement.model
+      apiKey = replacement.apiKey
+    }
+    lastUsedModel = chosen && !agentDisabled(chosen.id) && modelForAgent(chosen) === model ? chosen.name : model
+
     // Persist last choice so Home/Agents stay in sync.
     writeAiConfig({ provider, model })
 
     let file = payload.file ?? null
     if (file && isSecretFileName(file.name)) file = null
+    if (file?.path && readBlockReason(file.path)) file = null
 
     const plainTalk = isPlainTalk(question)
     const chatCode = !file && isChatCodeRequest(question)
@@ -763,12 +839,24 @@ async function runAsk(
     const ownRoot = ownCodebaseRoot()
     const outsideProject = Boolean(taskDir) && !taskDir.toLowerCase().startsWith(ownRoot.toLowerCase())
     const codebaseRoot = taskDir || payload.workspaceRoot?.trim() || ownRoot
+    // With a workspace open, keep it as the boundary for Read Access.
+    setPolicyRoot(codebaseRoot, payload.workspaceRoot?.trim() || '')
     const removed = chatOnly ? '' : await tryDeleteFromRequest(question, taskDir || undefined)
-    const created = chatOnly || removed ? '' : tryCreateFromRequest(question, taskDir || undefined)
+    // Outside the workspace, protected creates go through tools so they can ask first.
+    const created =
+      chatOnly || removed
+        ? ''
+        : tryCreateFromRequest(
+            question,
+            taskDir || undefined,
+            (dir) => !prefs.externalFileProtection || isInside(payload.workspaceRoot?.trim() || '', dir)
+          )
     const placeRead = chatOnly || removed || created ? '' : attachPlaceRead(question, taskDir || undefined)
     const named = chatOnly || placeRead ? '' : attachNamedPcFiles(question, codebaseRoot)
     const codebase =
-      chatOnly || removed || created || placeRead || outsideProject ? '' : await attachOwnCodebase(question)
+      !prefs.codebaseContext || chatOnly || removed || created || placeRead || outsideProject
+        ? ''
+        : await attachOwnCodebase(question)
     const codingTask = !chatOnly && isCodingTask(question)
     const workFolder = taskDir || payload.workspaceRoot?.trim() || ''
     const taskNote = plainTalk
@@ -788,6 +876,7 @@ async function runAsk(
     if (projectCreate) {
       const parent = approvedPath || taskDir || payload.workspaceRoot?.trim() || placeFolder(question) || downloadsFolder()
       try {
+        await approveWrite(payload.workspaceRoot?.trim() || '', parent)
         const built = await createNamedProject({
           parent,
           question,
@@ -829,7 +918,21 @@ async function runAsk(
       agent: { id: string; name: string; provider: AiProvider } | null
     }> = []
     if (autoMode) {
-      if (codingTask) {
+      const preferred = codingTask
+        ? configuredAgentAttempts(undefined, false).find(
+            (agent) =>
+              agent.id === prefs.codingModel &&
+              (isChatCapableModel(agent.model) || isToolcallModel(agent.model))
+          )
+        : undefined
+      if (preferred) {
+        attempts.push({
+          provider: preferred.provider,
+          model: preferred.model,
+          apiKey: preferred.apiKey,
+          agent: { id: preferred.id, name: preferred.name, provider: preferred.provider }
+        })
+      } else if (codingTask) {
         for (const toolModel of [TOOLCALL_FAST_MODEL, TOOLCALL_MODEL]) {
           const toolcall = specialistAttempt(toolModel)
           if (!toolcall) continue
@@ -851,7 +954,10 @@ async function runAsk(
           })
         }
       }
-      if (isChatCapableModel(model)) {
+      if (
+        isChatCapableModel(model) &&
+        !attempts.some((attempt) => attempt.provider === provider && attempt.model === model)
+      ) {
         attempts.push({
           provider,
           model,
@@ -896,12 +1002,17 @@ async function runAsk(
     if (!attempts.length) {
       return { ok: false, error: 'No chat agent is ready. Add a chat API key, then try Auto again.' }
     }
+    if (!prefs.modelFallback) attempts.splice(1)
 
     let reply: Awaited<ReturnType<typeof askAI>> | null = null
     let switchedTo: { id: string; name: string; provider: AiProvider } | null = null
     let lastError = 'Token limit exceeded.'
     for (let index = 0; index < attempts.length; index++) {
       const attempt = attempts[index]
+      lastUsedModel =
+        listSavedAgents().find(
+          (agent) => agent.provider === attempt.provider && modelForAgent(agent) === attempt.model
+        )?.name ?? attempt.model
       try {
         const turn = [...history, { role: 'user' as const, content: prompt }]
         if (isRavenModel(attempt.model)) {
@@ -1012,12 +1123,15 @@ async function runAsk(
         ? { switchedFrom: { name: fromName, provider }, switchedTo }
         : {}
 
-      if (reply.writeProposal && taskDir) {
+      const autoWriteRoot = taskDir || (prefs.autoApplyEdits ? codebaseRoot : '')
+      if (reply.writeProposal && autoWriteRoot) {
         const planned = reply.writeProposal
-        const inside = planned.path.toLowerCase().startsWith(taskDir.toLowerCase())
+        const inside = taskDir
+          ? planned.path.toLowerCase().startsWith(autoWriteRoot.toLowerCase())
+          : isInside(autoWriteRoot, planned.path)
         if (inside) {
           try {
-            await applyApprovedWrite(taskDir, planned.path, planned.content)
+            await applyApprovedWrite(autoWriteRoot, planned.path, planned.content)
             reply = {
               ...reply,
               text: [reply.text, `File likh di gayi: ${planned.path}`].filter(Boolean).join('\n\n'),
@@ -1057,18 +1171,19 @@ async function runAsk(
         }
       }
 
+      const newContent = formatAgentEdit(file.path || file.name, reply.newContent)
       const proposal = createProposedEdit({
         fileName: file.name,
         filePath: file.path,
         originalContent: file.content,
-        proposedContent: reply.newContent,
+        proposedContent: newContent,
         version: file.version
       })
 
       return {
         ok: true,
         text: reply.text || 'I proposed a file edit.',
-        proposal: { ...proposal, diffPreview: previewDiff(file.content, reply.newContent) },
+        proposal: { ...proposal, diffPreview: previewDiff(file.content, newContent) },
         ...switched
       }
     } catch (error) {

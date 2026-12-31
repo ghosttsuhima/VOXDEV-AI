@@ -1,6 +1,7 @@
 /** Cloud STT via MediaRecorder, then ElevenLabs Scribe. */
 
 import { speechTextFromReply, splitSpeechChunks } from '../../../shared/speechText'
+import { voiceLanguageCode } from '../../../shared/appPrefs'
 
 export type VoicePhase = 'idle' | 'listening' | 'transcribing' | 'speaking'
 
@@ -148,11 +149,7 @@ export async function ensureMicrophoneAccess(): Promise<{ ok: boolean; error?: s
  * Main-process STT rewrites any Urdu/Arabic result to Hindi.
  */
 export function sttLanguageCode(language?: string): string | undefined {
-  const raw = (language || '').trim()
-  if (!raw || raw === 'Auto') return undefined
-  if (raw === 'Hindi' || raw === 'hi-IN' || raw === 'hi') return 'hi'
-  if (raw === 'English' || raw === 'en-IN' || raw === 'en') return 'en'
-  return raw.slice(0, 2).toLowerCase()
+  return voiceLanguageCode(language)
 }
 
 export async function transcribeAudioBlob(

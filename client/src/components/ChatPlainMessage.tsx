@@ -1,4 +1,7 @@
-import React, { useMemo, useState } from 'react'
+import React, { createContext, useContext, useMemo, useState } from 'react'
+import type { ToolCallTrace } from '../../../shared/appPrefs'
+import { openExternal, useSettings } from '../lib/appBehavior'
+import { ToolTrace } from './ChatExtras'
 import { highlightChatCode } from './chatHighlight'
 import './ChatPlainMessage.css'
 
@@ -31,13 +34,51 @@ export function splitChatSegments(raw: string): Segment[] {
   return segments.length ? segments : [{ kind: 'text', value: text }]
 }
 
-function inlineMarks(text: string): React.ReactNode[] {
+const LinksContext = createContext(false)
+
+function ChatLink({ href, children }: { href: string; children: React.ReactNode }): React.ReactElement {
+  return (
+    <a
+      className="vox-chat-link"
+      href={href}
+      title={href}
+      onClick={(event) => {
+        event.preventDefault()
+        openExternal(href)
+      }}
+    >
+      {children}
+    </a>
+  )
+}
+
+function withLinks(text: string): React.ReactNode[] {
+  const out: React.ReactNode[] = []
+  const pattern = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<>"'`\])]+/g
+  let last = 0
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(text)) !== null) {
+    const href = match[2] ?? match[0].replace(/[.,;:!?]+$/, '')
+    const length = match[2] ? match[0].length : href.length
+    out.push(text.slice(last, match.index))
+    out.push(
+      <ChatLink key={match.index} href={href}>
+        {match[1] ?? href}
+      </ChatLink>
+    )
+    last = match.index + length
+  }
+  out.push(text.slice(last))
+  return out
+}
+
+function marks(text: string, links = false): React.ReactNode[] {
   const parts = text.split(/(\*\*[^*]+\*\*)/g)
   return parts.map((part, index) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return <strong key={index}>{part.slice(2, -2)}</strong>
     }
-    return <React.Fragment key={index}>{part}</React.Fragment>
+    return <React.Fragment key={index}>{links ? withLinks(part) : part}</React.Fragment>
   })
 }
 
@@ -74,6 +115,8 @@ function listItems(paragraph: string): { ordered: boolean; items: string[] } | n
 }
 
 function TextBlock({ value }: { value: string }): React.ReactElement {
+  const links = useContext(LinksContext)
+  const inlineMarks = (text: string): React.ReactNode[] => marks(text, links)
   const paragraphs = value
     .replace(/\r\n/g, '\n')
     .split(/\n{2,}/)
@@ -212,6 +255,7 @@ type ChatPlainMessageProps = {
   role?: 'user' | 'assistant' | 'note'
   className?: string
   workedMs?: number
+  tools?: ToolCallTrace[]
   actions?: boolean
   onRetry?: () => void
   onBranch?: () => void
@@ -223,6 +267,7 @@ export const ChatPlainMessage: React.FC<ChatPlainMessageProps> = ({
   role = 'assistant',
   className,
   workedMs,
+  tools,
   actions = true,
   onRetry,
   onBranch,
@@ -233,6 +278,7 @@ export const ChatPlainMessage: React.FC<ChatPlainMessageProps> = ({
   const [saved, setSaved] = useState(false)
   const [copied, setCopied] = useState(false)
   const showActions = role === 'assistant' && actions
+  const { clickableLinks, showWorkedTime, showResponseActions } = useSettings()
 
   const copyReply = async (): Promise<void> => {
     try {
@@ -258,17 +304,20 @@ export const ChatPlainMessage: React.FC<ChatPlainMessageProps> = ({
       data-chat-role={role}
       data-chat-index={chatIndex}
     >
-      {showActions && typeof workedMs === 'number' && (
+      {showActions && showWorkedTime && typeof workedMs === 'number' && (
         <div className="vox-chat-worked">Worked for {formatWorked(workedMs)}</div>
       )}
-      {segments.map((seg, i) =>
-        seg.kind === 'code' ? (
-          <CodeBlock key={`c-${i}`} lang={seg.lang} value={seg.value} />
-        ) : (
-          <TextBlock key={`t-${i}`} value={seg.value} />
-        )
-      )}
-      {showActions && (
+      <ToolTrace tools={tools} />
+      <LinksContext.Provider value={clickableLinks}>
+        {segments.map((seg, i) =>
+          seg.kind === 'code' ? (
+            <CodeBlock key={`c-${i}`} lang={seg.lang} value={seg.value} />
+          ) : (
+            <TextBlock key={`t-${i}`} value={seg.value} />
+          )
+        )}
+      </LinksContext.Provider>
+      {showActions && showResponseActions && (
         <div className="vox-chat-actions" role="group" aria-label="Response actions">
           <button
             type="button"

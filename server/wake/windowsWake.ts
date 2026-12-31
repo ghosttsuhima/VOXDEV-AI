@@ -183,6 +183,7 @@ export function startWindowsWake(): void {
   child = proc
   proc.stdout.setEncoding('utf8')
   proc.stdout.on('data', (chunk: string) => {
+    if (child !== proc) return
     buffer += chunk
     const lines = buffer.split(/\r?\n/)
     buffer = lines.pop() ?? ''
@@ -194,6 +195,7 @@ export function startWindowsWake(): void {
     if (text) console.error(`Wake listener: ${text}`)
   })
   proc.on('exit', () => {
+    if (child !== proc) return
     child = null
     ready = false
     hostPaused = false
@@ -275,6 +277,8 @@ export function stopWindowsWake(): void {
   const proc = child
   child = null
   ready = false
+  hostPaused = false
+  buffer = ''
   setTimeout(() => {
     if (!proc.killed) proc.kill()
   }, 400)

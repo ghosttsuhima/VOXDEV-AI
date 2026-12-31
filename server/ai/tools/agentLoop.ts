@@ -8,11 +8,10 @@ import {
 } from '../builtinAgents'
 import { getVoxdevSystem } from '../loadRules'
 import { isCodingTask } from './plainTalk'
+import { getPrefs } from '../../appSettings/store'
 import {
-  GEMINI_TOOLS,
-  GEMINI_WEB_TOOLS,
-  OPENAI_TOOLS,
-  WEB_SEARCH_TOOLS,
+  enabledGeminiTools as geminiToolsFor,
+  enabledTools as toolsFor,
   runTool,
   type ToolOutcome
 } from './runTool'
@@ -25,7 +24,6 @@ const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
 const NVIDIA_URL = 'https://integrate.api.nvidia.com/v1/chat/completions'
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta'
 
-const MAX_ROUNDS = 100
 const TOOLCALL_MAX_ROUNDS = 12
 
 const FINISH_TOOL = {
@@ -43,15 +41,6 @@ const FINISH_TOOL = {
   }
 }
 
-const TOOLCALL_TOOLS = [...OPENAI_TOOLS, FINISH_TOOL]
-
-function toolsFor(fileTools: boolean): typeof OPENAI_TOOLS {
-  return fileTools ? OPENAI_TOOLS : WEB_SEARCH_TOOLS
-}
-
-function geminiToolsFor(fileTools: boolean): typeof GEMINI_TOOLS {
-  return fileTools ? GEMINI_TOOLS : GEMINI_WEB_TOOLS
-}
 
 type WritePlan = { path: string; original: string; content: string }
 
@@ -65,7 +54,24 @@ type OpenAiMessage = {
 }
 
 function toolSystem(fileTools: boolean): string {
-  const web = `Use web_search when the answer needs live web information: news, prices, weather, current docs, or a fact that may have changed. Answer from those results and name the source titles. Do not invent live facts. Do not search for a greeting.`
+  const prefs = getPrefs()
+  const search = prefs.webSearch
+    ? `Use web_search when the answer needs live web information: news, prices, weather, current docs, or a fact that may have changed. Answer from those results and name the source titles. Do not invent live facts. Do not search for a greeting.`
+    : 'Web search is turned off in Settings. Do not try to search the web.'
+  const web = prefs.webFetch
+    ? `${search} Use web_fetch to read a specific URL the user gave, or a search result you need in full.`
+    : `${search} Web fetch is turned off in Settings.`
+  if (!fileTools && !prefs.webSearch) {
+    if (!prefs.webFetch) return `${getVoxdevSystem()}\n\n${web}`
+    return `${getVoxdevSystem()}
+
+${web}
+If native tools are unavailable, reply with one fence:
+
+\`\`\`tool
+{"name":"web_fetch","url":"https://example.com"}
+\`\`\``
+  }
   if (!fileTools) {
     return `${getVoxdevSystem()}
 
@@ -222,7 +228,8 @@ async function runOpenAi(
       .filter((message) => message.role === 'user' || message.role === 'assistant')
       .map((message) => ({ role: message.role as 'user' | 'assistant', content: message.content }))
   ]
-  let useTools = true
+  let useTools = toolsFor(fileTools).length > 0
+  const MAX_ROUNDS = getPrefs().maxToolRounds
   let write: WritePlan | null = null
   let usedTools = false
   let nudged = false
@@ -387,7 +394,8 @@ async function runGemini(
       role: message.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: message.content }]
     }))
-  let useTools = true
+  let useTools = toolsFor(fileTools).length > 0
+  const MAX_ROUNDS = getPrefs().maxToolRounds
   let write: WritePlan | null = null
   let usedTools = false
   let nudged = false
@@ -514,7 +522,7 @@ export async function runToolcallAgent(input: {
     {
       role: 'system',
       content:
-        'Select exactly one tool for the latest user request. Use web_search for live web facts. Use file and command tools when work is needed. Call finish when the request is done or no tool applies.'
+        `Select exactly one tool for the latest user request.${getPrefs().webSearch ? ' Use web_search for live web facts.' : ''} Use file and command tools when work is needed. Call finish when the request is done or no tool applies.`
     },
     ...input.messages
       .filter((message) => message.role === 'user' || message.role === 'assistant')
@@ -535,7 +543,7 @@ export async function runToolcallAgent(input: {
           {
             model,
             messages: chat,
-            tools: TOOLCALL_TOOLS,
+            tools: [...toolsFor(true), FINISH_TOOL],
             tool_choice: 'auto'
           },
           'bearer'

@@ -3,6 +3,7 @@ import { homedir } from 'os'
 import { basename, join } from 'path'
 import { isSecretFileName } from '../edits'
 import { placeFolder } from './places'
+import { readBlockReason } from './policy'
 
 const READ_LIMIT = 100_000
 
@@ -86,6 +87,8 @@ function readBlock(filePath: string): string {
   if (isBlocked(full)) {
     return `<file path="${full}">\nSecret file blocked. Do not guess its contents.\n</file>`
   }
+  const blocked = readBlockReason(full)
+  if (blocked) return `<file path="${full}">\n${blocked}\n</file>`
   const info = statSync(full)
   if (!info.isFile()) return `<file path="${full}">\nYeh folder hai, file nahi.\n</file>`
   if (info.size > 1_000_000) return `<file path="${full}">\nFile bahut badi hai.\n</file>`
@@ -106,6 +109,8 @@ export function attachPlaceRead(question: string, preferredDir?: string): string
   if (!wantsRead(question)) return ''
   const dir = preferredDir || placeFolder(question)
   if (!dir) return ''
+  const blocked = readBlockReason(dir)
+  if (blocked) return `${blocked} Tell the user.\n\n`
   const named = fileNames(question)[0]
   if (named) {
     const full = join(dir, named)
@@ -116,7 +121,7 @@ export function attachPlaceRead(question: string, preferredDir?: string): string
   const names: string[] = []
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry)
-    if (isBlocked(full)) continue
+    if (isBlocked(full) || readBlockReason(full)) continue
     let info
     try {
       info = statSync(full)

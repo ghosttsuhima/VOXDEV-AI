@@ -1,0 +1,189 @@
+// VOXDEV AI — Super Admin Control Plane
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ──────────────────────────────────────────────────────────────────
+
+enum PlanTier {
+  FREE
+  PRO
+  TEAM
+}
+
+enum UserRole {
+  USER
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+/// Mirrors the IDE providers in electron/ai/askAI.ts (groq | google | openrouter) plus Ollama Cloud.
+enum AiProvider {
+  GROQ
+  GEMINI
+  OPENROUTER
+  OLLAMA_CLOUD
+}
+
+/// Minimum plan required to use a model. TEAM inherits PRO access.
+enum ModelAccessTier {
+  FREE
+  PRO
+}
+
+enum SttProvider {
+  DEEPGRAM_NOVA3
+  GROQ_WHISPER
+  LOCAL_WHISPER
+}
+
+enum TtsProvider {
+  HEYGEN_TURBO
+  ELEVENLABS_FLASH
+  SARVAM_AI
+}
+
+enum FeatureType {
+  CHAT
+  AGENT_EDIT
+  VOICE_STT
+  VOICE_TTS
+  WEB_SEARCH
+}
+
+enum UsageStatus {
+  SUCCESS
+  RATE_LIMITED
+  ERROR
+}
+
+// ─── Models ─────────────────────────────────────────────────────────────────
+
+model User {
+  id                    String     @id @default(cuid())
+  email                 String     @unique
+  name                  String
+  passwordHash          String?
+  planTier              PlanTier   @default(FREE)
+  role                  UserRole   @default(USER)
+  status                UserStatus @default(ACTIVE)
+  customDailyChatBonus  Int        @default(0)
+  customDailyVoiceBonus Int        @default(0)
+  /// Usage before this instant does not count toward today's quota (admin "reset quota").
+  quotaResetAt          DateTime?
+  lastActiveAt          DateTime?
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  usageLogs   UsageLog[]
+  auditEvents AdminAuditLog[]
+
+  @@index([status])
+  @@index([planTier])
+  @@index([role])
+  @@index([createdAt])
+  @@index([lastActiveAt])
+}
+
+model AiModel {
+  id                  String          @id @default(cuid())
+  slug                String          @unique
+  displayName         String
+  provider            AiProvider
+  minPlan             ModelAccessTier @default(FREE)
+  isEnabled           Boolean         @default(true)
+  isAutoModeCandidate Boolean         @default(false)
+  priorityOrder       Int             @default(0)
+  fallbackSlug        String?
+  inputCostPer1M      Float           @default(0)
+  outputCostPer1M     Float           @default(0)
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  @@index([isEnabled, priorityOrder])
+  @@index([provider])
+}
+
+model PlanConfig {
+  tier                   PlanTier @id
+  dailyChatLimit         Int
+  dailyProModelLimit     Int
+  dailyVoiceSecondsLimit Int
+  maxContextChars        Int
+  webSearchEnabled       Boolean  @default(false)
+  updatedAt              DateTime @updatedAt
+}
+
+model VoiceConfig {
+  id                  String      @id @default("default")
+  sttProvider         SttProvider @default(GROQ_WHISPER)
+  ttsProvider         TtsProvider @default(HEYGEN_TURBO)
+  maxRecordSeconds    Int         @default(30)
+  vadSilenceMs        Int         @default(1200)
+  /// [{ code, name, defaultVoiceId, enabled }]
+  enabledLanguages    Json        @default("[]")
+  sttCostPerMinuteUsd Float       @default(0.000667)
+  ttsCostPerMinuteUsd Float       @default(0.03)
+  updatedAt           DateTime    @updatedAt
+}
+
+model SystemSetting {
+  id                      String   @id @default("default")
+  dailySpendCapUsd        Float    @default(25)
+  circuitBreakerTriggered Boolean  @default(false)
+  minSupportedIdeVersion  String   @default("1.0.0")
+  forceUpdate             Boolean  @default(false)
+  announcementBanner      String?
+  featureFlags            Json     @default("{}")
+  updatedAt               DateTime @updatedAt
+}
+
+model UsageLog {
+  id               String      @id @default(cuid())
+  userId           String
+  featureType      FeatureType
+  modelSlug        String?
+  /// Snapshot at write time so later minPlan edits don't rewrite quota history.
+  isProModel       Boolean     @default(false)
+  tokensIn         Int         @default(0)
+  tokensOut        Int         @default(0)
+  audioSeconds     Float       @default(0)
+  estimatedCostUsd Float       @default(0)
+  latencyMs        Int?
+  status           UsageStatus
+  errorMessage     String?
+  createdAt        DateTime    @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@index([status, createdAt])
+  @@index([featureType, createdAt])
+  @@index([modelSlug, createdAt])
+}
+
+model AdminAuditLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  action     String
+  targetType String
+  targetId   String?
+  changes    Json?
+  createdAt  DateTime @default(now())
+
+  actor User @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+}

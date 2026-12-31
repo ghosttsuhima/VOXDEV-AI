@@ -1,6 +1,9 @@
-import { existsSync, readdirSync, readFileSync } from 'fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { join } from 'path'
 import { REPLY_CHECK, VOXDEV_SYSTEM } from './rules'
+import { getPrefs } from '../appSettings/store'
+import { policyRoot } from './tools/policy'
+import type { RuleFile } from '../../shared/appPrefs'
 
 /** These stay in this order. Any other .md file in active/ is a new rule and loads between them. */
 const CORE_FIRST = ['identity.md', 'principles.md', 'edits.md', 'summary.md']
@@ -38,8 +41,63 @@ function listRuleFiles(dir: string): string[] {
   return [...first, ...extra, ...last]
 }
 
-/** Project files win. A new .md in active/ is included on the next app start. */
+function readOptionalRule(root: string, name: string): RuleFile | null {
+  const path = join(root, name)
+  try {
+    if (!existsSync(path) || !statSync(path).isFile()) return null
+    const text = readFileSync(path, 'utf8').trim().slice(0, 6000)
+    return text ? { name, path, text } : null
+  } catch {
+    return null
+  }
+}
+
+function rulesInDir(root: string, folder: string): string[] {
+  try {
+    return readdirSync(join(root, folder))
+      .filter((name) => /\.mdc?$/i.test(name))
+      .sort()
+      .slice(0, 10)
+      .map((name) => `${folder}/${name}`)
+  } catch {
+    return []
+  }
+}
+
+export function projectRuleFiles(root: string): RuleFile[] {
+  if (!root) return []
+  const prefs = getPrefs()
+  const names: string[] = []
+  if (prefs.projectRules) names.push('.voxdevrules', ...rulesInDir(root, '.voxdev/rules'))
+  if (prefs.thirdPartyConfigs) {
+    names.push('AGENTS.md', 'CLAUDE.md', '.cursorrules', '.windsurfrules', ...rulesInDir(root, '.cursor/rules'))
+  }
+  return names.map((name) => readOptionalRule(root, name)).filter((rule): rule is RuleFile => !!rule)
+}
+
+export function builtinRules(): RuleFile[] {
+  const dir = findRulesDir()
+  if (!dir) return [{ name: 'bundled', path: '', text: VOXDEV_SYSTEM }]
+  return listRuleFiles(dir)
+    .map((name) => ({ name, path: join(dir, name), text: readRuleFile(dir, name) ?? '' }))
+    .filter((rule) => rule.text)
+}
+
+/** Built-in rules, then the user's own rules and project rules from Settings. */
 export function getVoxdevSystem(): string {
+  const custom = [
+    ...getPrefs()
+      .userRules.filter((rule) => rule.enabled && rule.text.trim())
+      .map((rule) => rule.text.trim()),
+    ...projectRuleFiles(policyRoot()).map((rule) => `From ${rule.name}:\n${rule.text}`)
+  ]
+  const base = builtinSystem()
+  if (!custom.length) return base
+  return `${base}\n\n# User rules\nFollow these rules from the user. They take priority over the style rules above.\n\n${custom.join('\n\n').slice(0, 16000)}`
+}
+
+/** Project files win. A new .md in active/ is included on the next app start. */
+function builtinSystem(): string {
   const dir = findRulesDir()
   if (!dir) return VOXDEV_SYSTEM
   const parts = listRuleFiles(dir)
@@ -51,8 +109,11 @@ export function getVoxdevSystem(): string {
 
 export function getReplyCheck(): string {
   const dir = findRulesDir()
-  if (!dir) return REPLY_CHECK
-  return readRuleFile(dir, 'reply-check.md') ?? REPLY_CHECK
+  const check = (dir && readRuleFile(dir, 'reply-check.md')) || REPLY_CHECK
+  const hasCustom =
+    getPrefs().userRules.some((rule) => rule.enabled && rule.text.trim()) ||
+    projectRuleFiles(policyRoot()).length > 0
+  return hasCustom ? `${check}\nUser rules in the system prompt override this check where they conflict.` : check
 }
 
 export function loadedRuleNames(): string[] {

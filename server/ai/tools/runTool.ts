@@ -1,6 +1,9 @@
 import { ownCodebaseRoot } from './codebase'
 import { runCommand } from './runCommand'
 import { webSearchText } from './webSearch'
+import { webFetchText } from './webFetch'
+import { approveWrite, recordTool } from './policy'
+import { getPrefs } from '../../appSettings/store'
 import {
   applyApprovedWrite,
   createFolder,
@@ -24,6 +27,12 @@ function str(args: ToolArgs, key: string): string {
 }
 
 export async function runTool(root: string, name: string, args: ToolArgs): Promise<ToolOutcome> {
+  const outcome = await executeTool(root, name, args)
+  recordTool(name, args, outcome.type === 'result' ? outcome.text : 'Waiting for approval')
+  return outcome
+}
+
+async function executeTool(root: string, name: string, args: ToolArgs): Promise<ToolOutcome> {
   try {
     if (name === 'list_files') return { type: 'result', text: await listFiles(root, str(args, 'path') || '.') }
     if (name === 'read_file') return { type: 'result', text: await readTextFile(root, str(args, 'path')) }
@@ -35,6 +44,7 @@ export async function runTool(root: string, name: string, args: ToolArgs): Promi
     }
     if (name === 'write_file') {
       const planned = await planWrite(root, str(args, 'path'), str(args, 'content'))
+      await approveWrite(root, planned.path)
       await applyApprovedWrite(root, planned.path, planned.content)
       return { type: 'result', text: `Wrote ${planned.path}` }
     }
@@ -46,6 +56,9 @@ export async function runTool(root: string, name: string, args: ToolArgs): Promi
     }
     if (name === 'web_search') {
       return { type: 'result', text: await webSearchText(str(args, 'query')) }
+    }
+    if (name === 'web_fetch') {
+      return { type: 'result', text: await webFetchText(str(args, 'url')) }
     }
     return { type: 'result', text: `Unknown tool: ${name}` }
   } catch (error) {
@@ -165,27 +178,43 @@ export const OPENAI_TOOLS = [
         required: ['query']
       }
     }
-  }
-]
-
-export const WEB_SEARCH_TOOLS = OPENAI_TOOLS.filter((tool) => tool.function.name === 'web_search')
-
-export const GEMINI_WEB_TOOLS = [
+  },
   {
-    functionDeclarations: WEB_SEARCH_TOOLS.map((tool) => ({
-      name: tool.function.name,
-      description: tool.function.description,
-      parameters: tool.function.parameters
-    }))
+    type: 'function' as const,
+    function: {
+      name: 'web_fetch',
+      description: 'Fetch the text content of one public http or https URL.',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: { type: 'string', description: 'The full URL.' }
+        },
+        required: ['url']
+      }
+    }
   }
 ]
 
-export const GEMINI_TOOLS = [
-  {
-    functionDeclarations: OPENAI_TOOLS.map((tool) => ({
-      name: tool.function.name,
-      description: tool.function.description,
-      parameters: tool.function.parameters
-    }))
-  }
-]
+/** Tools the current settings allow. */
+export function enabledTools(fileTools: boolean): typeof OPENAI_TOOLS {
+  const prefs = getPrefs()
+  return OPENAI_TOOLS.filter((tool) => {
+    if (tool.function.name === 'web_search') return prefs.webSearch
+    if (tool.function.name === 'web_fetch') return prefs.webFetch
+    return fileTools
+  })
+}
+
+export function enabledGeminiTools(fileTools: boolean): Array<{
+  functionDeclarations: Array<{ name: string; description: string; parameters: object }>
+}> {
+  return [
+    {
+      functionDeclarations: enabledTools(fileTools).map((tool) => ({
+        name: tool.function.name,
+        description: tool.function.description,
+        parameters: tool.function.parameters
+      }))
+    }
+  ]
+}

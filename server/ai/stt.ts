@@ -2,6 +2,7 @@ import { ElevenLabsClient } from '@elevenlabs/elevenlabs-js'
 import { elevenLabsApiKey } from './elevenlabsEnv'
 import { romanizeSpeechText } from './romanizeSpeech'
 import { elevenLabsKeyCandidates } from './tts'
+import { voiceLanguageCode } from '../../shared/appPrefs'
 
 export const ELEVENLABS_STT_MODEL = 'scribe_v3'
 export const ELEVENLABS_STT_FALLBACK_MODEL = 'scribe_v2'
@@ -49,11 +50,7 @@ function mimeForFormat(format: string): string {
 }
 
 function languageForStt(language?: string): string | undefined {
-  const raw = (language || '').trim().toLowerCase()
-  if (!raw || raw === 'auto') return undefined
-  if (raw === 'hindi' || raw === 'hi-in' || raw === 'hi') return 'hi'
-  if (raw === 'english' || raw === 'en-in' || raw === 'en') return 'en'
-  return raw.slice(0, 2)
+  return voiceLanguageCode(language)
 }
 
 async function transcribeElevenLabs(input: {

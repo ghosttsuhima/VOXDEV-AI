@@ -2,8 +2,9 @@ import { spawn } from 'child_process'
 import { stat } from 'fs/promises'
 import { clearChild, isTaskAborted, throwIfAborted, trackChild } from './taskAbort'
 import { resolveInside, ToolError } from './workspaceFs'
+import { getPrefs } from '../../appSettings/store'
+import { applyGitPrefs, approveCommand } from './policy'
 
-const TIMEOUT_MS = 10 * 60 * 1000
 const OUTPUT_LIMIT = 24_000
 const COMMAND_LIMIT = 2000
 
@@ -66,9 +67,11 @@ function spawnShell(command: string, cwd: string): ReturnType<typeof spawn> {
 }
 
 /** Runs one shell command in the task folder and returns the captured output. */
-export async function runCommand(root: string, command: string, cwdArg?: string): Promise<string> {
-  const reason = blockedReason(command)
+export async function runCommand(root: string, requested: string, cwdArg?: string): Promise<string> {
+  const reason = blockedReason(requested)
   if (reason) throw new ToolError(reason)
+  const command = applyGitPrefs(requested.trim())
+  const TIMEOUT_MS = getPrefs().commandTimeoutMin * 60 * 1000
 
   const cwd = await resolveInside(root, cwdArg?.trim() || '.')
   try {
@@ -79,6 +82,8 @@ export async function runCommand(root: string, command: string, cwdArg?: string)
     throw new ToolError('Command ke liye pehle folder banao.')
   }
 
+  throwIfAborted()
+  await approveCommand(command)
   throwIfAborted()
   return await new Promise((resolve, reject) => {
     const child = spawnShell(command.trim(), cwd)

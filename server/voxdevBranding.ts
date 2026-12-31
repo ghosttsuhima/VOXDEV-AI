@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'fs'
 import { join } from 'path'
+import { getPrefs } from './appSettings/store'
 
 const PRODUCT_PATCH: Record<string, string> = {
   nameShort: 'VOXDEV',
@@ -134,11 +135,54 @@ export function seedWorkbenchUserSettings(userDataDir: string): void {
   }
 
   // Our keys win every boot so chat/auxiliary sidebar cannot stick from a prior session.
-  const merged = { ...existing, ...VOXDEV_WORKBENCH_SETTINGS }
+  const merged = withEditorPrefs({ ...existing, ...VOXDEV_WORKBENCH_SETTINGS })
   writeFileSync(settingsPath, JSON.stringify(merged, null, 2), 'utf8')
 
   // Drop workspace UI state (SQLite + JSON) that restores Copilot Chat / empty watermark layout.
   resetWorkbenchUiState(userDataDir)
+}
+
+const EDITOR_THEMES: Record<string, string> = {
+  'voxdev-dark': 'Default Dark Modern',
+  'voxdev-dark-hc': 'Default High Contrast',
+  'voxdev-light': 'Default Light Modern',
+  'voxdev-light-hc': 'Default High Contrast Light'
+}
+
+/** Editor options chosen in VOXDEV Settings. */
+function withEditorPrefs(settings: Record<string, unknown>): Record<string, unknown> {
+  const prefs = getPrefs()
+  const next: Record<string, unknown> = {
+    ...settings,
+    'workbench.colorTheme': EDITOR_THEMES[prefs.editorTheme] ?? 'Default Dark Modern',
+    'files.autoSave': prefs.editorAutoSave ? 'afterDelay' : 'off',
+    'editor.wordWrap': prefs.editorWordWrap ? 'on' : 'off',
+    'editor.minimap.enabled': prefs.editorMinimap,
+    'editor.tabSize': prefs.editorTabSize,
+    'editor.detectIndentation': prefs.editorTabSize === 4,
+    'editor.lineNumbers': prefs.editorLineNumbers,
+    'editor.formatOnSave': prefs.editorFormatOnSave,
+    'editor.cursorStyle': prefs.editorCursorStyle,
+    'editor.renderWhitespace': prefs.editorRenderWhitespace,
+    'editor.stickyScroll.enabled': prefs.editorStickyScroll,
+    'editor.fontSize': prefs.codeFontSize
+  }
+  if (prefs.codeFontStack) next['editor.fontFamily'] = prefs.codeFontStack
+  else delete next['editor.fontFamily']
+  return next
+}
+
+/** Push changed editor options to a running engine. */
+export function updateWorkbenchUserSettings(userDataDir: string): void {
+  const settingsPath = join(userDataDir, 'User', 'settings.json')
+  if (!existsSync(settingsPath)) return
+  try {
+    const before = readFileSync(settingsPath, 'utf8')
+    const after = JSON.stringify(withEditorPrefs(JSON.parse(before) as Record<string, unknown>), null, 2)
+    if (after !== before) writeFileSync(settingsPath, after, 'utf8')
+  } catch {
+    /* the next boot seeds it again */
+  }
 }
 
 function resetWorkbenchUiState(userDataDir: string): void {
@@ -338,8 +382,6 @@ div[id="workbench.parts.editor"],
 }
 
 /* Maximize code width: no minimap / breadcrumbs; scrollbar glued to the right. */
-.monaco-workbench .minimap,
-.monaco-workbench .minimap-widgets,
 .monaco-workbench .breadcrumbs-below-tabs,
 .monaco-workbench .monaco-breadcrumbs-container {
   display: none !important;
@@ -367,7 +409,7 @@ export const VOXDEV_WORKBENCH_BOOT_JS = `
 (() => {
   if (!window.__voxdevNativeFill3) {
   window.__voxdevNativeFill3 = true;
-  const HIDE = '.part.activitybar, .part.sidebar, .part.titlebar, .part.statusbar, .part.auxiliarybar, .part.panel, .chat-welcome-view, .interactive-session, .monaco-sash, .minimap';
+  const HIDE = '.part.activitybar, .part.sidebar, .part.titlebar, .part.statusbar, .part.auxiliarybar, .part.panel, .chat-welcome-view, .interactive-session, .monaco-sash';
   const CHROME_VIEW = ':scope > .part.titlebar, :scope > .part.statusbar, :scope > .part.activitybar, :scope > .part.sidebar, :scope > .part.panel, :scope > .part.auxiliarybar, :scope > .part.banner';
   const pin = (el) => {
     if (!(el instanceof HTMLElement)) return;

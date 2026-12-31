@@ -307,6 +307,7 @@ export function useWakeWord({ enabled = true, onDetected, onStop, onError }: Use
       window.removeEventListener('focus', onFocus)
       window.removeEventListener('blur', onBlur)
       offHeard?.()
+      windowsRef.current = false
       loadedRef.current = false
       startedRef.current = false
       pausedRef.current = false

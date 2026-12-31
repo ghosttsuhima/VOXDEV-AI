@@ -6,7 +6,7 @@ import { WorkbenchEmbed } from '../components/WorkbenchEmbed'
 import { ProjectPreview } from '../components/ProjectPreview'
 import { ProjectZipCard } from '../components/ProjectZipCard'
 import { speechTextFromReply } from '../../../shared/speechText'
-import { HostMonacoFallback } from '../components/HostMonacoFallback'
+import { formatHostEditor, HostMonacoFallback } from '../components/HostMonacoFallback'
 import { languageFromPath, starterContentFor } from '../../../shared/language'
 import {
   buildRunCommand,
@@ -50,7 +50,7 @@ import { VoxdevWave, type VoiceState } from '../components/VoxdevWave'
 import { VoiceCaption } from '../components/VoiceCaption'
 import { useWakeWord } from '../hooks/useWakeWord'
 import { releaseWakeAudio } from '../lib/voxWakeEngine'
-import { loadSettings } from '../lib/appearance'
+import { getSettings, setWindowZoom, updateSettings, type AppSettings } from '../lib/appearance'
 import { appendVoiceNote, commandFromVoiceTranscript, heardWakeNote, withoutLiveVoiceNotes } from '../lib/voiceStatusNotes'
 import { isWakeKeyword, WAKE_PROMPT } from '../lib/wakePhrase'
 import {
@@ -63,13 +63,49 @@ import {
 } from '../lib/voiceCommands'
 import { useWordByWordCaption } from '../hooks/useWordByWordCaption'
 import { syncComposerTextareaHeight } from '../lib/composerTextarea'
-import { SettingsModal, type AppSettings } from '../components/SettingsModal'
+import { SettingsPage, useSettingsNav } from '../components/settings/SettingsPage'
+import {
+  DiffPreview,
+  QueueList,
+  RotatingTips,
+  SendButton,
+  SourceControlView,
+  StopButton,
+  ToolApprovals,
+  UsageSummaryBar
+} from '../components/ChatExtras'
+import { useChatQueue, type QueuedMessage } from '../hooks/useChatQueue'
+import {
+  AI_SETTINGS_EVENT,
+  initialComposerMode,
+  isSendKey,
+  keyboardCaptured,
+  matchShortcut,
+  openDocs,
+  rememberMode,
+  reportAgentOutcome,
+  shortcutFor,
+  SHORTCUTS,
+  splitVoiceSubmit
+} from '../lib/appBehavior'
+import { voiceLanguageCode, type ToolCallTrace } from '../../../shared/appPrefs'
 
 interface IdeWindowPageProps {
   folderName: string
   folderPath: string
   settings: AppSettings
-  onUpdateSettings: (settings: AppSettings) => void
+}
+
+/** Menu entries that open a page of Settings. */
+const SETTINGS_ACTIONS: Record<string, [string?, string?]> = {
+  'pref:voxdev-settings': [],
+  'pref:vscode-settings': ['editor'],
+  'pref:shortcuts': ['shortcuts'],
+  'pref:profiles': ['general', 'account'],
+  'theme:color': ['appearance', 'theme'],
+  'pref:online-services': ['browser'],
+  'file:export-profile': ['beta', 'export'],
+  'help:about': ['beta', 'version']
 }
 
 interface OpenFile {
@@ -110,12 +146,13 @@ type AgentMessage =
       role: 'user' | 'assistant' | 'note'
       text: string
       workedMs?: number
+      tools?: ToolCallTrace[]
       download?: ProjectDownload
       preview?: ProjectPreviewInfo
       code?: string
     }
   | { role: 'proposal'; text: string; proposal: AgentProposal }
-  | { role: 'approval'; text: string; approval: AgentApproval }
+  | { role: 'approval'; text: string; approval: AgentApproval; tools?: ToolCallTrace[] }
 
 function isSecretFileName(fileName: string): boolean {
   return /^\.env|\.(pem|key)$/i.test(fileName)
@@ -231,8 +268,7 @@ function ExplorerNode({
 export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   folderName,
   folderPath,
-  settings,
-  onUpdateSettings
+  settings
 }) => {
   const [workspaceName, setWorkspaceName] = useState(folderName || 'Folder')
   const [workspacePath, setWorkspacePath] = useState(folderPath || '')
@@ -298,8 +334,14 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   }
   const [model, setModel] = useState('Groq')
   const [agentDraft, setAgentDraft] = useState('')
+  const draftTextRef = useRef('')
+  draftTextRef.current = agentDraft
   const [plusOpen, setPlusOpen] = useState(false)
-  const [composerMode, setComposerMode] = useState<ComposerMode | null>(null)
+  const [composerMode, setComposerMode] = useState<ComposerMode | null>(initialComposerMode)
+  const chooseMode = (mode: ComposerMode | null): void => {
+    rememberMode(mode)
+    setComposerMode(mode)
+  }
   const [composerFiles, setComposerFiles] = useState<ComposerFile[]>([])
   const [composerMcps, setComposerMcps] = useState<ComposerMcp[]>([])
   const [messages, setMessages] = useState<AgentMessage[]>([])
@@ -343,7 +385,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   } = useWordByWordCaption()
 
   useEffect(() => {
-    if (!voiceCaption) return
+    // With submit keywords, the draft grows across several dictations.
+    if (!voiceCaption || getSettings().voiceSubmitKeywords.length) return
     setAgentDraft(voiceCaption)
   }, [voiceCaption])
   const [showKeyForm, setShowKeyForm] = useState(false)
@@ -413,7 +456,30 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   const [toast, setToast] = useState<string | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsModalOpen, setSettingsModalOpen] = useState(false)
+  const settingsNav = useSettingsNav()
+  const [settingsInBack, setSettingsInBack] = useState(false)
+  const settingsVisible = settingsNav.open && !settingsInBack
+  useEffect(() => {
+    setSettingsInBack(false)
+    setSettingsOpen(false)
+    setPaletteOpen(false)
+  }, [settingsNav.target])
+  const [approvalsSlot, setApprovalsSlot] = useState<HTMLDivElement | null>(null)
+  const showEditorTab = useCallback(() => setSettingsInBack(true), [])
+  // The editor behind an open Settings tab must not take keyboard input.
+  useEffect(() => {
+    if (!settingsVisible) return
+    const guard = (event: FocusEvent): void => {
+      const target = event.target as HTMLElement | null
+      if (!target?.closest?.('.iwp-editor-stage') || target.closest('.iwp-settings-host')) return
+      document.querySelector<HTMLElement>('.iwp-settings-host .vs-root')?.focus({ preventScroll: true })
+    }
+    document.addEventListener('focus', guard, true)
+    return () => document.removeEventListener('focus', guard, true)
+  }, [settingsVisible])
+  useEffect(() => {
+    setWindowZoom(zoom)
+  }, [zoom])
   const [rootEntries, setRootEntries] = useState<DirEntry[]>([])
   const [childrenByPath, setChildrenByPath] = useState<Record<string, DirEntry[]>>({})
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -429,14 +495,17 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   const [createMode, setCreateMode] = useState<'file' | 'folder' | null>(null)
   const [createDraft, setCreateDraft] = useState('')
   const createBusyRef = useRef(false)
-  const [toggles, setToggles] = useState<IdeUiToggles>({
-    autoSave: false,
-    wordWrap: false,
+  const [panels, setToggles] = useState({
     primarySidebar: true,
     secondarySidebar: true,
-    bottomPanel: true,
-    statusBar: true
+    bottomPanel: true
   })
+  const toggles: IdeUiToggles = {
+    ...panels,
+    autoSave: settings.editorAutoSave,
+    wordWrap: settings.editorWordWrap,
+    statusBar: settings.statusBar
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -492,8 +561,11 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       }
     }
     void loadAiSettings()
+    const reload = (): void => void loadAiSettings()
+    window.addEventListener(AI_SETTINGS_EVENT, reload)
     return () => {
       cancelled = true
+      window.removeEventListener(AI_SETTINGS_EVENT, reload)
     }
   }, [])
 
@@ -523,7 +595,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         setWorkspaceReady(true)
         if (resolved.created) {
           setToast(`Created workspace ${resolved.folderName}`)
-        } else if (resolved.fallback) {
+        } else if (resolved.fallback && getSettings().warningNotifications) {
           setToast(`Opened ${resolved.folderName} (requested folder was missing)`)
         }
       } catch (error) {
@@ -663,13 +735,15 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   }, [])
 
   const openFileInEditor = (file: OpenFile): void => {
+    showEditorTab()
     setOpenIds((ids) => (ids.includes(file.id) ? ids : [...ids, file.id]))
     setActiveId(file.id)
     // Always nudge the engine — same-path clicks must still switch the guest editor.
     setEngineOpenSeq((seq) => seq + 1)
   }
 
-  const openDiskFile = useCallback(async (entry: DirEntry): Promise<void> => {
+  const openDiskFile = useCallback(async (entry: DirEntry, background = false): Promise<void> => {
+    if (!background) showEditorTab()
     setExplorerFocusPath(entry.path)
     // Open the engine tab immediately — do not wait on disk I/O (keeps workbench warm/fast).
     const stub: OpenFile = {
@@ -803,7 +877,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       ) ||
       rootEntries.find((e) => !e.isDirectory && !/^prove_/i.test(e.name))
     if (preferred) {
-      void openDiskFile(preferred).finally(() => setAutoOpened(true))
+      void openDiskFile(preferred, true).finally(() => setAutoOpened(true))
       return
     }
     const fileId = `untitled-${Date.now()}`
@@ -825,6 +899,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       beginExplorerCreate('file')
       return
     }
+    showEditorTab()
     const fileId = `untitled-${Date.now()}`
     setFiles((current) => {
       const next = current.filter((file) => file.name.startsWith('Untitled')).length + 1
@@ -864,7 +939,17 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     setActiveId((current) => (current === id ? (next[next.length - 1] ?? null) : current))
   }
 
-  const saveFile = async (file: OpenFile | null = activeFile): Promise<void> => {
+  const openPath = (path: string): void => {
+    const normalized = workspacePath.includes('\\') ? path.replace(/\//g, '\\') : path
+    void openDiskFile({
+      name: normalized.split(/[/\\]/).pop() || normalized,
+      path: normalized,
+      isDirectory: false
+    })
+  }
+
+  const saveFile = async (opened: OpenFile | null = activeFile): Promise<void> => {
+    let file = opened
     if (!file) {
       showToast('Nothing to save')
       return
@@ -874,11 +959,22 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       showToast('Saving requires the Electron app.')
       return
     }
+    if (getSettings().editorFormatOnSave && file.id === activeId) {
+      const formatted = await formatHostEditor()
+      if (formatted !== null && formatted !== file.content) {
+        const id = file.id
+        file = { ...file, content: formatted }
+        setFiles((current) =>
+          current.map((item) => (item.id === id ? { ...item, content: formatted } : item))
+        )
+      }
+    }
+    const target = file
     try {
       if (file.path && api.writeFile) {
         await api.writeFile({ path: file.path, content: file.content })
         setFiles((current) =>
-          current.map((item) => (item.id === file.id ? { ...item, dirty: false } : item))
+          current.map((item) => (item.id === target.id ? { ...item, dirty: false } : item))
         )
         showToast(`Saved ${file.name}`)
         return
@@ -894,7 +990,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       }
       setFiles((current) =>
         current.map((item) =>
-          item.id === file.id
+          item.id === target.id
             ? {
                 ...item,
                 id: saved.path,
@@ -906,7 +1002,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
             : item
         )
       )
-      setOpenIds((ids) => ids.map((id) => (id === file.id ? saved.path : id)))
+      setOpenIds((ids) => ids.map((id) => (id === target.id ? saved.path : id)))
       setActiveId(saved.path)
       showToast(`Saved ${saved.name}`)
       void refreshRoot()
@@ -1104,6 +1200,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     void window.electronAPI?.aiSettingsSetModel?.({ model: 'Auto' })
   }
 
+  useEffect(() => {
+    if (activeAgentId && settings.disabledAgents.includes(activeAgentId)) selectAuto()
+  }, [activeAgentId, settings.disabledAgents])
+
   const saveProviderKey = async (): Promise<void> => {
     const input = keyInputRef.current ?? (document.getElementById('iwp-api-key') as HTMLInputElement | null)
     const key = (input?.value || keyDraft).trim()
@@ -1207,12 +1307,14 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     if (!window.electronAPI?.aiApproveTask) return
     setMessages((current) => current.filter((message) => message.role !== 'approval' || message.approval.id !== id))
     const result = await window.electronAPI.aiApproveTask({ id })
+    const autoApply = result.ok && !!result.proposal && getSettings().autoApplyEdits
+    reportAgentOutcome(result.ok && autoApply ? { ...result, proposal: undefined } : result)
     if (!result.ok) {
       setMessages((current) => [...current, { role: 'note', text: result.error }])
       return
     }
     const next: AgentMessage[] = []
-    if (result.text) next.push({ role: 'assistant', text: result.text, download: result.download, preview: result.preview, code: result.code })
+    if (result.text) next.push({ role: 'assistant', text: result.text, tools: result.tools, download: result.download, preview: result.preview, code: result.code })
     if (result.proposal) {
       next.push({
         role: 'proposal',
@@ -1221,6 +1323,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       })
     }
     setMessages((current) => [...current, ...next])
+    if (autoApply && result.proposal) await applyProposalRef.current(result.proposal)
   }
 
   const downloadProject = async (download: ProjectDownload): Promise<void> => {
@@ -1302,6 +1405,9 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
 
     rejectProposal(proposal.id, 'Apply ho gaya (unsaved buffer). Save with Ctrl+S.')
   }
+  // Auto-apply runs after a long request, so it needs the latest buffers.
+  const applyProposalRef = useRef(applyProposal)
+  applyProposalRef.current = applyProposal
 
   const stopVoiceListen = (): void => {
     voiceListenRef.current?.stop()
@@ -1337,7 +1443,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   }
 
   /** Halt TTS playback and/or cancel listen/transcribe. */
-  const stopVoiceActivity = (): void => {
+  const stopVoiceActivity = (): Promise<void> => {
+    chatQueue.hold()
     silenceRetryRef.current = false
     stopSpeaking()
     voiceListenRef.current?.cancel()
@@ -1351,16 +1458,52 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     setIsVoiceActive(false)
     setVoicePhase('idle')
     resetCaption()
-    void window.electronAPI?.aiAbort?.()
+    const aborted = Promise.resolve(window.electronAPI?.aiAbort?.()).then(
+      () => undefined,
+      () => undefined
+    )
     setMessages((current) => [...withoutLiveVoiceNotes(current), { role: 'note', text: 'Stopped.' }])
     finishVoiceTurn()
     releaseCommandAudio()
     releaseWakeAudio()
     void resumeWakeWordRef.current()
+    return aborted
   }
   haltWorkRef.current = stopVoiceActivity
 
-  const sendAgent = async (overrideText?: string, attached?: ComposerFile[]): Promise<void> => {
+  const chatQueue = useChatQueue({
+    busy: agentBusy,
+    isBusy: () => agentBusyRef.current,
+    send: (message) => {
+      voiceReplyRef.current = false
+      return sendAgent(message.text, undefined, message)
+    },
+    stop: () => stopVoiceActivity()
+  })
+
+  const startNewAgentChat = (): void => {
+    if (agentBusyRef.current) void stopVoiceActivity()
+    chatQueue.clear()
+    setMessages([])
+    setAgentDraft('')
+    setComposerFiles([])
+    setComposerMcps([])
+    setComposerMode(initialComposerMode())
+    requestAnimationFrame(() => agentDraftRef.current?.focus())
+  }
+
+  const defaultModeRef = useRef(settings.defaultMode)
+  useEffect(() => {
+    if (defaultModeRef.current === settings.defaultMode) return
+    defaultModeRef.current = settings.defaultMode
+    if (!messages.length) setComposerMode(initialComposerMode())
+  }, [settings.defaultMode])
+
+  const sendAgent = async (
+    overrideText?: string,
+    attached?: ComposerFile[],
+    queued?: QueuedMessage
+  ): Promise<void> => {
     const sendingFiles = attached !== undefined
     const fromComposer = overrideText === undefined || sendingFiles
     const typed = (sendingFiles ? agentDraft : (overrideText ?? agentDraft)).trim()
@@ -1371,13 +1514,14 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         : '')
     if (!raw) return
     if (isStopCommand(raw)) {
+      if (fromComposer) setAgentDraft('')
       haltWorkRef.current()
       return
     }
     if (/^(?:vox\s*dev|voxdev)$/i.test(raw.trim())) {
       return
     }
-    if (fromComposer) voiceReplyRef.current = false
+    if (fromComposer && !agentBusyRef.current) voiceReplyRef.current = false
     const files = sendingFiles
       ? [
           ...composerFiles.filter((file) => !attached.some((item) => item.name === file.name)),
@@ -1388,20 +1532,18 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         : []
     const extras = { mode: fromComposer ? composerMode : null, files, mcps: fromComposer ? composerMcps : [] }
     const text = fromComposer ? formatComposerShown(raw, extras) : raw
-    const question = fromComposer ? buildComposerQuestion(raw, extras) : raw
-    if (agentBusyRef.current) {
-      setMessages((current) => [
-        ...current,
-        { role: 'note', text: 'Pehla kaam abhi chal raha hai.' }
-      ])
-      return
-    }
+    const question = queued ? queued.question : fromComposer ? buildComposerQuestion(raw, extras) : raw
 
-    setAgentDraft('')
+    // A queued message must not wipe what the user is typing now.
+    if (!queued) setAgentDraft('')
     if (fromComposer) {
       setComposerFiles([])
       setComposerMcps([])
       setPlusOpen(false)
+    }
+    if (agentBusyRef.current) {
+      chatQueue.enqueue(text, question)
+      return
     }
     setMessages((current) => [...current, { role: 'user', text }])
 
@@ -1434,6 +1576,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     setAgentBusy(true)
     if (!voiceReplyRef.current) void window.electronAPI?.wakeStopListen?.()
     const startedAt = performance.now()
+    const isCurrent = chatQueue.beginTurn()
     let pendingSpeech = ''
     try {
       const attach =
@@ -1453,13 +1596,28 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         provider,
         workspaceRoot: workspacePath || undefined
       })
+      if (!isCurrent()) return
+      // Only edits to the file sent with this request skip review.
+      const autoApply =
+        result.ok &&
+        !!result.proposal &&
+        !!attach &&
+        getSettings().autoApplyEdits &&
+        result.proposal.fileName === attach.name &&
+        (result.proposal.filePath ?? '') === (attach.path ?? '') &&
+        result.proposal.originalContent === attach.content
+      reportAgentOutcome(result.ok && autoApply ? { ...result, proposal: undefined } : result)
 
       if (!result.ok) {
         if (/api key|auth failed/i.test(result.error)) {
           setKeyFormProvider(provider)
           setShowKeyForm(true)
         }
-        setMessages((current) => [...current, { role: 'note', text: result.error }])
+        setMessages((current) =>
+          result.error === 'Stopped.' && current[current.length - 1]?.text === 'Stopped.'
+            ? current
+            : [...current, { role: 'note', text: result.error }]
+        )
         return
       }
 
@@ -1467,7 +1625,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         setProvider(result.switchedTo.provider)
         setActiveAgentId(result.switchedTo.id)
         setModel(result.switchedTo.name)
-        setMessages((current) => [
+        if (getSettings().warningNotifications) setMessages((current) => [
           ...current,
           {
             role: 'note',
@@ -1482,7 +1640,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         next.push({
           role: 'approval',
           text: result.text || 'Yeh task approval ka wait kar raha hai.',
-          approval: result.approval
+          approval: result.approval,
+          tools: result.tools
         })
       } else {
         if (result.text) {
@@ -1490,6 +1649,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
             role: 'assistant',
             text: result.text,
             workedMs,
+            tools: result.tools,
             download: result.download,
             preview: result.preview,
             code: result.code
@@ -1505,21 +1665,26 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
             }
           })
         } else if (!result.text) {
-          next.push({ role: 'assistant', text: '(empty reply)', workedMs })
+          next.push({ role: 'assistant', text: '(empty reply)', workedMs, tools: result.tools })
         }
       }
       setMessages((current) => [...current, ...next])
+      if (autoApply && result.proposal) {
+        await applyProposalRef.current({ ...result.proposal, fileId: activeFile?.id })
+      }
       if (voiceReplyRef.current && result.text) pendingSpeech = result.text
     } catch (error) {
-      setMessages((current) => [
-        ...current,
-        { role: 'note', text: error instanceof Error ? error.message : String(error) }
-      ])
+      if (!isCurrent()) return
+      const message = error instanceof Error ? error.message : String(error)
+      reportAgentOutcome({ ok: false, error: message })
+      setMessages((current) => [...current, { role: 'note', text: message }])
     } finally {
       agentBusyRef.current = false
       setAgentBusy(false)
+      chatQueue.endTurn()
     }
-    if (pendingSpeech && speechTextFromReply(pendingSpeech)) {
+    if (!isCurrent()) return
+    if (pendingSpeech && getSettings().voiceChat && speechTextFromReply(pendingSpeech)) {
       speakingRef.current = true
       setVoicePhase('speaking')
       const spoken = await speakAssistantReply(pendingSpeech, voiceId)
@@ -1543,6 +1708,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   }
 
   const toggleVoiceMode = async (opts?: { fromWake?: boolean; secondListen?: boolean }): Promise<void> => {
+    if (!getSettings().voiceChat) return
     if (!opts?.fromWake && isVoiceActiveRef.current && voicePhaseRef.current === 'listening') {
       voiceListenRef.current?.stop()
       return
@@ -1556,8 +1722,13 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       return
     }
     if (!opts?.fromWake) {
-      setMessages((current) => appendVoiceNote(current, WAKE_PROMPT))
-      return
+      if (getSettings().wakeWord) {
+        setMessages((current) => appendVoiceNote(current, WAKE_PROMPT))
+        return
+      }
+      wakeListenRetryRef.current = 0
+      silenceRetryRef.current = false
+      return toggleVoiceMode({ fromWake: true })
     }
 
     stopSpeaking()
@@ -1569,13 +1740,13 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     resetCaption()
     setVoicePhase('listening')
     setMessages((current) => [...current, { role: 'note', text: 'Listening...' }])
-    if (loadSettings().voiceFeedbackSounds) void playListenCue()
+    if (getSettings().voiceFeedbackSounds) void playListenCue()
 
     const listenPromise = Promise.resolve(startVoiceDictation({
-      lang: 'Auto',
+      lang: voiceLanguageCode(getSettings().voiceLanguage) ?? 'Auto',
       silenceMs: COMMAND_SILENCE_MS,
       noSpeechMs: opts?.secondListen ? SECOND_SILENCE_MS : FIRST_SILENCE_MS,
-      ignoreSpeechMs: opts?.secondListen ? 80 : WAKE_TAIL_IGNORE_MS,
+      ignoreSpeechMs: opts?.secondListen || !getSettings().wakeWord ? 80 : WAKE_TAIL_IGNORE_MS,
       onPhase: (phase) => {
         setVoicePhase(phase)
         if (phase === 'transcribing') {
@@ -1606,14 +1777,28 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
           return
         }
         wakeListenRetryRef.current = 0
-        pushCaption(finalText)
+        const dictated = splitVoiceSubmit(
+          getSettings().voiceSubmitKeywords.length
+            ? `${draftTextRef.current} ${finalText}`.trim()
+            : finalText
+        )
+        if (!dictated.send || !dictated.text) {
+          stopVoiceListen()
+          resetCaption()
+          setVoicePhase('idle')
+          setAgentDraft(dictated.text)
+          endVoiceTurn()
+          requestAnimationFrame(() => agentDraftRef.current?.focus())
+          return
+        }
+        pushCaption(dictated.text)
         stopVoiceListen()
         setIsVoiceActive(false)
-        setAgentDraft(finalText)
+        setAgentDraft(dictated.text)
         voiceReplyRef.current = true
         void (async () => {
           try {
-            await sendAgent(finalText)
+            await sendAgent(dictated.text)
           } finally {
             if (!agentBusyRef.current && !speakingRef.current && !isSpeaking()) {
               voiceReplyRef.current = false
@@ -1687,7 +1872,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
   }
 
   const { status: wakeStatus, pause: pauseWakeWord, resume: resumeWakeWord } = useWakeWord({
-    enabled: true,
+    enabled: settings.voiceChat && settings.wakeWord,
     onDetected: (payload) => {
       if (!isWakeKeyword(payload.keyword)) return
       if (
@@ -1708,6 +1893,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       haltWorkRef.current()
     },
     onError: (message) => {
+      if (!getSettings().warningNotifications) return
       setMessages((current) => appendVoiceNote(current, `Wake word: ${message}`))
     }
   })
@@ -1861,7 +2047,22 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     }
   }
 
+  const openSettings = (tab?: string, setting?: string): void => {
+    setSettingsOpen(false)
+    setPaletteOpen(false)
+    settingsNav.show(tab, setting)
+  }
+
   const handleAction = (actionId: string): void => {
+    const settingsTarget = SETTINGS_ACTIONS[actionId]
+    if (settingsTarget) {
+      openSettings(...settingsTarget)
+      return
+    }
+    if (actionId === 'help:docs') {
+      openDocs()
+      return
+    }
     if (actionId === 'file:new-text' || actionId === 'file:new-file') {
       createFile()
       return
@@ -1877,7 +2078,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       return
     }
     if (actionId === 'file:close-editor') {
-      if (activeId) closeFile(activeId)
+      if (settingsVisible) settingsNav.hide()
+      else if (activeId) closeFile(activeId)
       return
     }
     if (actionId === 'file:close-folder') {
@@ -1895,6 +2097,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       return
     }
     if (actionId === 'file:save' || actionId === 'file:save-as') {
+      // Settings save themselves; don't write the hidden buffer behind them.
+      if (settingsVisible) return
       void saveFile(activeFile)
       return
     }
@@ -1907,11 +2111,11 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       return
     }
     if (actionId === 'file:auto-save') {
-      setToggles((current) => ({ ...current, autoSave: !current.autoSave }))
+      updateSettings({ editorAutoSave: !getSettings().editorAutoSave })
       return
     }
     if (actionId === 'view:word-wrap') {
-      setToggles((current) => ({ ...current, wordWrap: !current.wordWrap }))
+      updateSettings({ editorWordWrap: !getSettings().editorWordWrap })
       return
     }
     if (actionId === 'app:primary-sidebar' || actionId === 'view:explorer') {
@@ -1922,7 +2126,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       }))
       return
     }
-    if (actionId === 'view:search') {
+    if (actionId === 'view:search' || actionId === 'edit:find-in-files') {
       setSideView('search')
       setToggles((current) => ({ ...current, primarySidebar: true }))
       return
@@ -1937,7 +2141,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       setToggles((current) => ({ ...current, primarySidebar: true }))
       return
     }
-    if (actionId === 'view:extensions') {
+    if (actionId === 'view:extensions' || actionId === 'pref:extensions') {
       setSideView('extensions')
       setToggles((current) => ({ ...current, primarySidebar: true }))
       return
@@ -1970,7 +2174,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       return
     }
     if (actionId === 'app:status-bar') {
-      setToggles((current) => ({ ...current, statusBar: !current.statusBar }))
+      updateSettings({ statusBar: !getSettings().statusBar })
       return
     }
     if (actionId === 'layout:single') {
@@ -2049,11 +2253,10 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toggles.autoSave, activeFile?.id, activeFile?.content, activeFile?.dirty, activeFile?.path])
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      const key = event.key.toLowerCase()
+  const onWindowKeyRef = useRef<(event: KeyboardEvent) => void>(() => {})
+  onWindowKeyRef.current = (event: KeyboardEvent): void => {
+      if (keyboardCaptured()) return
       const mod = event.ctrlKey || event.metaKey
-      const isBacktick = key === '`' || event.code === 'Backquote'
       const target = event.target as HTMLElement | null
       const inTerminal = !!target?.closest?.(
         '.iwp-xterm-host, .xterm, .xterm-helper-textarea, .iwp-xterm-pane'
@@ -2082,59 +2285,37 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         if (terminalReserved) return
       }
 
-      if (mod && !event.shiftKey && !event.altKey && key === 'n') {
-        event.preventDefault()
-        event.stopPropagation()
-        createFile()
-        return
-      }
-      if (mod && event.shiftKey && !event.altKey && key === 'p') {
-        event.preventDefault()
-        event.stopPropagation()
-        openCommandPalette()
-        return
-      }
-      if (key === 'f5' && !event.altKey) {
-        event.preventDefault()
-        event.stopPropagation()
-        void runActiveFile()
-        return
-      }
-      if (mod && !event.shiftKey && !event.altKey && isBacktick) {
-        event.preventDefault()
-        event.stopPropagation()
-        toggleTerminal()
-        return
-      }
-      if (mod && event.altKey && key === 'b') {
-        event.preventDefault()
-        setToggles((current) => ({ ...current, secondarySidebar: !current.secondarySidebar }))
-      } else if (mod && key === 'b' && !event.shiftKey && !event.altKey) {
-        event.preventDefault()
-        setToggles((current) => ({ ...current, primarySidebar: !current.primarySidebar }))
-      } else if (mod && key === 'j' && !event.altKey) {
-        event.preventDefault()
-        setToggles((current) => ({ ...current, bottomPanel: !current.bottomPanel }))
-      } else if (event.altKey && key === 'z') {
-        event.preventDefault()
-        setToggles((current) => ({ ...current, wordWrap: !current.wordWrap }))
-      } else if (mod && key === 's' && !event.shiftKey && !event.altKey) {
-        event.preventDefault()
-        void saveFile(activeFile)
-      } else if (mod && key === ',' && !event.shiftKey) {
-        event.preventDefault()
-        setSettingsOpen(false)
-        setSettingsModalOpen(true)
-      } else if (event.key === 'Escape') {
+      if (event.key === 'Escape') {
         setPaletteOpen(false)
         setSettingsOpen(false)
-        setSettingsModalOpen(false)
+        return
       }
-    }
+      if (settingsVisible && mod && !event.shiftKey && !event.altKey && event.code === 'KeyW') {
+        event.preventDefault()
+        settingsNav.hide()
+        return
+      }
+      const id = matchShortcut(event, 'ide')
+      if (!id) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (id === 'settings') openSettings()
+      else {
+        const action = SHORTCUTS.find((item) => item.id === id)?.menu?.[0]
+        if (action) handleAction(action)
+      }
+  }
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => onWindowKeyRef.current(event)
     // Capture so Monaco / focused inputs do not swallow IDE shortcuts
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [activeFile, createFile, openCommandPalette, toggleTerminal, runActiveFile])
+  }, [])
+
+  const keysFor = (id: string): string => shortcutFor(id, settings.shortcuts)
+  const withKeys = (label: string, id: string): string =>
+    keysFor(id) ? `${label} (${keysFor(id)})` : label
 
   const voiceButtonState: VoiceState =
     voicePhase === 'speaking' ? 'speaking' : voicePhase === 'idle' ? 'idle' : 'listening'
@@ -2159,8 +2340,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
           <button
             type="button"
             className="iwp-icon-btn"
-            title="Toggle Primary Side Bar (Ctrl+B)"
-            aria-label="Toggle Primary Side Bar (Ctrl+B)"
+            title={withKeys('Toggle Primary Side Bar', 'ide-sidebar')}
+            aria-label={withKeys('Toggle Primary Side Bar', 'ide-sidebar')}
             aria-pressed={toggles.primarySidebar}
             onClick={() => setToggles((current) => ({ ...current, primarySidebar: !current.primarySidebar }))}
           >
@@ -2173,8 +2354,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
             <button
               type="button"
               className="iwp-icon-btn"
-              title="Toggle Panel (Ctrl+J)"
-              aria-label="Toggle Panel (Ctrl+J)"
+              title={withKeys('Toggle Panel', 'ide-panel')}
+              aria-label={withKeys('Toggle Panel', 'ide-panel')}
               aria-pressed={toggles.bottomPanel}
               onClick={() => setToggles((current) => ({ ...current, bottomPanel: !current.bottomPanel }))}
             >
@@ -2183,8 +2364,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
             <button
               type="button"
               className="iwp-icon-btn"
-              title="Toggle Secondary Side Bar (Ctrl+Alt+B)"
-              aria-label="Toggle Secondary Side Bar (Ctrl+Alt+B)"
+              title={withKeys('Toggle Secondary Side Bar', 'ide-agent')}
+              aria-label={withKeys('Toggle Secondary Side Bar', 'ide-agent')}
               aria-pressed={toggles.secondarySidebar}
               onClick={() =>
                 setToggles((current) => ({ ...current, secondarySidebar: !current.secondarySidebar }))
@@ -2196,8 +2377,8 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
               <button
                 type="button"
                 className={`iwp-icon-btn ${settingsOpen ? 'is-active' : ''}`}
-                title="Settings (Ctrl+,)"
-                aria-label="Settings (Ctrl+,)"
+                title={withKeys('Settings', 'settings')}
+                aria-label={withKeys('Settings', 'settings')}
                 aria-expanded={settingsOpen}
                 onMouseDown={(event) => event.stopPropagation()}
                 onClick={() => setSettingsOpen((open) => !open)}
@@ -2211,19 +2392,27 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                   <button
                     type="button"
                     role="menuitem"
-                    onClick={() => {
-                      setSettingsOpen(false)
-                      setSettingsModalOpen(true)
-                    }}
+                    onClick={() => openSettings()}
                   >
                     <span>Settings</span>
-                    <span>Ctrl+,</span>
+                    <span>{keysFor('settings')}</span>
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => openSettings('shortcuts')}>
+                    <span>Keyboard Shortcuts</span>
+                    <span>{keysFor('shortcuts')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => openSettings('appearance', 'theme')}
+                  >
+                    <span>Color Theme</span>
                   </button>
                   <button
                     type="button"
                     role="menuitemcheckbox"
                     aria-checked={toggles.statusBar}
-                    onClick={() => setToggles((current) => ({ ...current, statusBar: !current.statusBar }))}
+                    onClick={() => handleAction('app:status-bar')}
                   >
                     <span>Status Bar</span>
                     <span>{toggles.statusBar ? 'On' : 'Off'}</span>
@@ -2232,16 +2421,16 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                     type="button"
                     role="menuitemcheckbox"
                     aria-checked={toggles.wordWrap}
-                    onClick={() => setToggles((current) => ({ ...current, wordWrap: !current.wordWrap }))}
+                    onClick={() => handleAction('view:word-wrap')}
                   >
                     <span>Word Wrap</span>
-                    <span>Alt+Z</span>
+                    <span>{keysFor('ide-wrap')}</span>
                   </button>
                   <button
                     type="button"
                     role="menuitemcheckbox"
                     aria-checked={toggles.autoSave}
-                    onClick={() => setToggles((current) => ({ ...current, autoSave: !current.autoSave }))}
+                    onClick={() => handleAction('file:auto-save')}
                   >
                     <span>Auto Save</span>
                     <span>{toggles.autoSave ? 'On' : 'Off'}</span>
@@ -2453,7 +2642,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                 ))}
               </div>
             )}
-            {sideView === 'scm' && <div className="iwp-section-row">No source control changes in this preview.</div>}
+            {sideView === 'scm' && <SourceControlView root={workspacePath} onOpen={openPath} />}
             {sideView === 'run' && <div className="iwp-section-row">No debug configurations yet.</div>}
             {sideView === 'extensions' && <div className="iwp-section-row">Extensions will be added later.</div>}
           </aside>
@@ -2462,12 +2651,44 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
         <section className="iwp-center">
           <div className="iwp-editor-column">
             <div className="iwp-engine-bar">
-              <span>VOXDEV Editor</span>
+              {settingsNav.open ? (
+                <div className="iwp-settings-tabs" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={!settingsVisible}
+                    className={settingsVisible ? '' : 'is-active'}
+                    onClick={showEditorTab}
+                  >
+                    VOXDEV Editor
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={settingsVisible}
+                    className={`iwp-settings-tabs__main${settingsVisible ? ' is-active' : ''}`}
+                    onClick={() => setSettingsInBack(false)}
+                  >
+                    VOXDEV Settings
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Close Settings"
+                    title="Close"
+                    className={`iwp-settings-tabs__close${settingsVisible ? ' is-active' : ''}`}
+                    onClick={settingsNav.hide}
+                  >
+                    ×
+                  </button>
+                </div>
+              ) : (
+                <span>VOXDEV Editor</span>
+              )}
               <div className="iwp-engine-bar__actions">
                 <button
                   type="button"
                   className="iwp-run-btn"
-                  title="Run active file (F5 / Ctrl+F5)"
+                  title={withKeys('Run active file', 'ide-run')}
                   onClick={() => {
                     void runActiveFile()
                   }}
@@ -2530,6 +2751,17 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                     }}
                   />
                 </>
+              )}
+              {settingsNav.open && (
+                <div className="iwp-settings-host" hidden={!settingsVisible}>
+                  <SettingsPage
+                    scope="ide"
+                    target={settingsNav.target}
+                    root={workspacePath}
+                    onClose={settingsNav.hide}
+                    onOpenFile={openPath}
+                  />
+                </div>
               )}
             </div>
           </div>
@@ -2630,6 +2862,11 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
             <div className="iwp-agent-header">
               <span>New Agent</span>
               <div className="iwp-agent-header__actions">
+                {messages.length > 0 && (
+                  <button type="button" title="New chat" aria-label="New chat" onClick={startNewAgentChat}>
+                    +
+                  </button>
+                )}
                 <button
                   type="button"
                   title="Hide agent"
@@ -2855,6 +3092,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                   text={`Ask anything — replies use ${provider === 'groq' ? 'Groq' : 'Google Gemini'}. Pick any model from providers you have keys for in the list below.`}
                 />
               )}
+              {messages.length === 0 && <RotatingTips scope="ide" />}
               {/* Oldest → newest (array order); never reverse */}
               {messages.map((message, index) => {
                 if (message.role === 'approval') {
@@ -2864,7 +3102,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                       className="iwp-msg iwp-msg--proposal"
                       data-chat-index={index}
                     >
-                      <ChatPlainMessage role="assistant" text={message.text} actions={false} />
+                      <ChatPlainMessage role="assistant" text={message.text} tools={message.tools} actions={false} />
                       <div className="iwp-proposal__actions">
                         <button
                           type="button"
@@ -2892,7 +3130,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                       data-chat-index={index}
                     >
                       <ChatPlainMessage role="assistant" text={message.text} actions={false} />
-                      <pre className="iwp-proposal__diff vox-chat-code">{message.proposal.diffPreview}</pre>
+                      <DiffPreview className="iwp-proposal__diff" diff={message.proposal.diffPreview} />
                       <div className="iwp-proposal__actions">
                         <button
                           type="button"
@@ -2918,6 +3156,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                     role={message.role}
                     text={message.text}
                     workedMs={message.workedMs}
+                    tools={message.tools}
                     data-chat-index={index}
                     onBranch={
                       message.role === 'assistant' ? () => setAgentDraft(message.text) : undefined
@@ -2968,6 +3207,14 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
               text={voiceCaption}
               live={voicePhase === 'listening' || voicePhase === 'transcribing'}
             />
+            <div className="vx-slot" ref={setApprovalsSlot} />
+            <QueueList
+              queue={chatQueue.queue}
+              paused={chatQueue.paused}
+              onSend={chatQueue.sendNow}
+              onRemove={chatQueue.remove}
+              onResume={chatQueue.resume}
+            />
             <div className={`iwp-agent-composer${composerFiles.length > 0 ? ' iwp-agent-composer--files' : ''}`}>
               <ComposerFileCards
                 files={composerFiles}
@@ -2978,7 +3225,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
               <ComposerContextChips
                 mode={composerMode}
                 mcps={composerMcps}
-                onClearMode={() => setComposerMode(null)}
+                onClearMode={() => chooseMode(null)}
                 onRemoveMcp={(id) =>
                   setComposerMcps((current) => current.filter((mcp) => mcp.id !== id))
                 }
@@ -2987,7 +3234,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                 open={plusOpen}
                 mode={composerMode}
                 onClose={() => setPlusOpen(false)}
-                onSelectMode={setComposerMode}
+                onSelectMode={chooseMode}
                 onAttachFile={(file) =>
                   setComposerFiles((current) => [
                     ...current.filter((item) => item.name !== file.name),
@@ -3027,15 +3274,14 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
               <textarea
                 ref={agentDraftRef}
                 rows={1}
-                placeholder=""
+                placeholder={agentBusy ? 'Add a follow-up' : ''}
                 value={agentDraft}
-                disabled={agentBusy}
                 onChange={(event) => {
                   setAgentDraft(event.target.value)
                   syncComposerTextareaHeight(event.target, 120)
                 }}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey) {
+                  if (isSendKey(event)) {
                     event.preventDefault()
                     void sendAgent()
                   }
@@ -3049,7 +3295,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                       hasKeyFor: (provider) => hasKeyFor(provider as AgentProvider),
                       teamApi,
                       teamAgents
-                    }).map((agent) => ({
+                    }).filter((agent) => !settings.disabledAgents.includes(agent.id)).map((agent) => ({
                       id: agent.id,
                       name: agent.name,
                       provider: agent.provider,
@@ -3079,6 +3325,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                     onSelectAuto={selectAuto}
                   />
                 </div>
+                {settings.voiceChat && (
                 <button
                   type="button"
                   className={`iwp-mic-btn ${
@@ -3114,6 +3361,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                     />
                   </svg>
                 </button>
+                )}
                 {voicePhase !== 'idle' && (
                   <button
                     type="button"
@@ -3131,19 +3379,35 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                     Stop
                   </button>
                 )}
-                <VoxdevWave
-                  state={voiceButtonState}
-                  size={30}
-                  onClick={() => {
-                    if (agentBusy && voicePhase === 'idle') return
-                    if (agentDraft.trim() && voicePhase === 'idle') void sendAgent()
-                    else void toggleVoiceMode()
-                  }}
-                />
+                {agentBusy && voicePhase === 'idle' && !agentDraft.trim() ? (
+                  <StopButton onStop={() => void stopVoiceActivity()} />
+                ) : agentBusy && voicePhase === 'idle' ? (
+                  <SendButton onSend={() => void sendAgent()} />
+                ) : !settings.voiceChat ? (
+                  <SendButton
+                    disabled={!agentDraft.trim() && !composerFiles.length}
+                    onSend={() => void sendAgent()}
+                  />
+                ) : (
+                  <VoxdevWave
+                    state={voiceButtonState}
+                    size={30}
+                    onClick={() => {
+                      if (agentDraft.trim() && voicePhase === 'idle') void sendAgent()
+                      else void toggleVoiceMode()
+                    }}
+                  />
+                )}
               </div>
             </div>
+            <UsageSummaryBar />
           </aside>
         )}
+        {/* Stays mounted while the agent panel is hidden, so no request is missed. */}
+        <ToolApprovals
+          slot={approvalsSlot}
+          onShow={() => setToggles((current) => ({ ...current, secondarySidebar: true }))}
+        />
       </div>
 
       {toggles.statusBar && (
@@ -3179,7 +3443,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                 }}
               >
                 <span>New Text File</span>
-                <kbd>Ctrl+N</kbd>
+                <kbd>{keysFor('ide-new-file')}</kbd>
               </button>
               <button
                 type="button"
@@ -3190,7 +3454,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                 }}
               >
                 <span>Run File</span>
-                <kbd>F5</kbd>
+                <kbd>{keysFor('ide-run')}</kbd>
               </button>
               <button
                 type="button"
@@ -3200,7 +3464,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                 }}
               >
                 <span>Toggle Terminal</span>
-                <kbd>Ctrl+`</kbd>
+                <kbd>{keysFor('ide-terminal')}</kbd>
               </button>
               <button
                 type="button"
@@ -3222,7 +3486,7 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                 }}
               >
                 <span>Focus Explorer</span>
-                <kbd>Ctrl+Shift+E</kbd>
+                <kbd>{keysFor('ide-explorer')}</kbd>
               </button>
               <button
                 type="button"
@@ -3233,18 +3497,29 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
                 }}
               >
                 <span>Save File</span>
-                <kbd>Ctrl+S</kbd>
+                <kbd>{keysFor('ide-save')}</kbd>
               </button>
               <button
                 type="button"
                 className="iwp-palette__item"
                 onClick={() => {
-                  setToggles((current) => ({ ...current, wordWrap: !current.wordWrap }))
+                  handleAction('view:word-wrap')
                   setPaletteOpen(false)
                 }}
               >
                 <span>Toggle Word Wrap</span>
-                <kbd>Alt+Z</kbd>
+                <kbd>{keysFor('ide-wrap')}</kbd>
+              </button>
+              <button type="button" className="iwp-palette__item" onClick={() => openSettings()}>
+                <span>Open VOXDEV Settings</span>
+                <kbd>{keysFor('settings')}</kbd>
+              </button>
+              <button type="button" className="iwp-palette__item" onClick={() => openSettings('editor')}>
+                <span>Open Editor Settings</span>
+              </button>
+              <button type="button" className="iwp-palette__item" onClick={() => openSettings('shortcuts')}>
+                <span>Open Keyboard Shortcuts</span>
+                <kbd>{keysFor('shortcuts')}</kbd>
               </button>
             </div>
             <div className="iwp-palette__hint">Esc to close</div>
@@ -3253,12 +3528,6 @@ export const IdeWindowPage: React.FC<IdeWindowPageProps> = ({
       )}
 
       {toast && <div className="iwp-toast">{toast}</div>}
-      <SettingsModal
-        isOpen={settingsModalOpen}
-        settings={settings}
-        onUpdateSettings={onUpdateSettings}
-        onClose={() => setSettingsModalOpen(false)}
-      />
     </div>
   )
 }

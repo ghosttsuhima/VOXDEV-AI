@@ -1,14 +1,20 @@
 import { realpath, readdir, readFile, stat, mkdir, writeFile, rm } from 'fs/promises'
 import { homedir } from 'os'
 import { basename, dirname, join, resolve, sep } from 'path'
+import { getPrefs } from '../../appSettings/store'
+import { approveDelete, approveWrite, formatAgentEdit, isIgnored, readBlockReason } from './policy'
 
-const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', '.voxdev'])
+export const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', '.voxdev'])
 const READ_LIMIT = 100_000
 const LIST_LIMIT = 200
-const SEARCH_FILES = 400
 const SEARCH_MATCHES = 40
 
 export class ToolError extends Error {}
+
+function assertReadable(root: string, full: string): void {
+  const reason = readBlockReason(full, root)
+  if (reason) throw new ToolError(reason)
+}
 
 function normalize(value: string): string {
   return process.platform === 'win32' ? value.toLowerCase() : value
@@ -82,6 +88,7 @@ export async function resolveInside(root: string, relPath: string): Promise<stri
 
 export async function listFiles(root: string, relPath = '.'): Promise<string> {
   const full = await resolveInside(root, relPath || '.')
+  assertReadable(root, full)
   const info = await stat(full)
   if (!info.isDirectory()) throw new ToolError('Yeh folder nahi hai.')
   const entries = await readdir(full, { withFileTypes: true })
@@ -91,6 +98,7 @@ export async function listFiles(root: string, relPath = '.'): Promise<string> {
       lines.push(`… ${entries.length - LIST_LIMIT} aur`)
       break
     }
+    if (isIgnored(root, join(full, entry.name))) continue
     if (entry.isSymbolicLink()) {
       try {
         await resolveInside(root, join(relPath || '.', entry.name))
@@ -106,6 +114,7 @@ export async function listFiles(root: string, relPath = '.'): Promise<string> {
 export async function readTextFile(root: string, relPath: string): Promise<string> {
   if (!relPath.trim()) throw new ToolError('path zaroori hai.')
   const full = await resolveInside(root, relPath)
+  assertReadable(root, full)
   const info = await stat(full)
   if (!info.isFile()) throw new ToolError('Yeh file nahi hai.')
   const raw = await readFile(full)
@@ -119,6 +128,8 @@ export async function searchFiles(root: string, query: string, relPath = '.'): P
   const needle = query.trim()
   if (needle.length < 2) throw new ToolError('Search kam se kam 2 characters ka ho.')
   const start = await resolveInside(root, relPath || '.')
+  assertReadable(root, start)
+  const SEARCH_FILES = getPrefs().searchFileLimit
   const rootReal = await realpath(root)
   const matches: string[] = []
   let seen = 0
@@ -129,6 +140,7 @@ export async function searchFiles(root: string, query: string, relPath = '.'): P
     for (const entry of entries) {
       if (matches.length >= SEARCH_MATCHES || seen >= SEARCH_FILES) return
       const full = join(dir, entry.name)
+      if (isIgnored(root, full)) continue
       if (entry.isDirectory()) {
         if (SKIP_DIRS.has(entry.name)) continue
         await walk(full)
@@ -182,7 +194,7 @@ export async function planWrite(
     if (error instanceof ToolError) throw error
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new ToolError('File padhi nahi gayi.')
   }
-  return { path: full, original, content }
+  return { path: full, original, content: formatAgentEdit(full, content) }
 }
 
 function samePath(left: string, right: string): boolean {
@@ -221,6 +233,8 @@ export async function deleteAllowed(root: string, relPath: string, extraProtecte
   if (protectedDelete(full, extraProtected) || isSecret(full)) {
     throw new ToolError('Yeh path delete allowed nahi.')
   }
+  await stat(full)
+  await approveDelete(root, full)
   await rm(full, { recursive: true, force: false })
   return `Deleted ${full}`
 }
@@ -238,6 +252,7 @@ export async function createFolder(root: string, relPath: string): Promise<strin
     if (error instanceof ToolError) throw error
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new ToolError('Folder nahi bana.')
   }
+  await approveWrite(root, full)
   await mkdir(full, { recursive: true })
   return `Created folder ${full}`
 }

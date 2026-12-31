@@ -6,7 +6,14 @@ import { registerFsIpc } from './fsIpc'
 import { registerTerminalIpc } from './terminalHost'
 import { registerAiSettingsIpc } from './ai-settings/ipc'
 import { registerAiIpc } from './ai/ipc'
-import { registerWindowsWakeIpc, startWindowsWake, stopWindowsWake } from './wake/windowsWake'
+import { registerWindowsWakeIpc, stopWindowsWake } from './wake/windowsWake'
+import { registerAppSettingsIpc, trayKeepsAppAlive } from './appSettings/ipc'
+import {
+  getPrefs,
+  readSessionWindows,
+  saveSessionWindows,
+  type RestorableWindow
+} from './appSettings/store'
 import { loadedRuleNames } from './ai/loadRules'
 
 import {
@@ -106,9 +113,24 @@ function createWindow(search = ''): BrowserWindow {
   return mainWindow
 }
 
+const openIdeWindows = new Map<number, RestorableWindow>()
+let quitting = false
+
+function rememberWindows(): void {
+  saveSessionWindows([...openIdeWindows.values()])
+}
+
 function createIdeWindow(payload: { folderName: string; folderPath: string }): BrowserWindow {
   const search = `view=ide&folder=${encodeURIComponent(payload.folderName)}&path=${encodeURIComponent(payload.folderPath)}`
   const win = createWindow(search)
+  const id = win.id
+  openIdeWindows.set(id, { folderName: payload.folderName, folderPath: payload.folderPath })
+  rememberWindows()
+  win.on('closed', () => {
+    openIdeWindows.delete(id)
+    // Keep the list when this was the last window, so it can come back on launch.
+    if (!quitting && BrowserWindow.getAllWindows().length > 0) rememberWindows()
+  })
   attachCodeServerLifecycle(win)
   win.setTitle(`${payload.folderName || 'Folder'} — VOXDEV AI`)
   return win
@@ -145,7 +167,7 @@ app.whenReady().then(() => {
   registerAiSettingsIpc()
   registerAiIpc()
   registerWindowsWakeIpc()
-  startWindowsWake()
+  registerAppSettingsIpc(() => createWindow())
 
   ipcMain.handle('app:get-version', () => {
     return app.getVersion()
@@ -247,7 +269,10 @@ app.whenReady().then(() => {
     }
   })
 
+  const restore = getPrefs().windowRestoration === 'last' ? readSessionWindows() : []
   createWindow()
+  saveSessionWindows([])
+  for (const payload of restore) createIdeWindow(payload)
 
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -256,6 +281,7 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   console.log('VOXDEV before-quit')
+  quitting = true
   stopWindowsWake()
   void stopCodeServer()
 })
@@ -263,7 +289,7 @@ app.on('before-quit', () => {
 app.on('window-all-closed', () => {
   console.log('VOXDEV window-all-closed')
   void stopCodeServer()
-  if (process.platform !== 'darwin') {
+  if (process.platform !== 'darwin' && !trayKeepsAppAlive()) {
     app.quit()
   }
 })

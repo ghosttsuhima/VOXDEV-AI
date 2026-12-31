@@ -7,6 +7,8 @@ import {
   resolveElevenLabsVoiceId
 } from './elevenlabsEnv'
 import { romanizeSpeechText, speechLanguageCode } from './romanizeSpeech'
+import { getPrefs } from '../appSettings/store'
+import { voiceLanguageCode } from '../../shared/appPrefs'
 
 export const ELEVENLABS_VOICE_MODEL = ELEVENLABS_MODEL
 export const ELEVENLABS_VOICE_PROVIDER_LABEL = ELEVENLABS_PROVIDER_LABEL
@@ -64,13 +66,16 @@ export async function synthesizeElevenLabs(input: {
   const voice = resolveElevenLabsVoiceId(input.voice)
   const model = (input.model || ELEVENLABS_MODEL).trim() || ELEVENLABS_MODEL
   const client = new ElevenLabsClient({ apiKey })
-  const languageCode = speechLanguageCode(clipped)
+  const prefs = getPrefs()
+  const languageCode = voiceLanguageCode(prefs.voiceLanguage) || speechLanguageCode(clipped)
 
   const speechRequest = {
     text: clipped,
     modelId: model,
     outputFormat: ELEVENLABS_OUTPUT_FORMAT,
-    languageCode
+    languageCode,
+    // ElevenLabs accepts 0.7–1.2 and keeps the pitch natural.
+    ...(prefs.voiceSpeed !== 1 ? { voiceSettings: { speed: prefs.voiceSpeed } } : {})
   }
 
   let audioStream: ReadableStream<Uint8Array>

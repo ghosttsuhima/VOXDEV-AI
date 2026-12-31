@@ -1,6 +1,7 @@
 // electron/preload.ts
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
+import type { SettingsApi } from '../shared/appPrefs'
 
 export interface DirEntry {
   name: string
@@ -57,7 +58,44 @@ const voxdevAPI = {
   getAppVersion: (): Promise<string> => ipcRenderer.invoke('app:get-version')
 }
 
+function listen<T>(channel: string): (handler: (payload: T) => void) => () => void {
+  return (handler) => {
+    const listener = (_event: unknown, payload: T): void => handler(payload)
+    ipcRenderer.on(channel, listener)
+    return () => ipcRenderer.removeListener(channel, listener)
+  }
+}
+
+const settingsAPI: SettingsApi = {
+  sync: (prefs) => ipcRenderer.invoke('settings:sync', prefs),
+  notify: (payload) => ipcRenderer.invoke('settings:notify', payload),
+  setZoom: (factor) => ipcRenderer.send('settings:zoom', factor),
+  copyText: (text) => ipcRenderer.invoke('settings:copy', text),
+  openExternal: (url) => ipcRenderer.invoke('settings:open-external', url),
+  openDocs: () => ipcRenderer.invoke('settings:open-docs'),
+  revealPath: (path) => ipcRenderer.invoke('settings:reveal', path),
+  usage: () => ipcRenderer.invoke('settings:usage'),
+  resetUsage: () => ipcRenderer.invoke('settings:reset-usage'),
+  diagnostics: () => ipcRenderer.invoke('settings:diagnostics'),
+  codebaseStats: (root) => ipcRenderer.invoke('settings:codebase', root),
+  createIgnoreFile: (root) => ipcRenderer.invoke('settings:create-ignore', root),
+  gitInfo: (root) => ipcRenderer.invoke('settings:git', root),
+  builtinRules: () => ipcRenderer.invoke('settings:builtin-rules'),
+  projectRuleFiles: (root) => ipcRenderer.invoke('settings:project-rules', root),
+  voices: () => ipcRenderer.invoke('settings:voices'),
+  addModel: (payload) => ipcRenderer.invoke('settings:add-model', payload),
+  exportSettings: (json) => ipcRenderer.invoke('settings:export', json),
+  importSettings: () => ipcRenderer.invoke('settings:import'),
+  pickSound: () => ipcRenderer.invoke('settings:pick-sound'),
+  importVscode: () => ipcRenderer.invoke('settings:import-vscode'),
+  onToolApproval: listen('settings:tool-approval'),
+  onToolApprovalDone: listen('settings:tool-approval-done'),
+  answerToolApproval: (payload) => ipcRenderer.invoke('settings:answer-tool-approval', payload),
+  onOpenSettings: listen('settings:open')
+}
+
 const authAPI = {
+  settings: settingsAPI,
   login: (creds: unknown): Promise<unknown> => ipcRenderer.invoke('auth:login', creds),
   oauthLogin: (provider: string): Promise<unknown> => ipcRenderer.invoke('auth:oauth', provider),
   continueOffline: (): Promise<unknown> => ipcRenderer.invoke('auth:offline'),

@@ -1,0 +1,435 @@
+.vx-scope {
+  --vx-soft: color-mix(in srgb, var(--vox-text) 6%, transparent);
+  --vx-line: color-mix(in srgb, var(--vox-text) 12%, transparent);
+  font-family: var(--vox-font-ui);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--vox-text-muted);
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.vx-scope button {
+  font: inherit;
+  cursor: pointer;
+  border: 0;
+  background: none;
+  color: inherit;
+  padding: 0;
+}
+
+.vx-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 10px;
+  font-size: calc(13px * var(--vox-chat-scale, 1));
+}
+.vx-tools--detailed {
+  gap: 8px;
+}
+.vx-scope .vx-tool__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 0;
+  text-align: left;
+  color: var(--vox-text-muted);
+}
+.vx-scope .vx-tool__head:hover {
+  color: var(--vox-text);
+}
+.vx-chevron {
+  flex-shrink: 0;
+  transition: transform 0.12s;
+}
+.vx-chevron.is-open {
+  transform: rotate(90deg);
+}
+.vx-tool__name {
+  flex-shrink: 0;
+}
+.vx-tool__target {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.8;
+  font-family: var(--vox-font-code);
+  font-size: 0.92em;
+}
+.vx-scope .vx-tool__fail {
+  color: #e5675f;
+  flex-shrink: 0;
+}
+.vx-tool__group {
+  margin-left: 5px;
+  padding-left: 10px;
+  border-left: 1px solid var(--vx-line);
+}
+.vx-tool__out,
+.vx-approval__detail,
+.vx-diff {
+  margin: 4px 0 6px;
+  padding: 8px 10px;
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--vx-line);
+  border-radius: 8px;
+  background: var(--vx-soft);
+  color: var(--vox-text);
+  font-family: var(--vox-font-code);
+  font-size: var(--vox-code-font-size, 12px);
+  line-height: 1.5;
+  white-space: pre;
+  user-select: text;
+}
+.vx-approval__detail {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
+.vx-diff,
+pre.vx-diff.iwp-proposal__diff {
+  margin: 0;
+  padding: 6px 0;
+  background: var(--vox-editor);
+  border: 1px solid var(--vx-line);
+  color: var(--vox-text);
+  font-family: var(--vox-font-code);
+  font-size: var(--vox-code-font-size, 12px);
+  line-height: 1.5;
+  white-space: pre;
+}
+.vx-diff > span {
+  display: block;
+  min-width: max-content;
+  padding: 0 10px;
+  border-left: 2px solid transparent;
+  color: var(--vox-text);
+}
+html[data-wrap-code='on'] .vx-diff > span {
+  min-width: 0;
+}
+.vx-diff > .vx-diff__add {
+  color: #4caf6e;
+  border-left-color: #4caf6e;
+}
+.vx-diff > .vx-diff__del {
+  color: #e5675f;
+  border-left-color: #e5675f;
+}
+html[data-themed-diffs='on'] .vx-diff > .vx-diff__add {
+  background: color-mix(in srgb, #3fb950 18%, transparent);
+  color: var(--vox-text);
+}
+html[data-themed-diffs='on'] .vx-diff > .vx-diff__del {
+  background: color-mix(in srgb, #f85149 18%, transparent);
+  color: var(--vox-text);
+}
+html[data-theme^='voxdev-light'] .vx-diff > .vx-diff__add {
+  color: #1a7f37;
+}
+html[data-theme^='voxdev-light'] .vx-diff > .vx-diff__del {
+  color: #cf222e;
+}
+
+.vx-scope .vx-btn,
+.vx-dialog .vx-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--vox-text) 14%, transparent);
+  background: color-mix(in srgb, var(--vox-text) 6%, transparent);
+  color: var(--vox-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vx-scope .vx-btn:hover,
+.vx-dialog .vx-btn:hover {
+  background: color-mix(in srgb, var(--vox-text) 12%, transparent);
+}
+.vx-scope .vx-btn--primary,
+.vx-dialog .vx-btn--primary {
+  background: var(--vox-text);
+  border-color: var(--vox-text);
+  color: var(--vox-bg);
+  font-weight: 500;
+}
+.vx-scope .vx-btn--primary:hover,
+.vx-dialog .vx-btn--primary:hover {
+  background: var(--vox-text);
+  opacity: 0.88;
+}
+.vx-dialog .vx-btn--danger {
+  background: #d1453b;
+  border-color: #d1453b;
+  color: #fff;
+}
+
+.vx-approvals {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0;
+}
+.vx-approval {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--vx-line);
+  border-radius: 10px;
+  background: var(--vox-panel);
+  color: var(--vox-text);
+  font-size: 13px;
+}
+.vx-approval__title {
+  font-weight: 500;
+}
+.vx-approval__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vx-queue {
+  margin: 6px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--vx-line);
+  border-radius: 10px;
+  background: var(--vx-soft);
+  max-height: 150px;
+  overflow: auto;
+}
+.vx-queue__head,
+.vx-queue__row,
+.vx-scm__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 24px;
+}
+.vx-scope .vx-queue__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--vox-text);
+}
+.vx-scope .vx-link {
+  color: var(--vox-accent);
+  flex-shrink: 0;
+}
+.vx-scope .vx-link:hover {
+  text-decoration: underline;
+}
+.vx-scope .vx-x {
+  font-size: 16px;
+  width: 18px;
+}
+.vx-scope .vx-x:hover {
+  color: var(--vox-text);
+}
+
+.vx-stop {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: #f0f0f0;
+  color: #111;
+  cursor: pointer;
+  padding: 0;
+}
+html[data-theme^='voxdev-light'] .vx-stop {
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+.vx-stop:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+html .iwp-shell .vx-stop,
+html .ide-shell .vx-stop {
+  color: #111;
+}
+
+.vx-usage {
+  display: flex;
+  justify-content: center;
+  margin-top: 6px;
+  font-size: 11.5px;
+}
+.vx-scope.vx-usage button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--vox-text-muted);
+}
+.vx-scope.vx-usage button:hover {
+  color: var(--vox-text);
+}
+.vx-usage__bar {
+  width: 60px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--vx-line);
+  overflow: hidden;
+}
+.vx-usage__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--vox-accent);
+}
+.vx-usage__bar > span.is-high {
+  background: #e5675f;
+}
+
+.vx-tip {
+  margin-top: 14px;
+  text-align: center;
+  opacity: 0.85;
+  animation: vx-fade 0.4s ease;
+}
+.vx-slot {
+  display: contents;
+}
+.iwp-agent-panel .vx-approvals,
+.iwp-agent-panel .vx-queue,
+.iwp-agent-panel .vx-usage {
+  margin: 0;
+  flex-shrink: 0;
+}
+.iwp-agent-messages .vx-tip {
+  margin-top: 0;
+  text-align: left;
+}
+@keyframes vx-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.vx-scm {
+  padding: 8px 10px;
+  overflow: auto;
+  flex-shrink: 1;
+}
+.vx-scope .vx-scm__row {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  color: var(--vox-text);
+  text-align: left;
+}
+.vx-scope .vx-scm__row:hover {
+  background: var(--vx-soft);
+}
+.vx-scm__file {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vx-scope .vx-scm__status {
+  color: #d19a3c;
+}
+.vx-scm__empty {
+  padding: 6px 0;
+}
+.vx-scope .vx-scm__link {
+  margin-top: 10px;
+}
+
+.vx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(2px);
+}
+html[data-reduce-transparency='on'] .vx-backdrop {
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: none;
+}
+.vx-dialog {
+  width: min(400px, calc(100vw - 32px));
+  padding: 18px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--vox-text) 14%, transparent);
+  background: var(--vox-elevated);
+  color: var(--vox-text);
+  font-family: var(--vox-font-ui);
+  font-size: 13px;
+  line-height: 1.5;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35);
+}
+.vx-dialog__title {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.vx-dialog__body {
+  color: var(--vox-text-muted);
+  overflow-wrap: anywhere;
+}
+.vx-dialog__skip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--vox-text-muted);
+  cursor: pointer;
+}
+.vx-dialog__skip input {
+  accent-color: var(--vox-accent);
+  margin: 0;
+}
+.vx-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.vox-confetti {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 9000;
+}
+.vox-confetti i {
+  position: absolute;
+  top: -12px;
+  width: 7px;
+  height: 11px;
+  border-radius: 1px;
+  animation: vx-fall linear forwards;
+}
+@keyframes vx-fall {
+  to {
+    transform: translate(var(--drift), 105vh) rotate(720deg);
+    opacity: 0.6;
+  }
+}

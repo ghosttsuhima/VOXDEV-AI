@@ -37,7 +37,7 @@ const CHROME_BOOT_JS = `
 (() => {
   if (!window.__voxdevNativeFill4) {
   window.__voxdevNativeFill4 = true;
-  const HIDE = '.part.activitybar, .part.sidebar, .part.titlebar, .part.statusbar, .part.auxiliarybar, .part.panel, .chat-welcome-view, .interactive-session, .monaco-sash, .minimap';
+  const HIDE = '.part.activitybar, .part.sidebar, .part.titlebar, .part.statusbar, .part.auxiliarybar, .part.panel, .chat-welcome-view, .interactive-session, .monaco-sash';
   const CHROME_VIEW = ':scope > .part.titlebar, :scope > .part.statusbar, :scope > .part.activitybar, :scope > .part.sidebar, :scope > .part.panel, :scope > .part.auxiliarybar, :scope > .part.banner';
   const pin = (el) => {
     if (!(el instanceof HTMLElement)) return;

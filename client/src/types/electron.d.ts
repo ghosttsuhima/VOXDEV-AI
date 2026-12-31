@@ -1,3 +1,5 @@
+import type { SettingsApi, ToolCallTrace } from '../../../shared/appPrefs'
+
 export interface LoginCredentials {
   email: string
   password: string
@@ -64,6 +66,7 @@ export type AiSettingsSnapshot = {
 }
 
 export interface ElectronAPI {
+  settings?: SettingsApi
   login: (credentials: LoginCredentials) => Promise<LoginResponse>
   oauthLogin: (provider: 'github' | 'google') => Promise<LoginResponse>
   continueOffline: () => Promise<void>
@@ -222,6 +225,7 @@ export interface ElectronAPI {
         download?: { folderName: string; folderPath: string; zipPath: string }
         preview?: { url: string; folderName: string; folderPath: string }
         code?: string
+        tools?: ToolCallTrace[]
       }
     | { ok: false; error: string }
   >
@@ -241,6 +245,7 @@ export interface ElectronAPI {
         download?: { folderName: string; folderPath: string; zipPath: string }
         preview?: { url: string; folderName: string; folderPath: string }
         code?: string
+        tools?: ToolCallTrace[]
       }
     | { ok: false; error: string }
   >

@@ -1,5 +1,29 @@
 import React, { useEffect, useRef } from 'react'
+import type { editor as MonacoEditor } from 'monaco-editor'
 import Editor, { type OnMount } from '@monaco-editor/react'
+import { getSettings } from '../lib/appearance'
+
+/** Kept stable: a new object on each render would reset the user's editor settings. */
+const BASE_OPTIONS: MonacoEditor.IStandaloneEditorConstructionOptions = {
+  scrollBeyondLastLine: false,
+  automaticLayout: true,
+  renderLineHighlight: 'line',
+  padding: { top: 8 }
+}
+
+let mountedEditor: Parameters<OnMount>[0] | null = null
+
+/** Formats the open buffer and returns its text, or null when no host editor is showing. */
+export async function formatHostEditor(): Promise<string | null> {
+  const editor = mountedEditor
+  if (!editor) return null
+  try {
+    await editor.getAction('editor.action.formatDocument')?.run()
+  } catch {
+    /* no formatter for this language */
+  }
+  return mountedEditor === editor ? editor.getValue() : null
+}
 
 interface HostMonacoFallbackProps {
   value: string
@@ -35,11 +59,18 @@ export const HostMonacoFallback: React.FC<HostMonacoFallbackProps> = ({
     const foreground = cs.getPropertyValue('--vox-text').trim() || (light ? '#1c1c1c' : '#e8e8e8')
     const accent = cs.getPropertyValue('--vox-accent').trim() || '#2ec8f0'
     const muted = cs.getPropertyValue('--vox-text-muted').trim() || '#8d8d8d'
+    const prefs = getSettings()
     ed.updateOptions({
       fontSize,
       fontFamily,
-      wordWrap: document.documentElement.dataset.wrapCode === 'on' ? 'on' : 'off'
+      wordWrap: prefs.editorWordWrap ? 'on' : 'off',
+      minimap: { enabled: prefs.editorMinimap },
+      lineNumbers: prefs.editorLineNumbers,
+      cursorStyle: prefs.editorCursorStyle,
+      renderWhitespace: prefs.editorRenderWhitespace,
+      stickyScroll: { enabled: prefs.editorStickyScroll }
     })
+    ed.getModel()?.updateOptions({ tabSize: prefs.editorTabSize })
     monaco.editor.defineTheme('voxdev', {
       base: light ? 'vs' : 'vs-dark',
       inherit: true,
@@ -94,9 +125,16 @@ export const HostMonacoFallback: React.FC<HostMonacoFallbackProps> = ({
         onMount={(editor, monaco) => {
           editorRef.current = editor
           monacoRef.current = monaco
+          mountedEditor = editor
+          editor.onDidDispose(() => {
+            if (mountedEditor === editor) mountedEditor = null
+          })
           try {
             editor.layout()
             applyEditorAppearance()
+            editor.onDidChangeModel((event) => {
+              if (event.newModelUrl) applyEditorAppearance()
+            })
           } catch {
             /* ignore */
           }
@@ -104,16 +142,7 @@ export const HostMonacoFallback: React.FC<HostMonacoFallbackProps> = ({
         onChange={(next) => {
           if (typeof next === 'string') onChange?.(next)
         }}
-        options={{
-          minimap: { enabled: false },
-          fontSize: 12,
-          fontFamily: 'ui-monospace, Consolas, monospace',
-          scrollBeyondLastLine: false,
-          wordWrap: 'off',
-          automaticLayout: true,
-          renderLineHighlight: 'line',
-          padding: { top: 8 }
-        }}
+        options={BASE_OPTIONS}
       />
     </div>
   )

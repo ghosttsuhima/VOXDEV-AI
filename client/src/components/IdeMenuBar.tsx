@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { menuShortcut } from "../lib/appBehavior";
 import "./IdeMenuBar.css";
 
 export type IdeMenuKey =
@@ -361,6 +362,7 @@ export const IdeMenuBar: React.FC<IdeMenuBarProps> = ({
         }
 
         const hasSub = !!entry.submenu?.length;
+        const shortcut = menuShortcut(entry.id, entry.shortcut);
         const isSubOpen = openSubPath[depth] === entry.id;
 
         return (
@@ -392,7 +394,7 @@ export const IdeMenuBar: React.FC<IdeMenuBarProps> = ({
                 <span>{entry.label}</span>
               </span>
               <span className="imb-item__right">
-                {entry.shortcut && <span className="imb-shortcut">{entry.shortcut}</span>}
+                {shortcut && <span className="imb-shortcut">{shortcut}</span>}
                 {hasSub && <span className="imb-arrow">›</span>}
               </span>
             </button>
